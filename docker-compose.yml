@@ -3,9 +3,12 @@ services:
     build: .
     ports:
       - "3000:3000"
-    env_file:
-      - path: .env
-        required: false # the app starts and works without any keys
+    # Every key is optional: the app starts and works without any of them.
+    # Values come from a .env file next to this file, if there is one.
+    environment:
+      - WISPR_API_KEY=${WISPR_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-opus-5-5}
     volumes:
       - ezhuthu-data:/data # sessions, recordings and teacher-built papers survive restarts
     restart: unless-stopped

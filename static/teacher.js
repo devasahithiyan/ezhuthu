@@ -43,7 +43,7 @@ async function startExam() {
       paper_id: $("paper").value, mode: $("mode").value, input: $("input").value,
       extra_minutes: Number($("extra").value || 0), student: $("student").value,
     });
-    location.href = `/?session=${s.id}`;
+    location.href = `/?session=${s.id}&k=${encodeURIComponent(s.token)}`;
   } catch (e) {
     alert("Could not start: " + e.message);
   }

@@ -1,18 +1,28 @@
 """Tests for the no-network core: guard, intents, edit parser, audit replay, paper builder."""
+import json
+from pathlib import Path
+
 import pytest
 
-from app.papers import PaperError, build_paper, parse_paper_text
-from app.scribe_core import (clean_utterance, cleanup_rules, parse_command, parse_intent, replay,
-                             replay_sources, split_sentences, trace_check, verify_session)
+from app.papers import PaperError, build_paper, parse_paper_text, slugify
+from app.scribe_core import (ReplayError, clean_utterance, cleanup_rules, parse_command, parse_intent,
+                             replay, split_sentences, trace_check, verify_session)
 
-RAW = "ம்ம் ஒளிச்சேர்க்கை என்பது தாவரங்கள் உணவு தயாரிக்கும் செயல் ஆகும் அது வந்து இதில் நீரும் பயன்படுகிறது"
+RAW = "ம்ம் ஒளிச்சேர்க்கை என்பது தாவரங்கள் உணவு தயாரிக்கும் செயல் ஆகும் இதில் நீரும் பயன்படுகிறது"
+PAPER = json.loads((Path(__file__).parent.parent / "data/papers/class10_science.json").read_text(encoding="utf-8"))
 
 
-# ---------------------------------------------------------------- guard
+# ---------------------------------------------------------------- guard + cleanup
 def test_cleanup_drops_fillers_and_passes_guard():
     out = cleanup_rules(RAW)
-    assert "ம்ம்" not in out and "வந்து" not in out
+    assert "ம்ம்" not in out
     assert trace_check(RAW, out)[0]
+
+
+def test_hesitation_phrase_dropped_only_at_start():
+    assert cleanup_rules("அது வந்து நீர் ஆவியாகிறது").startswith("நீர்")
+    mid = cleanup_rules("மழை நீர் அது வந்து சேர்ந்தது")
+    assert "அது வந்து" in mid  # real words in the middle of a sentence are kept
 
 
 def test_guard_blocks_added_swapped_and_reordered_words():
@@ -30,8 +40,13 @@ def test_clean_utterance_splits_sentences():
     assert c["guard_ok"] and len(c["sentences"]) == 2
 
 
-def test_split_sentences_keeps_marks():
-    assert split_sentences("ஒன்று. இரண்டு? மூன்று") == ["ஒன்று.", "இரண்டு?", "மூன்று"]
+def test_decimal_point_is_not_a_sentence_end():
+    assert split_sentences("ஈர்ப்பு முடுக்கம் 9.8 மீட்டர் ஆகும். பை மதிப்பு 3.14") == \
+        ["ஈர்ப்பு முடுக்கம் 9.8 மீட்டர் ஆகும்.", "பை மதிப்பு 3.14"]
+
+
+def test_zero_width_only_input_gives_nothing():
+    assert clean_utterance("​ ‌")["sentences"] == []
 
 
 # ---------------------------------------------------------------- intents
@@ -41,10 +56,9 @@ def test_split_sentences_keeps_marks():
     ("முந்தைய கேள்வி", "prev", None),
     ("கேள்வி மூன்று", "goto", 3),
     ("மூன்றாவது கேள்வி", "goto", 3),
+    ("மூணாவது கேள்விக்கு போ", "goto", 3),
     ("question 4", "goto", 4),
     ("திருத்தம்", "edit", None),
-    ("ஆமாம்", "yes", None),
-    ("இல்லை", "no", None),
     ("முடிஞ்சது", "finish", None),
     ("மறுபடி", "repeat", None),
     ("எழுத்துக்கூட்டு இரண்டு", "spell", 2),
@@ -52,75 +66,110 @@ def test_split_sentences_keeps_marks():
     ("நேரம்", "time", None),
     ("நிலை", "status", None),
     ("நான் எங்கே இருக்கேன்", "status", None),
+    ("பழையபடி", "undo", None),
+    ("என் பதிலை படி", "readback", None),
 ])
 def test_intents(text, intent, n):
     it = parse_intent(text)
     assert it is not None and it["intent"] == intent and it["n"] == n
 
 
-def test_long_answer_is_never_a_command():
-    # 'அடுத்த' (next) inside a real answer sentence must stay answer text
-    assert parse_intent("அடுத்த படியாக நீர் ஆவியாகி மேகங்களாக மாறுகிறது") is None
+@pytest.mark.parametrize("text,intent", [
+    ("ஆமாம்", "yes"), ("சரி", "yes"), ("இல்லை", "no"), ("இல்ல வேண்டாம்", "no"), ("தப்பு", "no"), ("ரத்து", "no"),
+])
+def test_yes_no_only_outside_answer_mode(text, intent):
+    assert parse_intent(text, "confirm")["intent"] == intent
+    assert parse_intent(text, "answer") is None  # a one-word true/false answer stays answer text
+
+
+@pytest.mark.parametrize("text", [
+    "நிலைமம் என்பது",              # inertia is... (Q4's own key term)
+    "ஓய்வு நிலை",                  # state of rest
+    "மாற்றம் இல்லை",               # no change
+    "சூரிய ஒளியின் உதவியுடன்",       # with the help of sunlight
+    "போர் முடிந்தது",              # the war ended
+    "அடுத்த படியாக நீர் ஆவியாகி மேகங்களாக மாறுகிறது",
+    "feedback", "somewhere",
+])
+def test_answer_words_are_never_commands(text):
+    assert parse_intent(text) is None
+
+
+def test_bundled_paper_key_terms_are_never_commands():
+    for q in PAPER["questions"]:
+        for term in q["key_terms"]:
+            assert parse_intent(term) is None, term
 
 
 # ---------------------------------------------------------------- edit commands
 @pytest.mark.parametrize("text,op,target", [
     ("இரண்டாவது வாக்கியத்தை மாற்று", "replace", 2),
+    ("ரெண்டாவது வாக்கியத்த மாத்து", "replace", 2),
+    ("மூணாவது வாக்கியத்த மாத்து", "replace", 3),
+    ("பதினொன்றாவது வாக்கியத்தை நீக்கு", "delete", 11),
     ("கடைசி வாக்கியத்தை நீக்கு", "delete", "last"),
     ("அந்த வாக்கியத்தை அழி", "delete", "current"),
     ("ஒரு வரி சேர்", "append", "end"),
+    ("இதற்குப் பிறகு சேர்", "append", "current"),
     ("மூன்றாவது வாக்கியத்திற்குப் பிறகு சேர்", "append", 3),
-    ("ரத்து", "undo", None),
+    ("பழையபடி", "undo", None),
     ("change sentence 2", "replace", 2),
 ])
 def test_edit_commands(text, op, target):
-    c = parse_command(text)
-    assert c == {"op": op, "target": target}
+    assert parse_command(text) == {"op": op, "target": target}
 
 
 def test_edit_parser_rejects_plain_answer():
     assert parse_command("இது ஒரு பதில்") is None
 
 
-# ---------------------------------------------------------------- audit replay + integrity
-def session(events, answers):
-    return {"events": events, "answers": answers}
-
-
+# ---------------------------------------------------------------- audit replay (server records)
+UTTS = {
+    "u1": {"uid": "u1", "sentences": ["அ ஆ.", "இ ஈ."], "audio": "e1.wav"},
+    "u2": {"uid": "u2", "sentences": ["உ ஊ."], "audio": "e2.wav"},
+    "u3": {"uid": "u3", "sentences": ["எ."], "audio": "e3.wav"},
+}
 EVENTS = [
     {"type": "start", "q": 0},
-    {"type": "dictate", "q": 0, "raw": "அ ஆ. இ ஈ.", "sentences": ["அ ஆ.", "இ ஈ."], "audio": "e1.wav"},
-    {"type": "replace", "q": 0, "n": 2, "raw": "உ ஊ", "sentences": ["உ ஊ."], "audio": "e2.wav"},
-    {"type": "insert", "q": 0, "after": 2, "raw": "எ", "sentences": ["எ."], "audio": "e3.wav"},
+    {"type": "dictate", "q": 0, "u": "u1"},
+    {"type": "replace", "q": 0, "n": 2, "u": "u2"},
+    {"type": "insert", "q": 0, "after": 2, "u": "u3"},
     {"type": "delete", "q": 0, "n": 1},
-    {"type": "undo", "q": 0, "restore": ["அ ஆ.", "உ ஊ.", "எ."]},
+    {"type": "undo", "q": 0},
 ]
 FINAL = [["அ ஆ.", "உ ஊ.", "எ."], []]
 
 
-def test_replay_rebuilds_answers():
-    assert replay(EVENTS, 2) == {0: FINAL[0], 1: []}
-
-
-def test_replay_sources_follow_edits_and_undo():
-    assert replay_sources(EVENTS, 2)[0] == ["e1.wav", "e2.wav", "e3.wav"]
+def test_replay_rebuilds_answers_and_sources():
+    ans, src = replay(EVENTS, 2, UTTS)
+    assert ans[0] == FINAL[0] and src[0] == ["e1.wav", "e2.wav", "e3.wav"]
 
 
 def test_verify_session_ok():
-    v = verify_session(session(EVENTS, FINAL))
+    v = verify_session({"events": EVENTS, "answers": FINAL}, UTTS)
     assert v["ok"], v["problems"]
 
 
 def test_verify_catches_edited_answer():
-    v = verify_session(session(EVENTS, [["அ ஆ.", "உ ஊ.", "எ. ஏ"], []]))
-    assert not v["ok"]
+    assert not verify_session({"events": EVENTS, "answers": [["அ ஆ.", "உ ஊ.", "எ. ஏ"], []]}, UTTS)["ok"]
 
 
-def test_verify_catches_words_not_spoken():
-    bad = [dict(e) for e in EVENTS]
-    bad[1] = {**bad[1], "sentences": ["அ ஆ.", "இ ஈ. சரியான"]}
-    v = verify_session(session(bad, FINAL))
-    assert not v["ok"]
+def test_forged_words_are_rejected():
+    forged = [{"type": "dictate", "q": 0, "u": "not-from-server", "sentences": ["teacher wrote this."]}]
+    assert not verify_session({"events": forged, "answers": [["teacher wrote this."], []]}, UTTS)["ok"]
+
+
+def test_utterance_cannot_be_reused():
+    twice = [{"type": "dictate", "q": 0, "u": "u2"}, {"type": "dictate", "q": 1, "u": "u2"}]
+    assert not verify_session({"events": twice, "answers": [["உ ஊ."], ["உ ஊ."]]}, UTTS)["ok"]
+
+
+def test_malformed_events_do_not_crash():
+    for bad in ([{"type": "insert", "q": 0, "after": "z", "u": "u1"}], [{"type": "delete", "q": 9, "n": 1}],
+                ["junk"], [{"type": "replace", "q": 0, "n": 5, "u": "u1"}], [{"type": "undo", "q": 0}]):
+        assert not verify_session({"events": bad, "answers": [[], []]}, UTTS)["ok"]
+        with pytest.raises(ReplayError):
+            replay(bad, 2, UTTS)
 
 
 # ---------------------------------------------------------------- paper builder
@@ -130,11 +179,20 @@ def test_parse_paper_text():
     assert qs[0]["key_terms"] == ["ஒளிச்சேர்க்கை", "பச்சையம்"]
 
 
+@pytest.mark.parametrize("text", ["q | two", "q | -5", "q | 0", "q | 99999999999999999999"])
+def test_bad_marks_rejected(text):
+    with pytest.raises(PaperError):
+        parse_paper_text(text)
+
+
 def test_build_paper_validates():
     with pytest.raises(PaperError):
         build_paper("", 10, "q | 1")
     with pytest.raises(PaperError):
         build_paper("T", 10, "")
-    with pytest.raises(PaperError):
-        build_paper("T", 10, "q | two")
     assert build_paper("T", None, "q")["minutes"] is None
+
+
+def test_tamil_titles_get_distinct_ids():
+    assert slugify("அறிவியல் தேர்வு") != slugify("கணிதத் தேர்வு")
+    assert slugify("Science Unit 1") == "science-unit-1"

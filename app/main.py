@@ -1,43 +1,75 @@
-"""Ezhuthu: blind students write exams by voice, in Tamil, without a scribe. FastAPI backend."""
+"""Ezhuthu: blind students write exams by voice, in Tamil, without a scribe. FastAPI backend.
+
+Integrity model: the browser never supplies answer words to the audit log. Every utterance is
+sent to /api/clean, where the SERVER cleans it, records it (with a server timestamp and the
+recording behind it) and returns an id. The browser's audit events only reference those ids,
+and on every save the server replays the log from its own records and checks that it
+reproduces the answers. Exam time is enforced with the server's clock.
+"""
 import base64
+import hashlib
 import html
 import json
 import os
 import re
+import secrets
+import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import engines
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (clean_utterance, parse_command, parse_intent, replay_sources,
-                          verify_session)
+from .scribe_core import ReplayError, clean_utterance, parse_command, parse_intent, replay, verify_session
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 BUILTIN_PAPERS = ROOT / "data" / "papers"
-DATA = Path(os.environ.get("DATA_DIR", ROOT / "sessions"))
-SESSIONS = DATA
-USER_PAPERS = DATA / "_papers"
+SESSIONS = Path(os.environ.get("DATA_DIR", ROOT / "sessions"))
+USER_PAPERS = SESSIONS / "_papers"
 USER_PAPERS.mkdir(parents=True, exist_ok=True)
-SID = re.compile(r"^[a-z0-9-]{8,64}$")
+SID = re.compile(r"^[a-z0-9]{16}$")
 AUDIO_NAME = re.compile(r"^e[0-9a-z-]{1,40}\.wav$")
 MAX_AUDIO_B64 = 12_000_000  # ~9 MB of WAV, about 4.5 minutes at 16 kHz
+MIN_WAV_BYTES = 44 + 16000  # header + 0.5 s of 16 kHz 16-bit audio
+MAX_BODY = 16_000_000
+GRACE_S = 120  # network grace after an exam's deadline
+LOCK = threading.Lock()  # one writer at a time (single small server)
 
-app = FastAPI(title="Ezhuthu", version="0.2.0")
+app = FastAPI(title="Ezhuthu", version="0.3.0")
+
+
+@app.middleware("http")
+async def limit_body(request: Request, call_next):
+    if int(request.headers.get("content-length") or 0) > MAX_BODY:
+        return JSONResponse({"detail": "request too large"}, status_code=413)
+    return await call_next(request)
+
+
+def read_json(p: Path) -> dict:
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def write_json(p: Path, d: dict):
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(p)
 
 
 # ---------------------------------------------------------------- config + papers
 @app.get("/api/config")
 def config():
-    """Which engines are active. The UI reads this to choose Wispr or browser speech."""
+    """What is available. The Wispr Flow app needs no key; every key below is optional."""
     notes = []
+    if not engines.wispr_enabled():
+        notes.append("WISPR_API_KEY not set: the optional Wispr Voice API is off. "
+                     "Voice input uses the Wispr Flow app (no key needed) or Chrome speech.")
     if not engines.claude_enabled():
         notes.append("ANTHROPIC_API_KEY not set: edit commands use the built-in rule parser only.")
     return {"stt": "wispr-api" if engines.wispr_enabled() else "browser",
@@ -55,7 +87,7 @@ def paper_path(paper_id: str) -> Path:
 
 
 def load_paper(paper_id: str) -> dict:
-    d = json.loads(paper_path(paper_id).read_text(encoding="utf-8"))
+    d = read_json(paper_path(paper_id))
     d["id"] = paper_id
     return d
 
@@ -65,7 +97,7 @@ def papers():
     out = []
     for folder in (BUILTIN_PAPERS, USER_PAPERS):
         for p in sorted(folder.glob("*.json")):
-            d = json.loads(p.read_text(encoding="utf-8"))
+            d = read_json(p)
             out.append({"id": p.stem, "title": d["title"], "title_en": d.get("title_en", ""),
                         "questions": len(d["questions"]), "minutes": d.get("minutes"),
                         "by_teacher": folder == USER_PAPERS})
@@ -90,14 +122,50 @@ def create_paper(body: PaperIn):
         p = build_paper(body.title, body.minutes, body.text)
     except PaperError as e:
         raise HTTPException(400, str(e))
-    return {"id": save_new_paper(USER_PAPERS, p), "questions": len(p["questions"])}
+    with LOCK:
+        pid = save_new_paper(USER_PAPERS, p)
+    return {"id": pid, "questions": len(p["questions"])}
 
 
-# ---------------------------------------------------------------- exam setup (invigilator)
+# ---------------------------------------------------------------- sessions: setup + access
 def session_dir(sid: str) -> Path:
     if not SID.fullmatch(sid or ""):
         raise HTTPException(400, "bad session id")
     return SESSIONS / sid
+
+
+def load_setup(sid: str) -> dict:
+    p = session_dir(sid) / "setup.json"
+    if not p.exists():
+        raise HTTPException(404, "session not found")
+    return read_json(p)
+
+
+def hash_token(t: str) -> str:
+    return hashlib.sha256(t.encode()).hexdigest()
+
+
+def authorised(sid: str, x_session_token: str | None) -> dict:
+    """Writes need the session token handed out at setup (kept in the student's tab)."""
+    cfg = load_setup(sid)
+    if not x_session_token or not secrets.compare_digest(hash_token(x_session_token), cfg["token_hash"]):
+        raise HTTPException(403, "missing or wrong session token")
+    return cfg
+
+
+def deadline(cfg: dict):
+    if cfg.get("minutes") and cfg.get("started_server"):
+        return cfg["started_server"] + cfg["minutes"] * 60
+    return None
+
+
+def ensure_writable(cfg: dict):
+    d = session_dir(cfg["id"])
+    if (d / "session.json").exists() and read_json(d / "session.json").get("finished"):
+        raise HTTPException(409, "exam already submitted")
+    dl = deadline(cfg)
+    if dl and time.time() > dl + GRACE_S:
+        raise HTTPException(409, "time is over")
 
 
 class SetupIn(BaseModel):
@@ -110,30 +178,37 @@ class SetupIn(BaseModel):
 
 @app.post("/api/setup")
 def setup(body: SetupIn):
-    """Invigilator (or parent) prepares a session. The student then only presses space."""
+    """Invigilator (or parent) prepares a session. The student then only speaks."""
     paper_ = load_paper(body.paper_id)
     sid = uuid.uuid4().hex[:16]
+    token = secrets.token_urlsafe(18)
     d = session_dir(sid)
     (d / "audio").mkdir(parents=True)
     minutes = None
     if body.mode == "exam" and paper_.get("minutes"):
         minutes = paper_["minutes"] + body.extra_minutes
-    cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "minutes": minutes,
-           "extra_minutes": body.extra_minutes, "student": body.student.strip(), "created": time.time()}
-    (d / "setup.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
-    return cfg
+    cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input,
+           "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
+           "created": time.time(), "token_hash": hash_token(token)}
+    write_json(d / "setup.json", cfg)
+    return {**public(cfg), "token": token}
+
+
+def public(cfg: dict) -> dict:
+    return {k: v for k, v in cfg.items() if k != "token_hash"}
 
 
 @app.get("/api/session/{sid}")
 def get_session(sid: str):
-    """Setup plus any saved progress, so a reloaded tab resumes where it was."""
-    d = session_dir(sid)
-    if not (d / "setup.json").exists():
-        raise HTTPException(404, "session not found")
-    out = json.loads((d / "setup.json").read_text(encoding="utf-8"))
-    if (d / "session.json").exists():
-        s = json.loads((d / "session.json").read_text(encoding="utf-8"))
-        out.update({k: s[k] for k in ("answers", "events", "started", "finished") if k in s})
+    """Setup plus saved progress, so a reloaded tab resumes where it was."""
+    cfg = load_setup(sid)
+    out = public(cfg)
+    dl = deadline(cfg)
+    out["seconds_left"] = max(0, round(dl - time.time())) if dl else None
+    p = session_dir(sid) / "session.json"
+    if p.exists():
+        s = read_json(p)
+        out.update({k: s[k] for k in ("answers", "events", "finished", "q") if k in s})
     return out
 
 
@@ -143,88 +218,70 @@ def sessions():
     for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if not (d / "setup.json").exists():
             continue
-        cfg = json.loads((d / "setup.json").read_text(encoding="utf-8"))
+        cfg = read_json(d / "setup.json")
         if cfg["mode"] == "practice" and not (d / "session.json").exists():
             continue  # a practice tab that was opened but never used
-        row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "minutes", "student", "created")}
+        row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "input", "minutes", "student", "created")}
         if (d / "session.json").exists():
-            s = json.loads((d / "session.json").read_text(encoding="utf-8"))
+            s = read_json(d / "session.json")
             row.update({"finished": s.get("finished"), "integrity": s["integrity"]["ok"],
                         "answered": sum(1 for a in s["answers"] if a)})
         rows.append(row)
     return rows[:200]
 
 
-# ---------------------------------------------------------------- speech + text
-class SttIn(BaseModel):
-    audio: str = Field(..., description="base64 16 kHz mono WAV")
-    dictionary: list[str] = []
-    before_text: str = ""
-    session_id: str | None = None
-    event_id: str | None = None
+# ---------------------------------------------------------------- utterances (server's own record)
+def utterances_path(sid: str) -> Path:
+    return session_dir(sid) / "utterances.jsonl"
 
 
-def keep_recording(session_id: str, event_id: str, audio_b64: str) -> bool:
-    """Store one utterance's audio as evidence behind the audit log. Refuses anything that is
-    not a WAV file for an existing, unfinished session."""
-    name = f"{event_id}.wav"
-    d = session_dir(session_id)
-    if not AUDIO_NAME.fullmatch(name) or not (d / "audio").exists():
-        return False
-    if (d / "session.json").exists() and json.loads((d / "session.json").read_text(encoding="utf-8")).get("finished"):
-        return False
-    try:
-        raw = base64.b64decode(audio_b64, validate=True)
-    except ValueError:
-        return False
-    if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
-        return False
-    (d / "audio" / name).write_bytes(raw)
-    return True
-
-
-class AudioIn(BaseModel):
-    session_id: str
-    event_id: str
-    audio: str = Field(..., max_length=MAX_AUDIO_B64)
-
-
-@app.post("/api/audio")
-def audio_upload(body: AudioIn):
-    """Wispr Flow app mode: the words arrive typed by Wispr Flow, and the browser uploads the
-    matching stretch of microphone audio separately so the teacher can replay it."""
-    if not keep_recording(body.session_id, body.event_id, body.audio):
-        raise HTTPException(400, "recording not accepted")
-    return {"ok": True}
-
-
-@app.post("/api/stt")
-def stt(body: SttIn):
-    if len(body.audio) > MAX_AUDIO_B64:
-        raise HTTPException(413, "recording too long")
-    # Keep every recording first, whatever the transcription result: it is the evidence.
-    if body.session_id and body.event_id:
-        keep_recording(body.session_id, body.event_id, body.audio)
-    try:
-        return engines.stt_wispr(body.audio, body.dictionary[:200], body.before_text[-2000:])
-    except engines.EngineError as e:
-        raise HTTPException(503, str(e))
+def load_utterances(sid: str) -> dict:
+    p = utterances_path(sid)
+    if not p.exists():
+        return {}
+    out = {}
+    for line in p.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            u = json.loads(line)
+            out[u["uid"]] = u
+    return out
 
 
 class TextIn(BaseModel):
     text: str = Field(..., max_length=5000)
     n_sentences: int = 0
+    state: str = "answer"
+
+
+class CleanIn(BaseModel):
+    text: str = Field(..., max_length=5000)
+    session_id: str | None = None
+    audio: str | None = Field(None, max_length=60)
 
 
 @app.post("/api/clean")
-def clean(body: TextIn):
-    """Cleanup + trace guard. Returned sentences contain only words the student said."""
-    return clean_utterance(body.text)
+def clean(body: CleanIn, x_session_token: str | None = Header(None)):
+    """Cleanup + trace guard. With a session, the SERVER records the utterance (words, time,
+    recording) and returns its id; audit events can only reference such ids."""
+    c = clean_utterance(body.text)
+    if body.session_id is None:
+        return c
+    with LOCK:
+        cfg = authorised(body.session_id, x_session_token)
+        ensure_writable(cfg)
+        if not c["sentences"]:
+            return {**c, "uid": None}
+        audio = body.audio if body.audio and AUDIO_NAME.fullmatch(body.audio) else None
+        rec = {"uid": uuid.uuid4().hex[:12], "t": time.time(), "raw": body.text,
+               "sentences": c["sentences"], "audio": audio}
+        with open(utterances_path(body.session_id), "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return {**c, "uid": rec["uid"]}
 
 
 @app.post("/api/intent")
 def intent(body: TextIn):
-    return {"intent": parse_intent(body.text)}
+    return {"intent": parse_intent(body.text, body.state)}
 
 
 @app.post("/api/command")
@@ -237,65 +294,135 @@ def command(body: TextIn):
     return {"command": cmd, "source": source}
 
 
-# ---------------------------------------------------------------- saving + answer sheet
+# ---------------------------------------------------------------- recordings
+def keep_recording(cfg: dict, event_id: str, audio_b64: str):
+    """Store one utterance's audio as evidence behind the audit log."""
+    name = f"{event_id}.wav"
+    d = session_dir(cfg["id"]) / "audio"
+    if not AUDIO_NAME.fullmatch(name):
+        raise HTTPException(400, "bad recording name")
+    if (d / name).exists():
+        raise HTTPException(409, "a recording with this name already exists")
+    try:
+        raw = base64.b64decode(audio_b64, validate=True)
+    except ValueError:
+        raise HTTPException(400, "recording is not base64")
+    if len(raw) < MIN_WAV_BYTES or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        raise HTTPException(400, "recording is not a WAV of at least half a second")
+    (d / name).write_bytes(raw)
+
+
+class AudioIn(BaseModel):
+    session_id: str
+    event_id: str
+    audio: str = Field(..., max_length=MAX_AUDIO_B64)
+
+
+@app.post("/api/audio")
+def audio_upload(body: AudioIn, x_session_token: str | None = Header(None)):
+    """Wispr Flow app mode: the words arrive typed by Wispr Flow; the browser uploads the
+    matching stretch of microphone audio separately so the teacher can replay it."""
+    with LOCK:
+        cfg = authorised(body.session_id, x_session_token)
+        ensure_writable(cfg)
+        keep_recording(cfg, body.event_id, body.audio)
+    return {"ok": True}
+
+
+class SttIn(BaseModel):
+    audio: str = Field(..., max_length=MAX_AUDIO_B64, description="base64 16 kHz mono WAV")
+    dictionary: list[str] = Field([], max_length=300)
+    before_text: str = Field("", max_length=20_000)
+    session_id: str | None = None
+    event_id: str | None = None
+
+
+@app.post("/api/stt")
+def stt(body: SttIn, x_session_token: str | None = Header(None)):
+    """Optional: transcribe through the Wispr Voice Interface API (needs WISPR_API_KEY)."""
+    if body.session_id and body.event_id:
+        with LOCK:
+            cfg = authorised(body.session_id, x_session_token)
+            ensure_writable(cfg)
+            keep_recording(cfg, body.event_id, body.audio)
+    try:
+        return engines.stt_wispr(body.audio, body.dictionary[:200], body.before_text[-2000:])
+    except engines.EngineError as e:
+        raise HTTPException(503, str(e))
+
+
+# ---------------------------------------------------------------- saving
+Sentence = str
+
+
 class SessionIn(BaseModel):
     id: str
     paper_id: str
-    answers: list[list[str]]
-    events: list[dict]
-    started: float
-    finished: float | None = None
+    answers: list[list[Sentence]] = Field(..., max_length=100)
+    events: list[dict] = Field(..., max_length=5000)
+    q: int = 0
+    finished: bool = False
 
 
 @app.post("/api/session")
-def save_session(s: SessionIn):
-    """Saved after every change, so nothing is lost if the browser closes.
-    The server re-checks integrity itself; it never trusts the browser's claim."""
-    d = session_dir(s.id)
-    if not (d / "setup.json").exists():
-        raise HTTPException(404, "session not set up")
-    cfg = json.loads((d / "setup.json").read_text(encoding="utf-8"))
-    if cfg["paper_id"] != s.paper_id:
-        raise HTTPException(400, "paper does not match setup")
-    if (d / "session.json").exists():
-        old = json.loads((d / "session.json").read_text(encoding="utf-8"))
-        if old.get("finished"):
-            raise HTTPException(409, "exam already submitted")
-    paper_ = load_paper(s.paper_id)
-    if len(s.answers) != len(paper_["questions"]):
-        raise HTTPException(400, "answer count does not match paper")
-    data = {**cfg, **s.model_dump()}
-    data["integrity"] = verify_session(data)
-    data["saved"] = time.time()
-    (d / "session.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    with open(d / "audit.jsonl", "w", encoding="utf-8") as f:
-        for e in s.events:
-            f.write(json.dumps(e, ensure_ascii=False) + "\n")
-    (d / "answer_sheet.txt").write_text(render_text(paper_, data), encoding="utf-8")
-    return {"ok": True, "integrity": data["integrity"], "sheet": f"/sheet/{s.id}"}
+def save_session(s: SessionIn, x_session_token: str | None = Header(None)):
+    """Saved after every change, so nothing is lost if the browser closes. The server re-checks
+    integrity from its own utterance records; it never trusts the browser's claim."""
+    with LOCK:
+        cfg = authorised(s.id, x_session_token)
+        ensure_writable(cfg)
+        if cfg["paper_id"] != s.paper_id:
+            raise HTTPException(400, "paper does not match setup")
+        paper_ = load_paper(s.paper_id)
+        if len(s.answers) != len(paper_["questions"]):
+            raise HTTPException(400, "answer count does not match paper")
+        if any(len(a) > 300 or any(len(t) > 3000 for t in a) for a in s.answers):
+            raise HTTPException(400, "answer too long")
+        d = session_dir(s.id)
+        if not cfg.get("started_server") and any(isinstance(e, dict) and e.get("type") == "start" for e in s.events):
+            cfg["started_server"] = time.time()  # the exam clock starts on the server
+            write_json(d / "setup.json", cfg)
+        dl = deadline(cfg)
+        late = bool(dl and time.time() > dl)
+        utts = load_utterances(s.id)
+        data = {**public(cfg), "answers": s.answers, "events": s.events, "q": s.q,
+                "finished": time.time() if (s.finished or late) else None,
+                "auto_submitted": late and not s.finished, "saved": time.time()}
+        data["integrity"] = verify_session(data, utts)
+        write_json(d / "session.json", data)
+        with open(d / "audit.jsonl", "w", encoding="utf-8") as f:
+            for e in s.events:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+        (d / "answer_sheet.txt").write_text(render_text(paper_, data, utts), encoding="utf-8")
+    return {"ok": True, "integrity": data["integrity"], "finished": bool(data["finished"]),
+            "sheet": f"/sheet/{s.id}"}
 
 
+# ---------------------------------------------------------------- answer sheet
 def load_saved(sid: str) -> dict:
     p = session_dir(sid) / "session.json"
     if not p.exists():
         raise HTTPException(404, "session not found")
-    return json.loads(p.read_text(encoding="utf-8"))
+    return read_json(p)
 
 
-def render_text(paper_: dict, s: dict) -> str:
-    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(s["started"]))
+def fmt_time(t):
+    return time.strftime("%d %b %Y, %H:%M", time.localtime(t)) if t else "not started"
+
+
+def render_text(paper_: dict, s: dict, utts: dict) -> str:
     lines = [paper_["title"],
-             f"Session {s['id']} · {s.get('mode', 'practice')} mode · started {when}"
+             f"Session {s['id']} · {s.get('mode', 'practice')} mode · started {fmt_time(s.get('started_server'))}"
              + (f" · student {s['student']}" if s.get("student") else ""),
-             f"Integrity: {'VERIFIED' if s['integrity']['ok'] else 'PROBLEMS FOUND'} "
-             f"({s['integrity']['events']} logged events)", ""]
+             f"Audit check: {'PASSED' if s['integrity']['ok'] else 'FAILED'} "
+             f"({s['integrity']['events']} logged events, {len(utts)} utterances received by the server)", ""]
     for i, q in enumerate(paper_["questions"]):
         lines.append(f"{i + 1}. {q['text_ta']} ({q['marks']})")
         ans = s["answers"][i]
         lines += [f"   {j + 1}) {t}" for j, t in enumerate(ans)] or ["   (no answer)"]
         lines.append("")
     if not s["integrity"]["ok"]:
-        lines += ["Integrity problems:"] + [f" - {p}" for p in s["integrity"]["problems"]]
+        lines += ["Audit problems:"] + [f" - {p}" for p in s["integrity"]["problems"]]
     return "\n".join(lines) + "\n"
 
 
@@ -311,7 +438,7 @@ def audio(sid: str, name: str):
 
 @app.get("/api/session/{sid}/file/{name}")
 def download(sid: str, name: str):
-    if name not in ("answer_sheet.txt", "audit.jsonl", "session.json"):
+    if name not in ("answer_sheet.txt", "audit.jsonl", "utterances.jsonl"):
         raise HTTPException(404, "not found")
     p = session_dir(sid) / name
     if not p.exists():
@@ -321,42 +448,56 @@ def download(sid: str, name: str):
 
 @app.get("/sheet/{sid}", response_class=HTMLResponse)
 def sheet(sid: str):
-    """Read-only answer sheet for a teacher or invigilator, with the student's own voice
-    available behind every sentence."""
+    """Read-only answer sheet for a teacher or invigilator, with the microphone audio recorded
+    behind each sentence."""
     s = load_saved(sid)
     paper_ = load_paper(s["paper_id"])
+    utts = load_utterances(sid)
     e = html.escape
     ok = s["integrity"]["ok"]
-    sources = replay_sources(s["events"], len(paper_["questions"]))
+    try:
+        _, sources = replay(s["events"], len(paper_["questions"]), utts)
+    except ReplayError:
+        sources = {}
     adir = session_dir(sid) / "audio"
     rows = []
     for i, q in enumerate(paper_["questions"]):
         items = []
         for j, t in enumerate(s["answers"][i]):
-            src = sources[i][j] if j < len(sources[i]) else None
+            srcs = sources.get(i, [])
+            src = srcs[j] if j < len(srcs) else None
             play = (f' <audio controls preload="none" src="/api/session/{e(sid)}/audio/{e(src)}"></audio>'
-                    if src and (adir / src).exists() else "")
+                    if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists() else "")
             items.append(f"<li>{e(t)}{play}</li>")
         ans = "".join(items) or "<li><em>No answer</em></li>"
         rows.append(f"<section><h2>{i + 1}. {e(q['text_ta'])} <small>({q['marks']})</small></h2>"
                     f"<p class='en'>{e(q.get('text_en', ''))}</p><ol>{ans}</ol></section>")
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
     has_audio = any(adir.glob("*.wav")) if adir.exists() else False
-    status = (f"Integrity verified: every word traces to the student's own speech, and the audit log "
-              f"({s['integrity']['events']} events) reproduces this sheet." if ok else
-              "Integrity problems found. Check the list below before accepting this sheet.")
-    when = time.strftime("%d %b %Y, %H:%M", time.localtime(s["started"]))
+    status = (f"Audit check passed: the server received every word on this sheet through the voice "
+              f"input during the session ({len(utts)} utterances), and replaying the audit log "
+              f"({s['integrity']['events']} events) reproduces the sheet exactly." if ok else
+              "Audit check FAILED: this sheet does not match what the server received. "
+              "Do not accept it without checking.")
+    when = fmt_time(s.get("started_server"))
+    extra = []
+    if s.get("student"):
+        extra.append(e(s["student"]))
+    if s.get("minutes"):
+        extra.append(f"{s['minutes']} min allowed")
+    if s.get("auto_submitted"):
+        extra.append("auto-submitted when time ran out")
     return f"""<!doctype html><html lang="ta"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Answer sheet</title>
 <link rel="stylesheet" href="/static/style.css"></head><body class="sheet">
 <header><h1>{e(paper_['title'])}</h1><p class="en">{e(paper_.get('title_en', ''))}</p>
-<p>{e(s.get('mode', 'practice').title())} mode · started {when}{' · ' + e(s['student']) if s.get('student') else ''}
-{' · ' + str(s['minutes']) + ' min allowed' if s.get('minutes') else ''}</p>
+<p>{e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p>
 <p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
-<p>{'Press ▶ next to any sentence to hear exactly what the student said.' if has_audio else
+<p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken.' if has_audio else
     'No recordings were kept for this session (Chrome speech mode, or microphone access was refused).'}</p>
 <p><a href="/api/session/{e(sid)}/file/answer_sheet.txt">Download answer sheet</a> ·
-<a href="/api/session/{e(sid)}/file/audit.jsonl">Download audit log</a> ·
+<a href="/api/session/{e(sid)}/file/audit.jsonl">Audit log</a> ·
+<a href="/api/session/{e(sid)}/file/utterances.jsonl">Server's utterance record</a> ·
 <a href="/teacher">Teacher page</a></p></header>
 <main>{''.join(rows)}</main></body></html>"""
 

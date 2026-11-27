@@ -2,7 +2,7 @@
 
 **Blind students write their exams by voice, in Tamil, without a scribe.**
 
-The app reads each question aloud in Tamil. The student holds one key, speaks the answer, and hears back exactly what was written. They fix it by voice ("change the second sentence", "delete the last sentence") and confirm every change with yes or no. When they finish, the app produces a written answer sheet that a teacher can trust. Every word on it is traced to the student's own speech, every change is logged, and the teacher can replay the student's voice behind each sentence.
+The app reads each question aloud in Tamil. The student holds one key, speaks the answer, and hears back exactly what was written. They fix it by voice ("change the second sentence", "delete the last sentence") and confirm every change with yes or no. When they finish, the app produces a written answer sheet with an audit trail. The server records every utterance as it arrives and logs every change. A teacher can check that the sheet matches what was spoken during the session, and can replay the microphone audio behind each sentence.
 
 Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon, theme **Inclusive education**.
 
@@ -26,7 +26,9 @@ At the same time, the app records the microphone and keeps the audio behind ever
 
 For an exam, set Wispr Flow to **Tamil**, turn **auto-detect off**, and turn **styles / auto-edits off**. This keeps Wispr's text as close to the spoken words as possible.
 
-**Without Wispr Flow:** on the teacher page choose **Chrome speech**. The student then holds space, and Chrome's built-in Tamil recogniser is used. In Wispr mode the on-screen button also gives this fallback.
+**Without Wispr Flow:** on the teacher page choose **Chrome speech**. The student then holds space, and Chrome's built-in Tamil recogniser is used. In Wispr mode, holding **Esc** (or the on-screen button) gives the same fallback.
+
+**Starting with no screen:** the student does not need to find anything on screen. Any key press starts the app, and so does simply saying "தொடங்கு" (start) through Wispr Flow.
 
 | Variable | Needed? | What it does |
 |---|---|---|
@@ -35,7 +37,7 @@ For an exam, set Wispr Flow to **Tamil**, turn **auto-detect off**, and turn **s
 | `CLAUDE_MODEL` | optional | Model for the above (default `claude-opus-5-5`). |
 | `WISPR_BODY_STYLE`, `WISPR_API_URL` | optional | Advanced overrides for the Wispr request. |
 
-**Tamil voice:** Prompts are spoken with the device's Tamil voice. On macOS, add one in System Settings → Accessibility → Spoken Content → System voice → Manage voices → Tamil. On Android, install Google Tamil text-to-speech. Without a Tamil voice, the app speaks English and shows a notice.
+**Tamil voice:** Prompts are spoken with the device's Tamil voice. On macOS, add one in System Settings → Accessibility → Spoken Content → System voice → Manage voices → Tamil. On Windows, add Tamil in Settings → Time & language → Speech. On Android, install Google Tamil text-to-speech. Without a Tamil voice, the app speaks English and shows a notice.
 
 Run tests (no keys, no network):
 ```bash
@@ -46,11 +48,12 @@ pip install -r requirements-dev.txt && python -m pytest
 **Student (voice only, one key)**
 - **Hold the Wispr Flow key and speak.** A double beep confirms each utterance was received, and a low tone after each prompt says "your turn". In Chrome speech mode, hold space instead: one beep at the start, two at the end.
 - The app reads the paper aloud: the question, its marks, and the time left.
-- **Answering:** anything longer than a few words is answer text. It is cleaned only by removing fillers (உம், அது வந்து) and adding punctuation, then read back numbered ("வாக்கியம் 3: …").
+- **Answering:** anything that is not purely command words is answer text. A command must consist only of command words, so "நிலைமம் என்பது" (inertia is…) or a one-word answer like "சரி" is never mistaken for a command. It is cleaned only by removing fillers (உம், அது வந்து) and adding punctuation, then read back numbered ("வாக்கியம் 3: …").
 - **Commands** (said on their own):
   - தொடங்கு start
   - மறுபடி repeat
   - படி read my answer
+  - நிலை where am I (question, answers so far, time left)
   - எழுத்துக்கூட்டு 2 spell sentence 2, letter by letter
   - அடுத்த / முந்தைய கேள்வி next / previous
   - கேள்வி 3 go to question 3
@@ -62,21 +65,24 @@ pip install -r requirements-dev.txt && python -m pytest
   - இரண்டாவது வாக்கியத்தை மாற்று (replace sentence 2)
   - கடைசி வாக்கியத்தை நீக்கு (delete the last sentence)
   - இதற்குப் பிறகு சேர் (add after this)
-  - ரத்து (undo)
+  - பழையபடி (undo the last change)
+  - இல்லை (leave edit mode)
 
-  Every change is read out and applied only after ஆமாம் (yes).
-- **Exam mode:** timer with compensatory time, a 5-minute warning, and auto-submit when time is up. **Practice mode** has no timer.
+  Ordinals can be formal or spoken (இரண்டாவது / ரெண்டாவது, மூன்றாவது / மூணாவது). "This" means the sentence the student last heard or changed. Every change is read out and applied only after ஆமாம் (yes); இல்லை or ரத்து cancels it.
+- **Exam mode:** timer with compensatory time, a 5-minute warning, and auto-submit when time is up. The clock runs on the server, so it cannot be changed from the browser. **Practice mode** has no timer.
 - **Resume:** if the tab is closed or reloaded, the session continues where it stopped, because answers are saved after every change.
 
-**Trust layer (why a school can accept it)**
-- **Never adds content:** a mechanical check (`trace_check`) confirms every word in the answer appears, in order, in the student's own transcript. Cleanup that would add a word is rejected.
-- **Audit log:** every dictation, replace, insert, delete and undo is logged. On every save, the server replays the log and checks that it reproduces the answers exactly (`verify_session`).
-- **Recordings:** in Wispr Flow mode, the microphone audio behind every utterance is stored. The answer sheet has ▶ next to each sentence to play the student's own voice behind it. Chrome speech mode cannot record at the same time, so it has no recordings.
+**Audit trail (what a school can check)**
+- **Cleanup never adds words:** a mechanical check (`trace_check`) confirms every word in the cleaned text appears, in order, in what the voice input delivered. Cleanup that would add a word is rejected.
+- **The server keeps its own record:** every utterance is cleaned and recorded by the server (`utterances.jsonl`, with server time and the recording behind it). The browser's audit log can only refer to those records by id. On every save, the server replays the log from its own records and checks that it reproduces the answers exactly (`verify_session`). Answers edited outside the voice flow, or words the server never received, fail the check, and the sheet says so.
+- **Session key:** each session has a secret key held by the student's tab. Without it, nobody can add words or change answers.
+- **Limits:** this shows the sheet matches what came through the voice input during the session. It cannot by itself prove who was speaking. That is the invigilator's job, helped by the recordings.
+- **Recordings:** in Wispr Flow mode, the microphone audio behind every utterance is stored. The answer sheet has ▶ next to each sentence to play the microphone audio recorded when it was spoken. Recording pauses while the app itself is talking. Chrome speech mode cannot record at the same time, so it has no recordings.
 
 **Teacher / invigilator (`/teacher`)**
 - Start an exam on the device: choose the paper, exam or practice mode, voice input (Wispr Flow app or Chrome speech), extra time, and the student's name.
 - **Build a paper by dictation:** one question per line, `question | marks | key terms`, dictated with Wispr Flow. Key terms also guide speech recognition.
-- See all answer sheets with their integrity status, and download the answer sheet and audit log.
+- See all answer sheets with their audit status, and download the answer sheet and audit log.
 
 ## How it is built
 - `app/scribe_core.py`: cleanup, trace guard, sentence split, command and intent parsing, audit replay and integrity check (pure Python, fully tested).

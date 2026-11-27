@@ -17,7 +17,7 @@ export class WavRecorder {
     this.chunks = [];
     this.recording = false;
     this.node.onaudioprocess = (e) => {
-      if (!this.recording) return;
+      if (!this.recording || this.held) return; // held: the app itself is speaking
       this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
       if (this.rolling) {
         // keep only the most recent ROLLING_SECONDS so memory and uploads stay small

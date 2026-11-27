@@ -4,6 +4,7 @@ Builder format, one question per line:
     question text | marks | key term, key term, ...
 Marks and key terms are optional. Blank lines are ignored.
 """
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -17,8 +18,11 @@ class PaperError(ValueError):
 
 
 def slugify(title: str) -> str:
-    s = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
-    return (s or "paper")[:40]
+    """ASCII slug; a Tamil-only title gets 'paper-' plus a short hash of the title."""
+    s = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40]
+    if not s:
+        s = "paper-" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:8]
+    return s
 
 
 def parse_paper_text(text: str) -> list:
@@ -35,10 +39,9 @@ def parse_paper_text(text: str) -> list:
             continue
         marks = 1
         if len(parts) > 1 and parts[1]:
-            m = re.search(r"\d+", parts[1])
-            if not m:
-                raise PaperError(f"marks must be a number: {line[:60]}")
-            marks = int(m.group())
+            if not re.fullmatch(r"\d{1,3}", parts[1]) or not 1 <= int(parts[1]) <= 100:
+                raise PaperError(f"marks must be a whole number from 1 to 100: {line[:60]}")
+            marks = int(parts[1])
         terms = [t.strip() for t in parts[2].split(",") if t.strip()] if len(parts) > 2 else []
         questions.append({"id": f"q{len(questions) + 1}", "text_ta": q, "text_en": "",
                           "marks": marks, "key_terms": terms[:30]})

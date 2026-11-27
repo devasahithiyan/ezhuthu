@@ -33,19 +33,33 @@ export class Speaker {
     this.cancel();
     if (!("speechSynthesis" in window)) return Promise.resolve();
     return new Promise((resolve) => {
-      const u = new SpeechSynthesisUtterance(this.voice ? line.ta : line.en);
+      const text = this.voice ? line.ta : line.en;
+      const u = new SpeechSynthesisUtterance(text);
       if (this.voice) {
         u.voice = this.voice;
         u.lang = this.voice.lang;
       } else u.lang = "en-IN";
       u.rate = this.rate;
-      u.onend = u.onerror = () => resolve();
+      // Chrome sometimes never fires onend (and drops utterances that are garbage-collected),
+      // which would freeze the exam. Keep a reference and add a watchdog.
+      this.current = u;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(watchdog);
+        resolve();
+      };
+      const watchdog = setTimeout(finish, 4000 + (text.length * 150) / this.rate);
+      u.onend = u.onerror = finish;
+      this._finish = finish;
       speechSynthesis.speak(u);
     });
   }
 
   cancel() {
     if ("speechSynthesis" in window) speechSynthesis.cancel();
+    if (this._finish) this._finish(); // release anyone awaiting the interrupted line
   }
 
   adjust(delta) {

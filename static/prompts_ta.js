@@ -12,7 +12,7 @@ export const P = {
     ta: "வணக்கம். இது எழுத்து. உங்கள் குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதலாம். " +
       (mode === "exam" ? "இது தேர்வு முறை. " : "இது பயிற்சி முறை. ") +
       (input === "wispr-app"
-        ? "நான் பேசி முடித்ததும் ஒரு மெல்லிய ஒலி கேட்கும். அதன் பிறகு விஸ்பர் ஃப்ளோ பட்டனை அழுத்திப் பிடித்தபடி பேசுங்கள், முடித்ததும் விடுங்கள். "
+        ? "நான் பேசி முடித்ததும் ஒரு மெல்லிய ஒலி கேட்கும். அதன் பிறகு விஸ்பர் ஃப்ளோ விசையை அழுத்திப் பிடித்தபடி பேசுங்கள், முடித்ததும் விடுங்கள். உதவிக்கு 'உதவி' என்று சொல்லுங்கள். "
         : "ஸ்பேஸ் பட்டனை அழுத்திப் பிடித்தபடி பேசுங்கள், பேசி முடித்ததும் விடுங்கள். ") +
       "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.",
     en: "Hello. This is Ezhuthu. You can write your exam by voice, with no one's help. " +
@@ -47,7 +47,7 @@ export const P = {
   },
   question: (i, q, input) => ({
     ta: `கேள்வி ${i}. ${q.text_ta} ${q.marks} மதிப்பெண்கள். ` + (input === "wispr-app"
-      ? "தயாரானதும் விஸ்பர் பட்டனை அழுத்திப் பேசுங்கள்."
+      ? "தயாரானதும் விஸ்பர் விசையை அழுத்திப் பேசுங்கள்."
       : "பதில் சொல்லத் தயாரானதும் பட்டனை அழுத்திப் பேசுங்கள்."),
     en: `Question ${i}. ${q.text_en || ""} ${q.marks} marks. ` + (input === "wispr-app"
       ? "Hold the Wispr key and speak when you are ready."
@@ -58,8 +58,8 @@ export const P = {
     en: `I heard: ${numberedEn(sents, from)}`,
   }),
   guardFallback: {
-    ta: "சுத்தம் செய்ததில் புதிய சொல் வந்ததால், நீங்கள் சொன்னபடியே வைத்திருக்கிறேன்.",
-    en: "The cleanup produced a word you did not say, so I kept your exact words instead.",
+    ta: "நீங்கள் சொன்ன சொற்களை மாற்றாமல் அப்படியே வைத்திருக்கிறேன்.",
+    en: "I have kept your words exactly as you said them.",
   },
   notHeard: {
     ta: "சரியாகக் கேட்கவில்லை. மைக்கை அருகில் வைத்து மீண்டும் சொல்லுங்கள்.",
@@ -74,20 +74,32 @@ export const P = {
     en: "Could not reach the speech service. Please say it again.",
   },
   switchedToBrowser: {
-    ta: "விஸ்பர் சேவை வேலை செய்யவில்லை. இனி உலாவியின் குரல் அறிதலைப் பயன்படுத்துகிறேன்.",
-    en: "The Wispr service is not working. Switching to the browser's speech recognition.",
+    ta: "விஸ்பர் சேவை வேலை செய்யவில்லை. இனி Chrome குரல் வசதியைப் பயன்படுத்துகிறேன். பட்டனை அழுத்திப் பேசுங்கள்.",
+    en: "The Wispr service is not working. Switching to Chrome's voice typing. Hold the button to speak.",
   },
   noStt: {
-    ta: "இந்த உலாவியில் குரல் அறிதல் இல்லை. Chrome உலாவியைப் பயன்படுத்துங்கள்.",
-    en: "This browser has no speech recognition. Please use Chrome.",
+    ta: "இந்த உலாவியில் குரல் வசதி இல்லை. ஆசிரியரிடம் Chrome அல்லது விஸ்பர் ஃப்ளோ அமைக்கச் சொல்லுங்கள்.",
+    en: "This browser has no voice typing. Ask your teacher to set up Chrome or Wispr Flow.",
+  },
+  micDenied: {
+    ta: "மைக் அனுமதி இல்லை. ஆசிரியரிடம் இந்தப் பக்கத்திற்கு மைக் அனுமதி கொடுக்கச் சொல்லுங்கள்.",
+    en: "Microphone permission is off. Ask your teacher to allow the microphone for this page.",
+  },
+  closed: {
+    ta: "இந்தத் தேர்வு ஏற்கனவே முடிந்துவிட்டது. இனி மாற்ற முடியாது.",
+    en: "This exam is already over. No more changes can be made.",
+  },
+  editClosed: {
+    ta: "சரி, திருத்தம் முடிந்தது. பதிலைத் தொடர்ந்து சொல்லலாம்.",
+    en: "OK, leaving edit. You can keep answering.",
   },
   editPrompt: {
-    ta: "திருத்தம். என்ன மாற்ற வேண்டும்? உதாரணம்: இரண்டாவது வாக்கியத்தை மாற்று, கடைசி வாக்கியத்தை நீக்கு, இதற்குப் பிறகு சேர், அல்லது ரத்து.",
-    en: "Edit. What should change? For example: change sentence 2, delete the last sentence, add after this, or undo.",
+    ta: "திருத்தம். என்ன மாற்ற வேண்டும்? உதாரணம்: இரண்டாவது வாக்கியத்தை மாற்று, கடைசி வாக்கியத்தை நீக்கு, இதற்குப் பிறகு சேர், அல்லது பழையபடி. திருத்தத்திலிருந்து வெளியேற 'இல்லை' என்று சொல்லுங்கள்.",
+    en: "Edit. What should change? For example: change sentence 2, delete the last sentence, add after this, or undo. Say 'no' to leave edit.",
   },
   notUnderstood: {
-    ta: "புரியவில்லை. இப்படிச் சொல்லுங்கள்: இரண்டாவது வாக்கியத்தை மாற்று, கடைசி வாக்கியத்தை நீக்கு, அல்லது ஒரு வரி சேர்.",
-    en: "I didn't understand. Try: change sentence 2, delete the last sentence, or add a line.",
+    ta: "புரியவில்லை. இப்படிச் சொல்லுங்கள்: இரண்டாவது வாக்கியத்தை மாற்று, கடைசி வாக்கியத்தை நீக்கு, அல்லது ஒரு வரி சேர். வெளியேற 'இல்லை'.",
+    en: "I didn't understand. Try: change sentence 2, delete the last sentence, or add a line. Say 'no' to leave.",
   },
   keepAsIs: {
     ta: "மூன்று முறை புரியவில்லை. பதிலை அப்படியே வைக்கிறேன். மீண்டும் முயல 'திருத்தம்' என்று சொல்லுங்கள்.",
@@ -105,10 +117,10 @@ export const P = {
     ta: `வாக்கியம் ${n}: ${bare(s)}. இதற்குப் பதிலாகப் புதிய வாக்கியத்தைச் சொல்லுங்கள்.`,
     en: `Sentence ${n}: ${bare(s)}. Say the new sentence to replace it.`,
   }),
-  sayInsert: {
-    ta: "சேர்க்க வேண்டியதைச் சொல்லுங்கள்.",
-    en: "Say what you want to add.",
-  },
+  sayInsert: (after) => ({
+    ta: (after ? `வாக்கியம் ${after} க்குப் பிறகு ` : "தொடக்கத்தில் ") + "சேர்க்க வேண்டியதைச் சொல்லுங்கள்.",
+    en: (after ? `After sentence ${after}: ` : "At the start: ") + "say what you want to add.",
+  }),
   confirmReplace: (n, s) => ({
     ta: `வாக்கியம் ${n} இப்படி மாறும்: ${bare(s)}. சரியா?`,
     en: `Sentence ${n} will become: ${bare(s)}. Correct?`,
@@ -118,11 +130,11 @@ export const P = {
     en: `Sentence ${n}: ${bare(s)}. Delete it?`,
   }),
   confirmInsert: (s) => ({
-    ta: `இதைச் சேர்க்கவா: ${bare(s)}`,
+    ta: `இதைச் சேர்க்கவா: ${bare(s)}?`,
     en: `Add this: ${bare(s)}?`,
   }),
   confirmUndo: {
-    ta: "கடைசி மாற்றத்தை ரத்து செய்யவா?",
+    ta: "கடைசி மாற்றத்தைத் திரும்பப் பெற்று, பழையபடி வைக்கவா?",
     en: "Undo the last change?",
   },
   yesNo: {
@@ -131,15 +143,17 @@ export const P = {
   },
   applied: { ta: "சரி, மாற்றிவிட்டேன்.", en: "Done, changed." },
   cancelled: { ta: "சரி, எதையும் மாற்றவில்லை.", en: "OK, nothing changed." },
-  nothingToUndo: { ta: "ரத்து செய்ய மாற்றம் எதுவும் இல்லை.", en: "There is no change to undo." },
+  nothingToUndo: { ta: "திரும்பப் பெற மாற்றம் எதுவும் இல்லை.", en: "There is no change to undo." },
   readAnswer: (i, sents) => ({
     ta: sents.length ? `கேள்வி ${i} க்கான உங்கள் பதில். ${numbered(sents)}` : `கேள்வி ${i} க்கு இன்னும் பதில் இல்லை.`,
     en: sents.length ? `Your answer to question ${i}. ${numberedEn(sents)}` : `Question ${i} has no answer yet.`,
   }),
-  help: {
-    ta: "பட்டனை அழுத்திப் பதிலைச் சொல்லுங்கள். கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், எழுத்துக்கூட்டு இரண்டு, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
-    en: "Hold the button and speak your answer. Commands: repeat, read, status, edit, spell 2, next question, previous question, question 3, time, slower, faster, done.",
-  },
+  help: (input) => ({
+    ta: (input === "wispr-app" ? "விஸ்பர் விசையை அழுத்திப் பதிலைச் சொல்லுங்கள். " : "ஸ்பேஸ் பட்டனை அழுத்திப் பதிலைச் சொல்லுங்கள். ") +
+      "கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், எழுத்துக்கூட்டு இரண்டு, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
+    en: (input === "wispr-app" ? "Hold the Wispr key and speak your answer. " : "Hold space and speak your answer. ") +
+      "Commands: repeat, read, status, edit, spell 2, next question, previous question, question 3, time, slower, faster, done.",
+  }),
   status: (q, total, answered, sents, mins) => ({
     ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
       `இந்தப் பதிலில் ${sents} வாக்கியங்கள்.` + (mins !== null ? ` இன்னும் ${mins} நிமிடங்கள் உள்ளன.` : ""),
@@ -166,9 +180,9 @@ export const P = {
   }),
   finished: (words, ok) => ({
     ta: `தேர்வு சமர்ப்பிக்கப்பட்டது. மொத்தம் ${words} சொற்கள். ` +
-      (ok ? "நேர்மைச் சோதனை வெற்றி." : "நேர்மைச் சோதனையில் பிழை உள்ளது. ஆசிரியரிடம் தெரிவியுங்கள்."),
+      (ok ? "உங்கள் பதில்கள் சரியாகச் சேமிக்கப்பட்டன." : "சேமிப்பில் சிக்கல் உள்ளது. ஆசிரியரிடம் தெரிவியுங்கள்."),
     en: `Exam submitted. ${words} words in total. ` +
-      (ok ? "Integrity check passed." : "The integrity check found a problem. Tell your teacher."),
+      (ok ? "Your answers were saved correctly." : "There was a problem saving. Tell your teacher."),
   }),
   saveError: {
     ta: "சேமிப்பதில் பிழை. உங்கள் பதில்கள் இந்தத் திரையில் உள்ளன.",
@@ -180,6 +194,6 @@ export const P = {
 // Words sent to Wispr as a dictionary so commands are recognised reliably.
 export const COMMAND_WORDS = [
   "தொடங்கு", "மறுபடி", "படி", "திருத்தம்", "அடுத்த கேள்வி", "முந்தைய கேள்வி", "நேரம்", "மெதுவா",
-  "வேகமா", "முடிஞ்சது", "ஆமாம்", "இல்லை", "ரத்து", "மாற்று", "நீக்கு", "சேர்", "வாக்கியம்", "உதவி",
-  "எழுத்துக்கூட்டு",
+  "வேகமா", "முடிஞ்சது", "ஆமாம்", "இல்லை", "பழையபடி", "மாற்று", "நீக்கு", "சேர்", "வாக்கியம்", "உதவி",
+  "எழுத்துக்கூட்டு", "நிலை",
 ];
