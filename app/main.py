@@ -355,6 +355,7 @@ class TextIn(BaseModel):
     text: str = Field(..., max_length=5000)
     n_sentences: int = 0
     state: str = "answer"
+    action: str = Field("", max_length=20)  # what a pending yes/no question is about
 
 
 class CleanIn(BaseModel):
@@ -393,7 +394,8 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
 def intent(body: TextIn):
     it = parse_intent(body.text, body.state)
     edit = direct_edit(body.text) if it is None and body.state == "answer" else None
-    return {"intent": it, "edit": edit, "reply": confirm_reply(body.text) if body.state == "confirm" else None,
+    return {"intent": it, "edit": edit,
+            "reply": confirm_reply(body.text, body.action) if body.state == "confirm" else None,
             "near_command": near_command(body.text) if it is None and edit is None else None}
 
 

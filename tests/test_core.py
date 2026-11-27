@@ -305,18 +305,41 @@ def test_round8_real_commands_still_work(text, intent):
     assert parse_intent(text, "answer")["intent"] == intent
 
 
-@pytest.mark.parametrize("text,expect", [
-    ("ஆமாம்", "yes"), ("ஆமா நீக்குங்க", "yes"), ("ஆமா அதுதான்", "yes"), ("ஆமா சரியா இருக்கு", "yes"),
-    ("ஆமா சமர்ப்பிக்கலாம்", "yes"), ("ஆமாம் சமர்ப்பி", "yes"), ("சரி மாத்திடுங்க", "yes"), ("ஆமா சரிதான்", "yes"),
-    ("ம் ஆமா", "yes"), ("நீக்குங்க", "yes"), ("மாத்திடுங்க", "yes"), ("சரிங்க", "yes"),
-    ("இல்லை", "no"), ("இல்லை இன்னும் எழுதணும்", "no"), ("வேண்டாம் அப்படியே இருக்கட்டும்", "no"),
-    ("இல்ல தப்பா இருக்கு", "no"), ("இல்லைங்க", "no"),
-    ("சூரிய வெப்பத்தால் கடல் நீர் ஆவியாகிறது", None), ("மேகங்கள் குளிர்ந்து மழையாகப் பெய்கின்றன", None),
-    ("அடுத்த கேள்வி", None),
+@pytest.mark.parametrize("text,action,expect", [
+    # yes
+    ("ஆமாம்", "delete", "yes"), ("ஆமா நீக்குங்க", "delete", "yes"), ("ஆமா அதுதான்", "delete", "yes"),
+    ("ஆமா சரியா இருக்கு", "replace", "yes"), ("சரி மாத்திடுங்க", "replace", "yes"), ("ம் ஆமா", "delete", "yes"),
+    ("நீக்குங்க", "delete", "yes"), ("மாத்திடுங்க", "replace", "yes"), ("சரிங்க", "insert", "yes"),
+    ("சரி பண்ணுங்க", "replace", "yes"), ("ஆமா சமர்ப்பிக்கலாம்", "finish", "yes"), ("ஆமாம் சமர்ப்பி", "finish", "yes"),
+    # no, including negative verb forms (round 10 blocker)
+    ("இல்லை", "delete", "no"), ("இல்ல வேண்டாம்", "delete", "no"), ("இல்லைங்க", "delete", "no"),
+    ("நீக்காதீங்க", "delete", "no"), ("நீக்க வேண்டாம்", "delete", "no"), ("மாத்த வேண்டாம்", "replace", "no"),
+    ("சேர்க்காதீங்க", "insert", "no"), ("இப்ப வேண்டாம்", "delete", "no"), ("இப்போ இல்ல", "delete", "no"),
+    ("அது சரி இல்ல", "replace", "no"), ("அய்யோ வேண்டாம்", "delete", "no"), ("சரி வேண்டாம்", "delete", "no"),
+    ("okay no", "delete", "no"), ("வேண்டாம் அப்படியே இருக்கட்டும்", "delete", "no"),
+    ("இல்ல தப்பா இருக்கு", "replace", "no"), ("இல்லை இன்னும் எழுதணும்", "finish", "no"),
+    ("நான் இன்னும் முடிக்கல", "finish", "no"), ("இன்னும் முடியல", "finish", "no"), ("முடியாது", "finish", "no"),
+    ("சமர்ப்பிக்காதீங்க", "finish", "no"), ("சரியில்லை", "replace", "no"),
+    # submitting needs an explicit yes
+    ("சமர்ப்பி", "finish", "unclear"), ("முடி", "finish", "unclear"),
+    # moving on / unclear
+    ("சூரிய வெப்பத்தால் கடல் நீர் ஆவியாகிறது", "delete", "move"), ("அடுத்த கேள்வி", "delete", "move"),
+    ("ஆவியாதல்", "delete", "unclear"), ("போதும்", "delete", "no"),
 ])
-def test_confirm_reply(text, expect):
+def test_confirm_reply(text, action, expect):
     from app.scribe_core import confirm_reply
-    assert confirm_reply(text) == expect
+    assert confirm_reply(text, action)["reply"] == expect
+
+
+def test_confirm_reply_keeps_the_rest():
+    from app.scribe_core import confirm_reply
+    r = confirm_reply("இல்லை இதயம் நான்கு அறைகளைக் கொண்டது", "maybeCommand")
+    assert r == {"reply": "no", "rest": "இதயம் நான்கு அறைகளைக் கொண்டது"}
+    r = confirm_reply("ஆமாம் வால்வுகள் இரத்தம் பின்னோக்கி செல்வதைத் தடுக்கின்றன", "maybeCommand")
+    assert r["reply"] == "yes" and r["rest"].startswith("வால்வுகள்")
+    r = confirm_reply("இல்ல மூணாவது வாக்கியத்தை நீக்குங்க", "delete")
+    assert r["reply"] == "no" and r["rest"] == "மூணாவது வாக்கியத்தை நீக்குங்க"
+    assert confirm_reply("ஆமாம் இன்னும் ஒரு வாக்கியம் சொல்லணும்", "finish")["reply"] == "unclear"
 
 
 @pytest.mark.parametrize("text", ["இல்ல இல்ல அது தப்பு", "ஐயோ தப்பா சொல்லிட்டேன்", "மன்னிக்கவும் அது தவறு"])

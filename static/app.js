@@ -395,6 +395,8 @@ async function uploadCut() {
 // is exactly a SUFFIX of the app's speech (4+ words) is removed. A student restating the question
 // at the start of their answer is not a suffix of the app's speech, so it is kept.
 function stripLeadingEcho(text, appSpeech, minRun = 4) {
+  // a 2-3 word echo is enough when it carries a question frame ("இதை நீக்கவா", "சரியா")
+  const FRAME = /(நீக்கவா|சேர்க்கவா|சரியா|வைக்கவா|சமர்ப்பிக்கவா)/;
   const SAME = { wispr: "விஸ்பர்", whisper: "விஸ்பர்", flow: "ஃப்ளோ", fn: "fn" };
   const norm = (w) => { const x = w.replace(/[.,?!:;'"“”‘’()]/g, "").toLowerCase(); return SAME[x] || x; };
   const said = appSpeech.split(/\s+/).map(norm).filter(Boolean);
@@ -403,9 +405,10 @@ function stripLeadingEcho(text, appSpeech, minRun = 4) {
   // compared with spaces removed, so Wispr's different word splits ("அழுத்தி பேசுங்கள்" vs
   // "அழுத்திப் பேசுங்கள்") still match; ப்/க்/ச்/த் joining consonants are ignored too
   const saidJoined = said.join("").replace(/[கசதப]்/g, "");
-  for (let k = words.length; k >= minRun; k--) {
+  for (let k = words.length; k >= 2; k--) {
     const head = nw.slice(0, k).join("").replace(/[கசதப]்/g, "");
-    if (head.length >= 8 && saidJoined.endsWith(head)) {
+    const longEnough = k >= minRun || FRAME.test(words.slice(0, k).join(" "));
+    if (longEnough && head.length >= 6 && saidJoined.endsWith(head)) {
       return { kept: words.slice(k).join(" ").trim(), removed: words.slice(0, k).join(" ") };
     }
   }
@@ -429,7 +432,8 @@ async function handle(text) {
 }
 
 async function intentOf(text) {
-  const r = await api("/api/intent", { text, state: S.state });
+  const action = S.state === "confirm" && S.pending ? S.pending.kind : "";
+  const r = await api("/api/intent", { text, state: S.state, action });
   S.lastNear = r.near_command;
   S.lastEdit = r.edit;
   S.lastReply = r.reply;
@@ -648,25 +652,24 @@ async function askConfirm(pending, line) {
 }
 
 async function onConfirm(text) {
-  const it = await intentOf(text);
-  // The server reads the reply the way a person would: the first real word decides
-  // ("ஆமா நீக்குங்க" = yes, "இல்ல தப்பா இருக்கு" = no), a polite form of the action is yes.
-  const reply = S.lastReply;
-  if (!reply) {
-    const many = text.trim().split(/\s+/).length >= 2;
-    if (many || (it && !["yes", "no"].includes(it.intent))) {
-      // not an answer to the question: the student moved on (kept dictating, or gave a
-      // command). Never drop their words: skip the question, then handle what they said.
-      const p = S.pending;
-      S.pending = null;
-      clearPendingCopy();
-      if (p && p.q !== undefined) S.q = p.q;
-      setState("answer");
-      if (p && p.kind === "maybeCommand") await onAnswer(p.text, true); // the held words first
-      else if (p && p.kind !== "finish") await say(P.changeSkipped);
-      return onAnswer(text);
-    }
-    // one unclear word: say what was heard, repeat the question, ask for yes or no
+  await intentOf(text);
+  // The server reads the reply as a person would (see confirm_reply): any negative in the opening
+  // words means no ("நீக்காதீங்க", "இன்னும் முடியல"), yes needs a yes word or the action's own
+  // verb, and submitting needs a plain yes. Words after the yes/no come back as "rest".
+  const { reply, rest } = S.lastReply || { reply: "unclear", rest: "" };
+  if (reply === "move") {
+    // not an answer to the question: the student moved on (kept dictating, or gave a command).
+    // Never drop their words: skip the question, then handle what they said.
+    const p = S.pending;
+    S.pending = null;
+    clearPendingCopy();
+    if (p && p.q !== undefined) S.q = p.q;
+    setState("answer");
+    if (p && p.kind === "maybeCommand") await onAnswer(p.text, true); // the held words first
+    else if (p && p.kind !== "finish") await say(P.changeSkipped);
+    return onAnswer(text);
+  }
+  if (reply === "unclear") {
     await say(P.heardShort(text));
     await say(S.pendingLine);
     return say(P.yesNo);
@@ -681,19 +684,30 @@ async function onConfirm(text) {
   clearPendingCopy();
   if (reply === "no") {
     setState("answer");
-    if (p.kind === "maybeCommand") return onAnswer(p.text, true); // not the command: it is answer text
-    return say(P.cancelled);
+    if (p.kind === "maybeCommand") await onAnswer(p.text, true); // not the command: it is answer text
+    else await say(P.cancelled);
+    if (rest) return onAnswer(rest); // "இல்லை, <sentence>": the sentence is kept
+    return;
   }
+  if (rest) S.afterConfirm = rest; // "ஆமாம், <sentence>": handled right after the action
   if (p.kind === "finish") return finish();
   if (p.kind === "maybeCommand") {
     setState("answer");
-    return command({ intent: p.intent, n: null });
+    await command({ intent: p.intent, n: null });
+    return runAfterConfirm();
   }
   apply(p);
   setState("answer");
   render();
   save();
   await say(P.applied);
+  return runAfterConfirm();
+}
+
+async function runAfterConfirm() {
+  const rest = S.afterConfirm;
+  S.afterConfirm = null;
+  if (rest && S.state === "answer") await onAnswer(rest);
 }
 
 function clearPendingCopy() {
@@ -735,6 +749,11 @@ async function finish(timeUp = false) {
     S.pending = null;
     setState("answer");
     await onAnswer(held, true); // the words are kept, written as answer text
+  } else if (timeUp && S.pending && ["replace", "insert"].includes(S.pending.kind) && S.pending.u) {
+    const p = S.pending;
+    S.pending = null;
+    if (p.q !== undefined) S.q = p.q;
+    apply(p); // the new words were spoken and recorded before time ran out
   } else if (timeUp && S.pending && S.pending.kind !== "finish") await say(P.pendingDropped);
   S.pending = null;
   clearPendingCopy();

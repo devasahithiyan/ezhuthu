@@ -22,7 +22,7 @@ def words(s: str) -> list:
 
 
 # ---------------------------------------------------------------- cleanup + trace guard
-FILLER_TOKENS = {"ம்", "ம்ம்", "ம்ம்ம்", "உம்", "ஆஆ", "ஹ்ம்", "அம்", "um", "uh", "umm", "hmm"}
+FILLER_TOKENS = {"ம்", "ம்ம்", "ம்ம்ம்", "உம்", "ஆஆ", "ஹ்ம்", "அம்", "ச்", "ப்", "த்", "க்", "ஸ்", "um", "uh", "umm", "hmm"}
 # Hesitation phrases are only dropped at the very start of an utterance: in the middle of a
 # sentence "அது வந்து" can be real words ("it came").
 LEADING_FILLER_PHRASES = [("அது", "வந்து"), ("என்னன்னா",), ("அதாவது",)]
@@ -282,29 +282,65 @@ def parse_intent(text: str, state: str = "answer"):
 
 
 YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah"}
-NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "நோ", "no", "cancel", "wrong"}
-# polite or plain forms of the action a yes/no question asks about: saying them means "yes, do it"
-ACTION_STEMS = ("நீக்கு", "நீக்க", "மாத்து", "மாத்தி", "மாற்று", "மாற்றி", "சேர்", "சேர", "சமர்ப்பி", "முடி",
-                "பழையபடி", "delete", "change", "replace", "add", "submit")
+NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "போதும்", "நோ", "no", "not", "cancel",
+            "wrong", "don't", "dont"}
+# Tamil puts negation at the END of a verb: நீக்காதீங்க (don't delete), முடியல / முடிக்கல (not done),
+# சரியில்லை (not right). Any such form in the opening words of a reply means NO.
+NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "ாத", "ாது", "யல", "க்கல", "கல", "வில்லை", "ல்லை", "ல்ல")
+# Positive forms of the action a question asks about. "Submit the exam?" needs an explicit yes word.
+ACTION_YES = {
+    "delete": ("நீக்கு", "நீக்கி", "நீக்கலாம்", "டெலீட்", "அழி", "அழிச்சு"),
+    "replace": ("மாற்று", "மாற்றி", "மாற்றலாம்", "மாத்து", "மாத்தி", "மாத்தலாம்"),
+    "insert": ("சேர்", "சேத்து", "சேர்த்து"),
+    "undo": ("பழையபடி",),
+}
+DO_IT = ("பண்ணுங்க", "பண்ணு", "செய்யுங்க", "செய்யுங்கள்", "செய்")
+# verb roots that belong to the reply itself but decide nothing alone ("நீக்க வேண்டாம்", "ஆமா சமர்ப்பிக்கலாம்")
+VERB_ROOTS = ("நீக்க", "நீக்கு", "மாத்த", "மாற்ற", "மாத்து", "மாற்று", "சேர்", "சமர்ப்பி", "முடி", "அழி", "submit", "finish")
+REPLY_FILLERS = {"நான்", "இன்னும்", "இப்ப", "இப்போ", "அது", "அதை", "இதை", "அப்படியே", "இருக்கட்டும்",
+                 "இருக்கு", "சரியா", "தான்", "அதுதான்", "please", "கொஞ்சம்", "அய்யோ", "ஐயோ", "sir", "சார்",
+                 "மிஸ்", "டீச்சர்", "that", "is", "it", "fine"}
 
 
-def confirm_reply(text: str):
-    """How a reply to a yes/no question should be read: 'yes', 'no', or None (not an answer to
-    the question, e.g. the student kept dictating). The first real word decides, so natural
-    replies like "ஆமா நீக்குங்க", "ஆமா சரியா இருக்கு", "இல்ல தப்பா இருக்கு" or "வேண்டாம் அப்படியே
-    இருக்கட்டும்" are understood, and a bare "நீக்குங்க" / "மாத்திடுங்க" counts as yes."""
-    toks = [w for w in words(text) if w not in FILLER_TOKENS]
-    if not toks:
-        return None
-    first = strip_polite(toks[0])
-    if first & YES_WORDS:
-        return "yes"
-    if first & NO_WORDS:
-        return "no"
-    if len(toks) <= 3 and any(w.startswith(ACTION_STEMS) for w in toks) and not any(
-            strip_polite(w) & NO_WORDS for w in toks):
-        return "yes"
-    return None
+def is_negative(w: str) -> bool:
+    return bool(strip_polite(w) & NO_WORDS) or w.endswith(NEG_ENDINGS)
+
+
+def confirm_reply(text: str, action: str = ""):
+    """Read a reply to a yes/no question. Returns {"reply": yes|no|move|unclear, "rest": words}.
+
+    The opening run of non-content words decides (yes words, no words, negative verb forms,
+    the action's own verb, fillers). Any negative in it means NO, because Tamil puts negation
+    last ("சரி இல்ல" = not right, "நான் இன்னும் முடிக்கல" = I haven't finished). Yes needs an
+    explicit yes word or, except for submitting the exam, a positive form of the action asked
+    about. Words after that opening run are returned as "rest" so they are never lost. A reply
+    with no opening run is the student moving on (2+ words) or unclear (1 word)."""
+    raw = [w for w in (text or "").split() if norm(w)]
+    toks = [norm(w).replace(" ", "") for w in raw]
+    pairs = [(r, t) for r, t in zip(raw, toks) if t not in FILLER_TOKENS]
+    if not pairs:
+        return {"reply": "unclear", "rest": ""}
+    positive = ACTION_YES.get(action, ()) + (DO_IT if action not in ("finish", "maybeCommand") else ())
+    head, i = [], 0
+    while i < len(pairs):
+        t = pairs[i][1]
+        if (is_negative(t) or strip_polite(t) & YES_WORDS or t in REPLY_FILLERS or t.startswith(VERB_ROOTS)
+                or (positive and t.startswith(positive))):
+            head.append(t)
+            i += 1
+        else:
+            break
+    rest = " ".join(r for r, _ in pairs[i:])
+    if not head or all(t in REPLY_FILLERS or (t.startswith(VERB_ROOTS) and not (positive and t.startswith(positive)))
+                       for t in head) and not any(is_negative(t) for t in head):
+        return {"reply": "move" if len(pairs) >= 2 else "unclear", "rest": ""}
+    if any(is_negative(t) for t in head):
+        return {"reply": "no", "rest": rest}
+    if any(strip_polite(t) & YES_WORDS for t in head) or (positive and any(t.startswith(positive) for t in head)):
+        if action == "finish" and rest:
+            return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes
+        return {"reply": "yes", "rest": rest}
+    return {"reply": "unclear", "rest": ""}
 
 
 def near_command(text: str):

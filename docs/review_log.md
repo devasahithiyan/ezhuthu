@@ -259,3 +259,27 @@ Round 8's "never drop dictation" rule went too far. Natural two-word confirmatio
   - README corrected.
 
 **Tests:** from 186 to 211.
+
+## Round 10: score 74/100, BLOCKER found
+The round 9 reply reader counted any word starting with the action's stem as yes. So negative verbs meant yes:
+- "நீக்காதீங்க" (don't delete) deleted the sentence.
+- "நான் இன்னும் முடிக்கல" (I haven't finished) submitted the exam, which cannot be undone.
+
+It also dropped the rest of a reply ("இல்லை <sentence>"), and wrote "don't" replies like "நீக்க வேண்டாம்" into the answer.
+
+**Fixed: `confirm_reply` rebuilt around Tamil negation:**
+- The opening run of non-content words decides.
+- Any negative form there means NO: இல்லை, வேண்டாம், and endings such as -ாதீங்க, -ாதே, -ாது, -யல, -க்கல, -வில்லை, -ல்லை. Tamil puts negation at the end, so "சரி இல்ல" = not right.
+- Yes needs a yes word, or a positive form of the very action being asked about.
+- **Submitting needs a plain explicit yes.** "சமர்ப்பி" alone, or a yes followed by more words, asks again.
+- Words after the yes or no are returned and handled, so they are never lost.
+- 40+ phrases from rounds 9 and 10 are now table tests.
+- Browser-verified: no submit on "நான் இன்னும் முடிக்கல", no delete on "நீக்காதீங்க", nothing written for "நீக்க வேண்டாம்", and "இல்லை <sentence>" keeps the sentence.
+
+**Minors:**
+- A 2-3 word echo is removed when it carries a question frame ("இதை நீக்கவா").
+- At time-up, a pending replace or insert whose words were already spoken is applied.
+- Single-consonant noises ("ச்") are ignored.
+- .env.example wording corrected.
+
+**Tests:** from 211 to 231.
