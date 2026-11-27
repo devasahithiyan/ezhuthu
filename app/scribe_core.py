@@ -167,7 +167,8 @@ INTENT_WORDS = {
     "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
     "wait": {"நிமிஷம்", "நிமிடம்", "நிமிடங்கள்", "இருங்க", "பொறுங்க", "பொறு", "wait"},
     "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
-               "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க",
+               "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க", "முடிக்கவும்", "சமர்ப்பிக்கவும்", "சமர்ப்பிக்க",
+               "சமர்ப்பிக்கணும்", "சமர்ப்பிக்கிறேன்",
                "சப்மிட்", "finish", "submit", "done"},
     "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit"},
     "undo": {"பழையபடி", "அன்டூ", "தவறு", "தவறா", "ஸ்கிராட்ச்", "undo", "scratch"},
@@ -175,8 +176,8 @@ INTENT_WORDS = {
     "status": {"நிலை", "எங்கே", "எங்க", "இருக்கேன்", "இருக்கிறேன்", "ஸ்டேட்டஸ்", "status", "where"},
     "time": {"நேரம்", "டைம்", "time"},
     "help": {"உதவி", "ஹெல்ப்", "help"},
-    "readback": {"படி", "படிச்சு", "படிச்சுக்", "படித்துக்", "படித்துக்காட்டு", "படிச்சுக்காட்டு", "ரீட்", "read"},
-    "repeat": {"மறுபடி", "மறுபடியும்", "மீண்டும்", "திரும்ப", "ரிப்பீட்", "repeat", "again"},
+    "readback": {"படி", "படிக்கவும்", "படிச்சு", "படிச்சுக்", "படித்துக்", "படித்துக்காட்டு", "படிச்சுக்காட்டு", "ரீட்", "read"},
+    "repeat": {"மறுபடி", "மறுபடியும்", "மீண்டும்", "திரும்ப", "சொல்லவும்", "ரிப்பீட்", "repeat", "again"},
     "slower": {"மெதுவா", "மெதுவாக", "ஸ்லோ", "slow", "slower"},
     "faster": {"வேகமா", "வேகமாக", "ஃபாஸ்ட்", "fast", "faster"},
     "prev": {"முந்தைய", "முந்தின", "பிரீவியஸ்", "previous"},
@@ -197,7 +198,7 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ",
                 "எண்", "number", "no", "பேசு", "பேசுங்க", "பேசுங்கள்", "ஒரு", "தேர்வை", "தேர்வு", "exam",
                 "the", "again", "once", "more", "திரும்பவும்", "இன்னும்", "நான்", "சொன்னது", "சொன்னேன்",
-                "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு"}
+                "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு", "மீதி", "என்ன"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
@@ -206,7 +207,7 @@ ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இ�
 def parse_intent(text: str, state: str = "answer"):
     """Classify a SHORT utterance as a control command, or None if it is answer text.
     Returns {'intent', 'n'}; n is a number (or -1 for 'last' when spelling)."""
-    toks = words(text)
+    toks = [w for w in words(text) if w not in FILLER_TOKENS]  # "ம் ஆமா" is still "yes"
     if not toks or len(toks) > COMMAND_MAX_WORDS:
         return None
     found = set()
@@ -223,12 +224,15 @@ def parse_intent(text: str, state: str = "answer"):
     question_words = {"கேள்வி", "கேள்வியை", "கேள்விக்", "question", "கொஸ்டின்", "குவெஸ்டின்"}
     if "readback" in found and question_words & set(toks):
         found = (found - {"readback", "goto"}) | {"repeat"}  # "கேள்வியை படிங்க" = read the QUESTION
-    if "wait" in found and {"எத்தனை", "எவ்வளவு", "இன்னும்", "how"} & set(toks):
+    if "wait" in found and {"எத்தனை", "எவ்வளவு", "இன்னும்", "மீதி", "how"} & set(toks):
         found = (found - {"wait"}) | {"time"}  # "எத்தனை நிமிடம் இருக்கு" asks for the time
     if found == {"goto"} and n is None:
         found = {"repeat"}  # "கேள்வி" alone: say the question again
     if state == "answer":
         found -= ANSWER_STATE_EXCLUDED
+        # a bare "தவறு" (false) is a true/false answer; "இல்லை தவறு" / "நான் சொன்னது தவறு" is undo
+        if found == {"undo"} and set(toks) <= {"தவறு", "தவறா"}:
+            return None
         # Numbers only belong with "go to question N" and "spell sentence N". "முதல் நிலை"
         # (first state), "இரண்டாம் படி" (second step) or "1 டன்" are answers, not commands.
         if n is not None and not found & {"goto", "spell"}:
@@ -254,31 +258,50 @@ def near_command(text: str):
         return None
     for w in toks:
         forms = {w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}
+        if forms & EDIT_COMMAND_FORMS:
+            return "edit"
         for name in PRIORITY:
             if name not in ("yes", "no", "goto", "start") and forms & INTENT_WORDS[name]:
                 return name
     return None
 
 
-EDIT_VERBS = ("நீக்கு", "நீக்க", "அழி", "டெலீட்", "டிலீட்", "மாற்று", "மாற்ற", "மாத்து", "மாத்த",
-              "ரீப்ளேஸ்", "சேர்", "ஆட்", "delete", "remove", "replace", "change", "add")
-EDIT_TARGETS = ("வாக்கிய", "லைன்", "sentence", "line", "கடைசி", "last", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு",
-                "அதுக்கு", "இதற்குப்", "வரி")
+# Edit commands said straight away in answer mode must be COMMAND-SHAPED: every word is an
+# imperative edit verb, a target (sentence / line / this / that / last / after), a number or a
+# filler. "இந்த சேர்மம் நீரில் கரையும்" or "இரண்டாவது வேறுபாடு காரம் லிட்மஸை மாற்றும்" are answers.
+EDIT_COMMAND_FORMS = {"நீக்கு", "நீக்கவும்", "நீக்கணும்", "அழி", "அழிக்கவும்", "டெலீட்", "டிலீட்", "மாற்று",
+                      "மாற்றவும்", "மாத்து", "மாத்தணும்", "மாற்றணும்", "ரீப்ளேஸ்", "சேர்", "சேர்க்கவும்",
+                      "சேர்க்கணும்", "ஆட்", "delete", "remove", "replace", "change", "add"}
+EDIT_TARGET_WORDS = {"கடைசி", "last", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு", "அதுக்கு", "இதற்குப்", "இதற்கு",
+                     "அதற்குப்", "அதற்கு", "பிறகு", "அப்புறம்", "after", "this", "that", "the", "a", "ஒரு"}
+EDIT_FILLERS = {"பண்ணு", "பண்ணுங்க", "செய்", "செய்யுங்கள்", "please", "என்", "my"}
+
+
+def is_edit_target(w: str) -> bool:
+    return (w in EDIT_TARGET_WORDS or w.startswith(("வாக்கிய", "லைன்", "sentence", "line", "வரி"))
+            or token_number(w) is not None)
 
 
 def direct_edit(text: str):
     """An edit command said straight away in answer mode, without "திருத்தம்" first:
-    "கடைசி வாக்கியத்தை நீக்கு". Strict on purpose: short, the verb is its own word, and a
-    sentence, line or this/that/last target is named. Returns parse_command's result or None."""
-    toks = words(text)
+    "கடைசி வாக்கியத்தை நீக்கு". Returns parse_command's result, or None if any word is not
+    part of a command (then it is answer text, or at most a "did you mean edit?" question)."""
+    toks = [w for w in words(text) if w not in FILLER_TOKENS]
     if not toks or len(toks) > 5:
         return None
-    has_verb = any(any(w.startswith(v) for v in EDIT_VERBS) for w in toks)
-    has_target = any(any(w.startswith(t) for t in EDIT_TARGETS) for w in toks) or any(
-        ordinal(w) for w in toks)
-    if not (has_verb and has_target):
+    verbs = [w for w in toks if strip_polite(w) & EDIT_COMMAND_FORMS]
+    if not verbs:
+        return None
+    for w in toks:
+        if not (strip_polite(w) & EDIT_COMMAND_FORMS or is_edit_target(w) or w in EDIT_FILLERS):
+            return None
+    if not any(is_edit_target(w) for w in toks):
         return None
     return parse_command(text)
+
+
+def strip_polite(w: str) -> set:
+    return {w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}
 
 
 def sentence_number(toks):

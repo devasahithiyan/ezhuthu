@@ -20,7 +20,7 @@ The student's voice reaches the app through the **[Wispr Flow](https://wisprflow
 1. The exam screen keeps one text box focused.
 2. The student holds the Wispr Flow key (fn on Mac) and speaks Tamil. Wispr Flow types the words into that box.
 3. When the text settles, Ezhuthu takes it as one utterance.
-4. When the app has finished speaking, one low tone tells the student it's their turn. Speaking after the tone keeps the app's own voice out of the answer; if the student starts early anyway, the app's words are removed (see below).
+4. When the app has finished speaking, one short beep tells the student it's their turn. Speaking after the tone keeps the app's own voice out of the answer; if the student starts early anyway, the app's words are removed (see below).
 
 At the same time, the app records the microphone and keeps the audio behind every utterance, so a teacher can replay it.
 
@@ -47,7 +47,7 @@ pip install -r requirements-dev.txt && python -m pytest
 
 ## What it does (all of this runs today)
 **Student (voice only, one key)**
-- **Hold the Wispr Flow key and speak** (fn on Mac, Ctrl + Windows key on Windows; the welcome names it). A double beep confirms each utterance was received, and a low tone after each prompt says "your turn". In Chrome speech mode, hold space instead: one beep at the start, two at the end.
+- **Hold the Wispr Flow key and speak** (fn on Mac, Ctrl + Windows key on Windows; the welcome names it). A double beep confirms each utterance was received, and a short beep after the app finishes says "your turn". In Chrome speech mode, hold space instead: one beep at the start, two at the end.
 - The app reads the paper aloud: each question and its marks. "நேரம்" (time) tells the time left.
 - **Answering:** anything that is not purely command words is answer text. A command must consist only of command words, and in answer mode a number only goes with "question N" or "spell N". So "நிலைமம் என்பது" (inertia is…), "முதல் நிலை" (first state) or a one-word answer like "சரி" is saved as answer text, not taken as a command. It is cleaned only by removing fillers (உம், அது வந்து) and adding punctuation, then read back numbered ("வாக்கியம் 3: …").
 - **Commands** (said on their own):
@@ -74,7 +74,7 @@ pip install -r requirements-dev.txt && python -m pytest
   Ordinals can be formal or spoken (இரண்டாவது / ரெண்டாவது, மூன்றாவது / மூணாவது). "This" means the sentence the student last heard or changed. Every change is read out and applied only after ஆமாம் (yes); இல்லை or ரத்து cancels it.
 - **Exam mode:** timer with compensatory time, a 5-minute warning, and auto-submit when time is up. The clock runs on the server, so it cannot be changed from the browser. **Practice mode** has no timer.
 - **Speaks the way students talk:** formal and spoken forms (ஆமாம் / ஆம் / ஆமாங்க / சரிங்க / ஓகே, இல்லை / வேணாம், மறுபடியும் சொல்லு, நேரம் எவ்வளவு, நெக்ஸ்ட் கொஸ்டின்) all work. Formulas keep their symbols ("V = IR"), and decimals and abbreviations (9.8, எ.கா.) stay inside the sentence.
-- **One clear "your turn" tone:** a low tone plays once, only after the app has finished everything it has to say for that step. The "still working" tick is a different, shorter sound and plays only while a request is waiting and the app is silent. The app's lines are queued so they never cut each other off.
+- **One clear "your turn" tone:** a short beep plays once, only after the app has finished everything it has to say for that step. The "still working" tick is a different, shorter sound and plays only while a request is waiting and the app is silent. The app's lines are queued so they never cut each other off.
 - **Talking over the app is handled:** if the student holds the Wispr key while the app is still talking, Wispr types the end of what the app said, then the student's words. A leading run of 4 or more words that exactly matches the end of what the app just said is removed and read out, so the student can repeat it if it was their own. A student restating the question is not affected, because that is not the end of the app's speech.
 - **Unsure? It asks:** a short phrase that contains a command word but is not a clear command ("நேரம் பார்க்கணும்") is not guessed. The app asks "did you mean the time?": yes runs the command, no writes it into the answer.
 - **Never silent:** a request that stalls for 15 s is reported as a connection problem. If the page cannot start at all, the first key press or word gets a spoken "call your teacher". A yes/no question that was waiting when the page reloaded is asked again.

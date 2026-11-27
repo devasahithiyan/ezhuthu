@@ -241,7 +241,9 @@ def test_near_command_detection():
 @pytest.mark.parametrize("text,expect", [
     ("எத்தனை நிமிடம் இருக்கு", "time"), ("இன்னும் எத்தனை நிமிடங்கள்", "time"),
     ("ஒரு நிமிஷம்", "wait"), ("இல்லை இல்லை தவறு", "undo"), ("நான் சொன்னது தவறு", "undo"),
+    ("எத்தனை நிமிடம் மீதி", "time"), ("சமர்ப்பிக்கவும்", "finish"), ("தேர்வை முடிக்கவும்", "finish"),
 ])
+
 def test_time_and_change_of_mind(text, expect):
     assert parse_intent(text)["intent"] == expect
 
@@ -260,7 +262,16 @@ def test_direct_edit_in_answer_mode(text, op, target):
 @pytest.mark.parametrize("text", [
     "மழை நீர் கடலில் சேர்கிறது", "நீக்கு", "சர்க்கரை சேர்த்து கலக்கவும்",
     "இலைகளில் மாற்றம் நிகழ்கிறது", "ஆற்றல் மாற்றப்படுகிறது என்பது விதி",
+    # round 7: answers that contain targets/ordinals next to edit-like words
+    "இரண்டாவது வேறுபாடு காரம் லிட்மஸை மாற்றும்", "இந்த அமிலம் உலோகங்களை அழிக்கும்",
+    "இந்த சேர்மம் நீரில் கரையும்", "அந்த கரைசலில் உப்பு சேர்க்கவும்",
+    "இந்த வினையில் ஆற்றல் மாற்றம் நிகழ்கிறது", "முதல் விதி மாற்றம் இல்லை", "கடைசியாக நீர் கடலில் சேர்கிறது",
 ])
 def test_answers_with_edit_like_words_stay_answers(text):
     from app.scribe_core import direct_edit
     assert direct_edit(text) is None
+
+
+def test_bare_false_is_an_answer_and_fillers_do_not_block_yes():
+    assert parse_intent("தவறு", "answer") is None
+    assert parse_intent("ம் ஆமா", "confirm")["intent"] == "yes"

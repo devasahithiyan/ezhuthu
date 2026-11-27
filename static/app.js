@@ -391,10 +391,14 @@ function stripLeadingEcho(text, appSpeech, minRun = 4) {
   const said = appSpeech.split(/\s+/).map(norm).filter(Boolean);
   const words = text.split(/\s+/);
   const nw = words.map(norm);
-  for (let k = Math.min(words.length, said.length); k >= minRun; k--) {
-    let match = true;
-    for (let i = 0; i < k && match; i++) match = nw[i] === said[said.length - k + i];
-    if (match) return { kept: words.slice(k).join(" ").trim(), removed: words.slice(0, k).join(" ") };
+  // compared with spaces removed, so Wispr's different word splits ("அழுத்தி பேசுங்கள்" vs
+  // "அழுத்திப் பேசுங்கள்") still match; ப்/க்/ச்/த் joining consonants are ignored too
+  const saidJoined = said.join("").replace(/[கசதப]்/g, "");
+  for (let k = words.length; k >= minRun; k--) {
+    const head = nw.slice(0, k).join("").replace(/[கசதப]்/g, "");
+    if (head.length >= 8 && saidJoined.endsWith(head)) {
+      return { kept: words.slice(k).join(" ").trim(), removed: words.slice(0, k).join(" ") };
+    }
   }
   return { kept: text, removed: "" };
 }
@@ -798,6 +802,9 @@ async function doBegin() {
       const saved = JSON.parse(localStorage.getItem(`ezhuthu:${S.sid}:pending`) || "null");
       // undo needs this tab's history, which a reload does not keep: drop it rather than guess
       if (saved && saved.pending && !["finish", "undo"].includes(saved.pending.kind)) {
+        // whatever the student said to wake the page must not answer a question they have
+        // not heard yet: drop it, then ask
+        $("wispr-box").value = "";
         S.pending = saved.pending;
         S.pendingLine = saved.line;
         if (saved.pending.q !== undefined) S.q = saved.pending.q;

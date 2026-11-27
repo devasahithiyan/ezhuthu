@@ -194,3 +194,22 @@ All round 5 fixes were verified, including one tone per turn and no tick during 
   - README tone claim corrected.
 
 **Tests:** from 125 to 139.
+
+## Round 7: score 79/100, not satisfied (one regression major)
+All round 6 fixes were verified, but the new direct-edit feature took over real answers. "இரண்டாவது வேறுபாடு காரம் லிட்மஸை மாற்றும்" and "இந்த சேர்மம் நீரில் கரையும்" were treated as edits and lost.
+
+**Fixed:**
+- **Direct edits are now command-shaped only:**
+  - Every word must be an imperative edit verb (நீக்கு, மாத்து, சேர், டெலீட் …), a target (sentence, line, this, that, last, after), a number or a filler.
+  - Anything else is answer text. Utterances with an edit verb that are not clean commands ask "did you mean edit?".
+  - All seven sentences the reviewer reported are now regression tests and stay answers. Browser-verified on Q5.
+- **Minors:**
+  - A bare "தவறு" in answer mode is a true/false answer, so the app asks "did you mean undo?" instead of undoing.
+  - Leading fillers ("ம் ஆமா") no longer block commands.
+  - Formal -வும் forms are understood (சமர்ப்பிக்கவும், முடிக்கவும், படிக்கவும்).
+  - "எத்தனை நிமிடம் மீதி" now means time.
+  - Echo matching ignores spaces and joining consonants, so Wispr's different word splits still match.
+  - English wording "low tone" changed to "short beep".
+  - Words that wake a reloaded page are dropped before a restored yes/no question is asked.
+
+**Tests:** from 139 to 150.

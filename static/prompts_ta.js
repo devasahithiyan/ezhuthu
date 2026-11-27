@@ -21,7 +21,7 @@ export const P = {
     en: "Hello. This is Ezhuthu. You can write your exam by voice, with no one's help. " +
       (mode === "exam" ? "This is exam mode. " : "This is practice mode. ") +
       (input === "wispr-app"
-        ? "When I finish speaking you will hear a low tone. Then hold the Wispr Flow key while you speak, and release it when you finish. " +
+        ? "When I finish speaking you will hear a short beep. Then hold the Wispr Flow key while you speak, and release it when you finish. " +
           (key === "mac" ? "On a Mac it is the fn key at the bottom left. "
             : key === "windows" ? "On Windows, hold Ctrl and the Windows key together. " : "") +
           "Say 'help' for help. "
@@ -176,7 +176,7 @@ export const P = {
   echoRemoved: (removed) => ({
     student: true,
     ta: `என் குரலில் இருந்து வந்தது போல் இருந்த இந்தச் சொற்களை நீக்கினேன்: ${removed}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள். மெல்லிய ஒலிக்குப் பிறகு பேசுங்கள்.`,
-    en: `I removed these words because they seemed to come from my own voice: ${removed}. If they were yours, say them again. Speak after the low tone.`,
+    en: `I removed these words because they seemed to come from my own voice: ${removed}. If they were yours, say them again. Speak after the short beep.`,
   }),
   connection: {
     ta: "இணைப்பில் சிக்கல். கடைசியாகச் சொன்னதை மீண்டும் சொல்லுங்கள்.",
