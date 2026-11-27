@@ -121,8 +121,9 @@ async function speakNow(line) {
   const li = document.createElement("li");
   li.textContent = line.en;
   $("log").prepend(li);
-  // remember everything the app says, for echo removal (see stripLeadingEcho)
-  S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
+  // remember what the app says for echo removal (see stripLeadingEcho), but never read-backs of
+  // the student's own words: repeating your own sentence must not be mistaken for an echo
+  if (!line.student) S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   try {
     await speaker.speak(line);
@@ -606,7 +607,7 @@ async function onPayload(text) {
   // Here the student is dictating a new sentence, which may itself be "இல்லை" (a true/false
   // answer), so only explicit cancel words cancel.
   const it = await intentOf(text);
-  if ((it && it.intent === "undo") || /^(ரத்து|வேண்டாம்|வேணாம்|cancel)(ங்க)?$/i.test(text.trim().replace(/[.!]/g, ""))) {
+  if (/^(ரத்து|வேண்டாம்|வேணாம்|பழையபடி|cancel)(ங்க)?$/i.test(text.trim().replace(/[.!]/g, ""))) {
     S.pending = null;
     setState("answer");
     return say(P.cancelled);
@@ -640,7 +641,20 @@ async function askConfirm(pending, line) {
 async function onConfirm(text) {
   const it = await intentOf(text);
   if (!it || !["yes", "no"].includes(it.intent)) {
-    // missed it, or said something else: repeat the question, then ask for yes or no
+    // Two or more words that are not yes/no or a command mean the student moved on and kept
+    // answering. Never drop them: treat the question as "no", then write them as answer text.
+    // (A single mumbled word or a cough only repeats the question.)
+    if (text.trim().split(/\s+/).length >= 2) {
+      const p = S.pending;
+      S.pending = null;
+      clearPendingCopy();
+      if (p && p.q !== undefined) S.q = p.q;
+      setState("answer");
+      if (p && p.kind === "maybeCommand") await onAnswer(p.text, true); // the held words first
+      else if (p && p.kind !== "finish") await say(P.changeSkipped);
+      return onAnswer(text); // classified afresh as answer text (or a clear command)
+    }
+    // missed it, or said something short: repeat the question, then ask for yes or no
     await say(S.pendingLine);
     return say(P.yesNo);
   }

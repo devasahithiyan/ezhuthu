@@ -275,3 +275,31 @@ def test_answers_with_edit_like_words_stay_answers(text):
 def test_bare_false_is_an_answer_and_fillers_do_not_block_yes():
     assert parse_intent("தவறு", "answer") is None
     assert parse_intent("ம் ஆமா", "confirm")["intent"] == "yes"
+
+
+@pytest.mark.parametrize("text", [
+    "இந்த நிலை", "அடுத்த நிலை", "முந்தைய நிலை", "கடைசி நிலை", "ஒரு நிலை", "நிலை இல்லை", "கடைசி படி",
+    "அதை படி", "இந்த நேரம்", "உதவி இல்லை", "தவறு இல்லை", "சரி தவறு", "தவறு சரி",
+])
+def test_round8_short_answers_are_not_commands(text):
+    assert parse_intent(text, "answer") is None
+
+
+@pytest.mark.parametrize("text", [
+    "முதல் நிலை ஒளி வினை", "முதல் நிலை", "முதல் படி ஆவியாதல்", "இரண்டாவது படி குளிர்தல்",
+    "நீர் மீண்டும் கடலுக்குச் செல்கிறது", "இரத்தம் திரும்ப செல்லாது", "நீர் வேகமாக ஆவியாகும்",
+    "பச்சையம் உதவி செய்கிறது", "சுழற்சி முடிந்தது", "பத்து நிமிடம் ஆகும்", "இது தவறு", "சேர்",
+])
+def test_round8_answers_do_not_trigger_did_you_mean(text):
+    from app.scribe_core import near_command
+    assert parse_intent(text, "answer") is None
+    assert near_command(text) is None, text
+
+
+@pytest.mark.parametrize("text,intent", [
+    ("நிலை", "status"), ("என் பதிலை படி", "readback"), ("நேரம்", "time"), ("நேரம் எவ்வளவு", "time"),
+    ("உதவி", "help"), ("ஒரு நிமிஷம்", "wait"), ("இன்னும் ஒரு நிமிடம்", "wait"), ("மறுபடி", "repeat"),
+    ("நான் சொன்னது தவறு", "undo"), ("இல்லை இல்லை தவறு", "undo"), ("பழையபடி", "undo"),
+])
+def test_round8_real_commands_still_work(text, intent):
+    assert parse_intent(text, "answer")["intent"] == intent

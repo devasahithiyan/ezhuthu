@@ -213,3 +213,25 @@ All round 6 fixes were verified, but the new direct-edit feature took over real 
   - Words that wake a reloaded page are dropped before a restored yes/no question is asked.
 
 **Tests:** from 139 to 150.
+
+## Round 8: score 82/100 (best so far), not satisfied (one major)
+All round 7 fixes were verified. A hunt across about 160 phrases found that every long answer sentence is saved. The reviewer found two problems:
+- A sentence dictated while a "did you mean…?" question was waiting was silently dropped.
+- "Did you mean…?" fired too often on natural answers.
+
+**Fixed:**
+- **No dictation is ever dropped during a yes/no question:**
+  - Any reply of 2+ words that is not yes/no cancels the question. For "did you mean", the held words are written first.
+  - The new words are then handled as normal answer text, or as a clear command such as "அடுத்த கேள்வி".
+  - Only a single mumbled word or cough repeats the question.
+  - Browser-verified: no word was lost in the reviewer's water-cycle scenario.
+- **"Did you mean…?" is much rarer:** only for phrases of up to 3 words, with at most one unknown word, no number, and not ending like a sentence. "முதல் நிலை ஒளி வினை", "நீர் மீண்டும் கடலுக்குச் செல்கிறது" and "சுழற்சி முடிந்தது" are just written.
+- **Everyday command words:** நிலை, படி, நேரம், உதவி and similar count as commands in answer mode only when said alone or with words like "என் பதிலை". "இந்த நிலை", "அடுத்த நிலை", "கடைசி படி", "உதவி இல்லை" are answers.
+- **True/false:** "தவறு" means undo only as an explicit self-correction ("நான் சொன்னது தவறு", "இல்லை இல்லை தவறு"). "தவறு இல்லை" and "சரி தவறு" are answers.
+- **Minors:**
+  - Echo removal no longer compares read-backs of the student's own words.
+  - In payload mode only explicit cancel words cancel.
+  - "இன்னும் ஒரு நிமிடம்" means wait.
+  - README claims corrected.
+
+**Tests:** from 150 to 186. Every phrase the reviewer reported is now a regression test.

@@ -165,6 +165,10 @@ export const P = {
     ta: `"${bare(t)}" என்று கேட்டேன். இது கட்டளை போல் உள்ளது. இதைப் பதிலாக எழுதவா?`,
     en: `I heard "${bare(t)}". It sounds like a command. Shall I write it into your answer?`,
   }),
+  changeSkipped: {
+    ta: "சரி, அந்த மாற்றத்தைச் செய்யவில்லை. நீங்கள் சொன்னதைப் பதிலில் சேர்க்கிறேன்.",
+    en: "OK, I did not make that change. I am adding what you said to your answer.",
+  },
   onQuestion: (i) => ({ ta: `நாம் கேள்வி ${i} இல் இருக்கிறோம்.`, en: `We are on question ${i}.` }),
   waiting: { ta: "சரி. தயாரானதும் பேசுங்கள்.", en: "OK. Speak when you are ready." },
   quickHelp: (input, key) => ({

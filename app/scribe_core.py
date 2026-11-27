@@ -201,6 +201,15 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு", "மீதி", "என்ன"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
+# These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
+# நேரம் = time, உதவி = help...). In answer mode they count as commands only when said with
+# command-ish words like "என் பதிலை", never with content words like இந்த / கடைசி / ஒரு / இல்லை.
+AMBIGUOUS_INTENTS = {"status", "readback", "time", "help", "wait", "repeat", "slower", "faster"}
+STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட", "பதில்", "பதிலை", "பதிலைப்", "கேள்வி", "கேள்வியை", "கேள்விக்",
+                  "கொஞ்சம்", "please", "இப்போ", "இப்ப", "எவ்வளவு", "எத்தனை", "மீதி", "சொல்லு", "சொல்லுங்கள்",
+                  "சொல்", "நான்", "இருக்கு", "my", "answer", "question", "how", "much", "left", "me", "the",
+                  "காட்டு", "பேசு", "பேசுங்கள்", "பேசுங்க", "again", "once", "more", "என்ன"}
+SELF_CORRECTION = {"நான்", "சொன்னது", "சொன்னேன்"}
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
 
 
@@ -221,18 +230,35 @@ def parse_intent(text: str, state: str = "answer"):
         else:
             return None  # a non-command word: this is answer text
     n = find_number(" ".join(toks))
+    # words of every command matched, except yes/no: "உதவி இல்லை" / "நிலை இல்லை" are answers
+    found_words = set().union(*(INTENT_WORDS[i] for i in found - {"yes", "no"})) if found - {"yes", "no"} else set()
+    mixed = len(found - {"goto", "yes", "no"}) > 1  # e.g. "அடுத்த நிலை": two commands at once
     question_words = {"கேள்வி", "கேள்வியை", "கேள்விக்", "question", "கொஸ்டின்", "குவெஸ்டின்"}
     if "readback" in found and question_words & set(toks):
         found = (found - {"readback", "goto"}) | {"repeat"}  # "கேள்வியை படிங்க" = read the QUESTION
-    if "wait" in found and {"எத்தனை", "எவ்வளவு", "இன்னும்", "மீதி", "how"} & set(toks):
+    if "wait" in found and {"எத்தனை", "எவ்வளவு", "மீதி", "how"} & set(toks):
         found = (found - {"wait"}) | {"time"}  # "எத்தனை நிமிடம் இருக்கு" asks for the time
     if found == {"goto"} and n is None:
         found = {"repeat"}  # "கேள்வி" alone: say the question again
     if state == "answer":
         found -= ANSWER_STATE_EXCLUDED
-        # a bare "தவறு" (false) is a true/false answer; "இல்லை தவறு" / "நான் சொன்னது தவறு" is undo
-        if found == {"undo"} and set(toks) <= {"தவறு", "தவறா"}:
-            return None
+        # "தவறு" (false) is a true/false answer. It means undo only as an explicit self-correction:
+        # "நான் சொன்னது தவறு" or "இல்லை இல்லை தவறு". "பழையபடி" / "undo" always mean undo.
+        if found == {"undo"} and {"தவறு", "தவறா"} & set(toks) and not {"பழையபடி", "அன்டூ", "undo", "scratch", "ஸ்கிராட்ச்"} & set(toks):
+            if not (SELF_CORRECTION & set(toks) or toks.count("இல்லை") + toks.count("இல்ல") >= 2):
+                return None
+        if mixed and found & AMBIGUOUS_INTENTS and not {"repeat"} == found:
+            return None  # "அடுத்த நிலை" (next state), "கடைசி படி" are answers, not two commands
+        if found and found <= AMBIGUOUS_INTENTS:
+            allowed = found_words | STRICT_FILLERS
+            if "wait" in found:
+                allowed |= {"ஒரு", "இன்னும்"}
+            if "time" in found:
+                allowed |= {"இன்னும்"}
+            for w in toks:
+                if not ({w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}) & allowed \
+                        and token_number(w) is None:
+                    return None
         # Numbers only belong with "go to question N" and "spell sentence N". "முதல் நிலை"
         # (first state), "இரண்டாம் படி" (second step) or "1 டன்" are answers, not commands.
         if n is not None and not found & {"goto", "spell"}:
@@ -253,15 +279,22 @@ def near_command(text: str):
     """A short utterance that contains a command word but was not a clean command, e.g.
     "நேரம் பார்க்கணும்". Returns the command it probably meant (so the app can ask "did you
     mean the time?"), or None."""
-    toks = words(text)
-    if not toks or len(toks) > 4:
+    toks = [w for w in words(text) if w not in FILLER_TOKENS]
+    # Only short phrases with at most one unknown word, no number, and not ending like a sentence.
+    # "முதல் நிலை ஒளி வினை" or "நீர் மீண்டும் கடலுக்குச் செல்கிறது" are answers: never interrupt them.
+    if not toks or len(toks) > 3 or any(token_number(w) is not None for w in toks):
+        return None
+    if len(toks) > 1 and toks[-1].endswith(FINITE_ENDINGS):
+        return None
+    known = set().union(*INTENT_WORDS.values()) | FILLER_WORDS | EDIT_COMMAND_FORMS
+    if sum(1 for w in toks if w not in known) > 1:
         return None
     for w in toks:
         forms = {w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}
-        if forms & EDIT_COMMAND_FORMS:
+        if forms & EDIT_COMMAND_FORMS and len(toks) > 1:
             return "edit"
         for name in PRIORITY:
-            if name not in ("yes", "no", "goto", "start") and forms & INTENT_WORDS[name]:
+            if name not in ("yes", "no", "goto", "start", "undo") and forms & INTENT_WORDS[name]:
                 return name
     return None
 
