@@ -166,8 +166,8 @@ def find_number(t: str):
 INTENT_WORDS = {
     "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
     "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
-               "சப்மிட்", "டன்", "finish", "submit", "done"},
-    "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit", "correct"},
+               "சப்மிட்", "finish", "submit", "done"},
+    "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit"},
     "undo": {"பழையபடி", "அன்டூ", "undo"},
     "spell": {"எழுத்துக்கூட்டு", "எழுத்துக்கூட்டி", "ஸ்பெல்", "spell"},
     "status": {"நிலை", "எங்கே", "எங்க", "இருக்கேன்", "இருக்கிறேன்", "ஸ்டேட்டஸ்", "status", "where"},
@@ -177,7 +177,7 @@ INTENT_WORDS = {
     "repeat": {"மறுபடி", "மறுபடியும்", "மீண்டும்", "திரும்ப", "ரிப்பீட்", "repeat", "again"},
     "slower": {"மெதுவா", "மெதுவாக", "ஸ்லோ", "slow", "slower"},
     "faster": {"வேகமா", "வேகமாக", "ஃபாஸ்ட்", "fast", "faster"},
-    "prev": {"முந்தைய", "முந்தின", "பிரீவியஸ்", "previous", "back"},
+    "prev": {"முந்தைய", "முந்தின", "பிரீவியஸ்", "previous"},
     "next": {"அடுத்த", "அடுத்தது", "நெக்ஸ்ட்", "next"},
     "goto": {"கேள்வி", "கேள்விக்கு", "கேள்விக்குப்", "கொஸ்டின்", "குவெஸ்டின்", "question"},
     "no": {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "ரத்து", "வெளியே", "போதும்", "நோ",
@@ -213,9 +213,13 @@ def parse_intent(text: str, state: str = "answer"):
             continue
         else:
             return None  # a non-command word: this is answer text
+    n = find_number(" ".join(toks))
     if state == "answer":
         found -= ANSWER_STATE_EXCLUDED
-    n = find_number(" ".join(toks))
+        # Numbers only belong with "go to question N" and "spell sentence N". "முதல் நிலை"
+        # (first state), "இரண்டாம் படி" (second step) or "1 டன்" are answers, not commands.
+        if n is not None and not found & {"goto", "spell"}:
+            return None
     if found - {"goto"}:
         found.discard("goto")
     elif "goto" in found and n is None:

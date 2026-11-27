@@ -239,3 +239,40 @@ def test_chunked_body_over_limit_rejected(client):
 
     r = c.post("/api/clean", content=gen(), headers={"Content-Type": "application/json"})
     assert r.status_code == 413
+
+
+def test_welcome_audio_does_not_start_the_clock(client):
+    c, m = client
+    sid, h = setup(c, mode="exam")
+    c.post("/api/audio", headers=h, json={"session_id": sid, "event_id": "e0-w", "audio": wav()})
+    assert not m.read_json(m.session_dir(sid) / "setup.json").get("started_server")
+
+
+def test_closed_tab_exam_is_finalised_when_time_is_over(client):
+    c, m = client
+    sid, h = setup(c, mode="exam")
+    u = say(c, sid, h, "நேரம் முடியும் முன் சொன்னது")
+    ans = blank()
+    ans[0] = u["sentences"]
+    save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}])
+    cfg = m.read_json(m.session_dir(sid) / "setup.json")
+    cfg["started_server"] = time.time() - (cfg["minutes"] * 60 + m.GRACE_S + 5)
+    m.write_json(m.session_dir(sid) / "setup.json", cfg)
+    row = [r for r in c.get("/api/sessions").json() if r["id"] == sid][0]
+    assert row["finished"] and row["integrity"]
+
+
+def test_teacher_pin_cookie_works_for_sheets(client, monkeypatch):
+    c, m = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
+    save(c, sid, h, [u["sentences"]] + [[]] * 5, [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    monkeypatch.setattr(m, "TEACHER_PIN", "4321")
+    c.cookies.set("ezpin", "4321")
+    assert c.get(f"/sheet/{sid}").status_code == 200
+
+
+def test_session_setup_is_rate_limited(client):
+    c, m = client
+    m.SETUPS[:] = [time.time()] * 60
+    assert c.post("/api/setup", json={"paper_id": "class10_science"}).status_code == 429

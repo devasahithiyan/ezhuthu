@@ -15,6 +15,8 @@ async function api(path, body) {
   if (r.status === 401) {
     pin = prompt("Teacher PIN") || "";
     try { sessionStorage.setItem("ezhuthu-pin", pin); } catch (_) { /* private mode */ }
+    // a cookie (not the URL) carries the PIN to answer-sheet pages, so it never appears in links or logs
+    document.cookie = `ezpin=${encodeURIComponent(pin)}; path=/; SameSite=Strict`;
     if (pin) return api(path, body);
   }
   const data = await r.json().catch(() => ({}));
@@ -95,7 +97,7 @@ async function loadSessions() {
     const td = document.createElement("td");
     if (r.integrity !== undefined) {
       const a = document.createElement("a");
-      a.href = `/sheet/${r.id}` + (pin ? `?pin=${encodeURIComponent(pin)}` : "");
+      a.href = `/sheet/${r.id}`;
       a.textContent = "Answer sheet";
       td.appendChild(a);
     }

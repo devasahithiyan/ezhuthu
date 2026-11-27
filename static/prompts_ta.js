@@ -47,6 +47,7 @@ export const P = {
     const ws = sentence.replace(/[.?!।,]/g, "").split(/\s+/).filter(Boolean);
     const letters = (w) => [...seg.segment(w)].map((g) => g.segment).join(", ");
     return {
+      student: true,
       ta: `வாக்கியம் ${n}, எழுத்துக்கூட்டி. ` + ws.map((w, i) => `சொல் ${i + 1}: ${w}. ${letters(w)}.`).join(" "),
       en: `Sentence ${n}, spelled out. ` + ws.map((w, i) => `Word ${i + 1}: ${w} (${letters(w)})`).join(" "),
     };
@@ -60,6 +61,7 @@ export const P = {
       : "Hold the button and speak when you are ready."),
   }),
   heard: (sents, from) => ({
+    student: true,
     ta: `நான் கேட்டது. ${numbered(sents, from)}`,
     en: `I heard: ${numberedEn(sents, from)}`,
   }),
@@ -120,6 +122,7 @@ export const P = {
     en: "This question has no answer yet. Say your answer first.",
   },
   sayReplacement: (n, s) => ({
+    student: true,
     ta: `வாக்கியம் ${n}: ${bare(s)}. இதற்குப் பதிலாகப் புதிய வாக்கியத்தைச் சொல்லுங்கள்.`,
     en: `Sentence ${n}: ${bare(s)}. Say the new sentence to replace it.`,
   }),
@@ -128,27 +131,40 @@ export const P = {
     en: (after ? `After sentence ${after}: ` : "At the start: ") + "say what you want to add.",
   }),
   confirmReplace: (n, s) => ({
+    student: true,
     ta: `வாக்கியம் ${n} இப்படி மாறும்: ${bare(s)}. சரியா?`,
     en: `Sentence ${n} will become: ${bare(s)}. Correct?`,
   }),
   confirmDelete: (n, s) => ({
+    student: true,
     ta: `வாக்கியம் ${n}: ${bare(s)}. இதை நீக்கவா?`,
     en: `Sentence ${n}: ${bare(s)}. Delete it?`,
   }),
   confirmInsert: (s) => ({
+    student: true,
     ta: `இதைச் சேர்க்கவா: ${bare(s)}?`,
     en: `Add this: ${bare(s)}?`,
   }),
   confirmUndo: (desc) => ({
+    student: true,
     ta: `கடைசி மாற்றம்: ${desc ? desc.ta : ""}. அதைத் திரும்பப் பெற்று பழையபடி வைக்கவா?`,
     en: `Last change: ${desc ? desc.en : ""}. Undo it?`,
   }),
   descAdded: (s) => ({ ta: `சேர்த்தது: ${bare(s)}`, en: `added "${bare(s)}"` }),
   descDeleted: (n, s) => ({ ta: `வாக்கியம் ${n} நீக்கியது: ${bare(s)}`, en: `deleted sentence ${n}, "${bare(s)}"` }),
   descReplaced: (n) => ({ ta: `வாக்கியம் ${n} மாற்றியது`, en: `changed sentence ${n}` }),
-  echoRemoved: {
-    ta: "நான் பேசிக்கொண்டிருந்தபோது நீங்கள் பேசினீர்கள். என் குரலில் வந்த சொற்களை நீக்கிவிட்டேன். அடுத்த முறை மெல்லிய ஒலிக்குப் பிறகு பேசுங்கள்.",
-    en: "You spoke while I was still talking. I removed the words that came from my voice. Next time, speak after the low tone.",
+  echoRemoved: (removed) => ({
+    student: true,
+    ta: `என் குரலில் இருந்து வந்தது போல் இருந்த இந்தச் சொற்களை நீக்கினேன்: ${removed}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள். மெல்லிய ஒலிக்குப் பிறகு பேசுங்கள்.`,
+    en: `I removed these words because they seemed to come from my own voice: ${removed}. If they were yours, say them again. Speak after the low tone.`,
+  }),
+  connection: {
+    ta: "இணைப்பில் சிக்கல். கடைசியாகச் சொன்னதை மீண்டும் சொல்லுங்கள்.",
+    en: "Connection problem. Please say your last words again.",
+  },
+  pendingDropped: {
+    ta: "நேரம் முடிந்ததால், உறுதி செய்யப்படாத கடைசி மாற்றம் சேர்க்கப்படவில்லை.",
+    en: "Time is up, so the last change you had not confirmed was not applied.",
   },
   recordingsOff: {
     ta: "மைக் அனுமதி கிடைக்காததால் பதிவுகள் சேமிக்கப்படாது. தேர்வு வழக்கம்போல் தொடரும்.",
@@ -162,6 +178,7 @@ export const P = {
   cancelled: { ta: "சரி, எதையும் மாற்றவில்லை.", en: "OK, nothing changed." },
   nothingToUndo: { ta: "திரும்பப் பெற மாற்றம் எதுவும் இல்லை.", en: "There is no change to undo." },
   readAnswer: (i, sents) => ({
+    student: true,
     ta: sents.length ? `கேள்வி ${i} க்கான உங்கள் பதில். ${numbered(sents)}` : `கேள்வி ${i} க்கு இன்னும் பதில் இல்லை.`,
     en: sents.length ? `Your answer to question ${i}. ${numberedEn(sents)}` : `Question ${i} has no answer yet.`,
   }),
@@ -202,8 +219,8 @@ export const P = {
       (ok ? "Your answers were saved correctly." : "There was a problem saving. Tell your teacher."),
   }),
   saveError: {
-    ta: "இப்போது சேமிக்க முடியவில்லை. உங்கள் பதில்கள் இந்தக் கணினியில் பாதுகாப்பாக உள்ளன. அடுத்த முறை மீண்டும் சேமிக்கிறேன்.",
-    en: "Could not save just now. Your answers are safe on this computer. I will try again next time.",
+    ta: "இப்போது சேமிக்க முடியவில்லை. இந்தக் கணினியில் ஒரு நகல் வைத்துள்ளேன்; அடுத்த மாற்றத்தில் மீண்டும் சேமிக்கிறேன். இந்தப் பக்கத்தை மூட வேண்டாம்.",
+    en: "Could not save just now. I kept a copy on this computer and will save again with your next change. Do not close this page.",
   },
   sayStart: { ta: "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.", en: "Say 'start' to begin." },
 };

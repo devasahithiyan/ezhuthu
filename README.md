@@ -48,8 +48,8 @@ pip install -r requirements-dev.txt && python -m pytest
 ## What it does (all of this runs today)
 **Student (voice only, one key)**
 - **Hold the Wispr Flow key and speak** (fn on Mac, Ctrl + Windows key on Windows; the welcome names it). A double beep confirms each utterance was received, and a low tone after each prompt says "your turn". In Chrome speech mode, hold space instead: one beep at the start, two at the end.
-- The app reads the paper aloud: the question, its marks, and the time left.
-- **Answering:** anything that is not purely command words is answer text. A command must consist only of command words, so "நிலைமம் என்பது" (inertia is…) or a one-word answer like "சரி" is never mistaken for a command. It is cleaned only by removing fillers (உம், அது வந்து) and adding punctuation, then read back numbered ("வாக்கியம் 3: …").
+- The app reads the paper aloud: each question and its marks. "நேரம்" (time) tells the time left.
+- **Answering:** anything that is not purely command words is answer text. A command must consist only of command words, and in answer mode a number only goes with "question N" or "spell N". So "நிலைமம் என்பது" (inertia is…), "முதல் நிலை" (first state) or a one-word answer like "சரி" is saved as answer text, not taken as a command. It is cleaned only by removing fillers (உம், அது வந்து) and adding punctuation, then read back numbered ("வாக்கியம் 3: …").
 - **Commands** (said on their own):
   - தொடங்கு start
   - மறுபடி repeat
@@ -72,7 +72,9 @@ pip install -r requirements-dev.txt && python -m pytest
   Ordinals can be formal or spoken (இரண்டாவது / ரெண்டாவது, மூன்றாவது / மூணாவது). "This" means the sentence the student last heard or changed. Every change is read out and applied only after ஆமாம் (yes); இல்லை or ரத்து cancels it.
 - **Exam mode:** timer with compensatory time, a 5-minute warning, and auto-submit when time is up. The clock runs on the server, so it cannot be changed from the browser. **Practice mode** has no timer.
 - **Speaks the way students talk:** formal and spoken forms (ஆமாம் / ஆம் / ஆமாங்க / சரிங்க / ஓகே, இல்லை / வேணாம், மறுபடியும் சொல்லு, நேரம் எவ்வளவு, நெக்ஸ்ட் கொஸ்டின்) all work. Formulas keep their symbols ("V = IR"), and decimals and abbreviations (9.8, எ.கா.) stay inside the sentence.
-- **Talking over the app is handled:** if the student starts before the app finishes speaking, any of the app's own words that Wispr typed are removed, and the student is told so. Warnings are only spoken while the student is quiet.
+- **Talking over the app is handled:** if Wispr typed the app's own prompt words in front of the student's answer (a run of 4 or more), they are removed and read out, so the student can repeat them if they were their own. Read-backs of the student's own answer are never used for this, and warnings are only spoken while the student is quiet.
+- **Nothing is lost:** a missed yes/no question is repeated. Answers are copied to the browser's storage before every save and restored if the tab reloads. If time runs out, an exam is submitted as it stands, even if the tab was closed.
+- **Screen readers:** focus is never trapped. If the student Tabs away, the next words Wispr types are still sent to the exam box.
 - **Resume:** if the tab is closed or reloaded, the session continues where it stopped, because answers are saved after every change.
 
 **Audit trail (what a school can check)**

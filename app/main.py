@@ -19,7 +19,10 @@ import uuid
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException, Query
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import Cookie, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -41,8 +44,19 @@ MIN_WAV_BYTES = 44 + 16000  # header + 0.5 s of 16 kHz 16-bit audio
 MAX_BODY = 16_000_000
 GRACE_S = 120  # network grace after an exam's deadline
 LOCK = threading.Lock()  # one writer at a time (single small server)
+SETUPS: list = []  # times of recent session setups (simple rate limit)
 
-app = FastAPI(title="Ezhuthu", version="0.3.0")
+@asynccontextmanager
+async def lifespan(_app):
+    # say at startup which optional keys are missing, so it shows in `docker compose up` output
+    for line in config()["notes"]:
+        log.info("Ezhuthu: %s", line)
+    if not TEACHER_PIN:
+        log.info("Ezhuthu: TEACHER_PIN not set: the teacher page and answer sheets are open (demo mode).")
+    yield
+
+
+app = FastAPI(title="Ezhuthu", version="0.4.0", lifespan=lifespan)
 
 
 class BodyLimit:
@@ -85,6 +99,10 @@ class BodyLimit:
 
 app.add_middleware(BodyLimit)
 TEACHER_PIN = os.environ.get("TEACHER_PIN", "").strip()
+log = logging.getLogger("uvicorn.error")
+
+
+
 
 
 def read_json(p: Path) -> dict:
@@ -161,9 +179,9 @@ class PaperIn(BaseModel):
 
 
 @app.post("/api/papers")
-def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None)):
+def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
     """Teacher builds a paper from dictated text (one question per line)."""
-    require_teacher(x_teacher_pin)
+    require_teacher(x_teacher_pin or ezpin)
     try:
         p = build_paper(body.title, body.minutes, body.text)
     except PaperError as e:
@@ -205,6 +223,18 @@ def deadline(cfg: dict):
     return None
 
 
+def finalize_if_over(cfg: dict):
+    """An exam whose time (plus grace) is over is submitted as it stands, even if the student's
+    tab was closed and never saved again."""
+    dl = deadline(cfg)
+    p = session_dir(cfg["id"]) / "session.json"
+    if dl and time.time() > dl + GRACE_S and p.exists():
+        s = read_json(p)
+        if not s.get("finished"):
+            s.update(finished=dl, auto_submitted=True)
+            write_json(p, s)
+
+
 def start_clock(cfg: dict):
     """The exam clock starts on the server at the first thing the student's tab writes, so a
     session can never avoid its time limit by not announcing a start."""
@@ -213,8 +243,10 @@ def start_clock(cfg: dict):
         write_json(session_dir(cfg["id"]) / "setup.json", cfg)
 
 
-def ensure_writable(cfg: dict):
-    start_clock(cfg)
+def ensure_writable(cfg: dict, start: bool = True):
+    if start:
+        start_clock(cfg)
+    finalize_if_over(cfg)
     d = session_dir(cfg["id"])
     if (d / "session.json").exists() and read_json(d / "session.json").get("finished"):
         raise HTTPException(409, "exam already submitted")
@@ -232,11 +264,16 @@ class SetupIn(BaseModel):
 
 
 @app.post("/api/setup")
-def setup(body: SetupIn, x_teacher_pin: str | None = Header(None)):
+def setup(body: SetupIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
     """Invigilator (or parent) prepares a session. The student then only speaks.
     Practice sessions are open to anyone; exam sessions need the teacher PIN if one is set."""
     if body.mode == "exam":
-        require_teacher(x_teacher_pin)
+        require_teacher(x_teacher_pin or ezpin)
+    now = time.time()
+    SETUPS[:] = [t for t in SETUPS if now - t < 60]
+    if len(SETUPS) >= 60:
+        raise HTTPException(429, "too many new sessions; try again in a minute")
+    SETUPS.append(now)
     paper_ = load_paper(body.paper_id)
     sid = uuid.uuid4().hex[:16]
     token = secrets.token_urlsafe(18)
@@ -271,13 +308,15 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
 
 
 @app.get("/api/sessions")
-def sessions(x_teacher_pin: str | None = Header(None)):
-    require_teacher(x_teacher_pin)
+def sessions(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    require_teacher(x_teacher_pin or ezpin)
     rows = []
     for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if not (d / "setup.json").exists():
             continue
         cfg = read_json(d / "setup.json")
+        with LOCK:
+            finalize_if_over(cfg)
         if cfg["mode"] == "practice" and not (d / "session.json").exists():
             continue  # a practice tab that was opened but never used
         row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "input", "minutes", "student", "created")}
@@ -389,7 +428,7 @@ def audio_upload(body: AudioIn, x_session_token: str | None = Header(None)):
     matching stretch of microphone audio separately so the teacher can replay it."""
     with LOCK:
         cfg = authorised(body.session_id, x_session_token)
-        ensure_writable(cfg)
+        ensure_writable(cfg, start=False)  # audio during the welcome must not start the exam clock
         keep_recording(cfg, body.event_id, body.audio)
     return {"ok": True}
 
@@ -509,8 +548,9 @@ def access_qs(k: str | None, pin: str | None) -> str:
 
 
 @app.get("/api/session/{sid}/audio/{name}")
-def audio(sid: str, name: str, k: str | None = Query(None), pin: str | None = Query(None)):
-    reader_ok(sid, k, pin)
+def audio(sid: str, name: str, k: str | None = Query(None), pin: str | None = Query(None),
+          ezpin: str | None = Cookie(None)):
+    reader_ok(sid, k, pin or ezpin)
     if not AUDIO_NAME.fullmatch(name):
         raise HTTPException(404, "not found")
     p = session_dir(sid) / "audio" / name
@@ -520,8 +560,9 @@ def audio(sid: str, name: str, k: str | None = Query(None), pin: str | None = Qu
 
 
 @app.get("/api/session/{sid}/file/{name}")
-def download(sid: str, name: str, k: str | None = Query(None), pin: str | None = Query(None)):
-    reader_ok(sid, k, pin)
+def download(sid: str, name: str, k: str | None = Query(None), pin: str | None = Query(None),
+             ezpin: str | None = Cookie(None)):
+    reader_ok(sid, k, pin or ezpin)
     if name not in ("answer_sheet.txt", "audit.jsonl", "utterances.jsonl"):
         raise HTTPException(404, "not found")
     p = session_dir(sid) / name
@@ -531,10 +572,13 @@ def download(sid: str, name: str, k: str | None = Query(None), pin: str | None =
 
 
 @app.get("/sheet/{sid}", response_class=HTMLResponse)
-def sheet(sid: str, k: str | None = Query(None), pin: str | None = Query(None)):
+def sheet(sid: str, k: str | None = Query(None), pin: str | None = Query(None),
+          ezpin: str | None = Cookie(None)):
     """Read-only answer sheet for a teacher or invigilator, with the microphone audio recorded
     behind each sentence."""
-    reader_ok(sid, k, pin)
+    reader_ok(sid, k, pin or ezpin)
+    with LOCK:
+        finalize_if_over(load_setup(sid))
     qs = access_qs(k, pin)
     s = load_saved(sid)
     paper_ = load_paper(s["paper_id"])

@@ -37,6 +37,7 @@ const S = {
   ready: false,
   begun: false,
   welcomed: false,
+  appSpeech: [],
 };
 
 // ---------------------------------------------------------------- api
@@ -61,7 +62,8 @@ async function say(line) {
   const li = document.createElement("li");
   li.textContent = line.en;
   $("log").prepend(li);
-  S.lastSpoken = speaker.hasTamil ? line.ta : line.en;
+  // remember the app's own fixed words (not read-backs of the student's answer) for echo removal
+  if (!line.student) S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   try {
     await speaker.speak(line);
@@ -119,6 +121,8 @@ function save(finished = false) {
 async function saveNow(finished) {
   if (S.state === "finished" && !finished) return null;
   const body = { id: S.sid, paper_id: S.paper.id, answers: S.answers, events: S.events, q: S.q, finished };
+  // keep a local copy first, so a failed save or a closed tab loses nothing
+  try { localStorage.setItem(`ezhuthu:${S.sid}`, JSON.stringify(body)); } catch (_) { /* storage off */ }
   try {
     const r = await api("/api/session", body);
     if (r.finished && !finished && S.state !== "finished") {
@@ -234,15 +238,18 @@ function wireWisprBox() {
   }, 0);
   box.addEventListener("blur", keepFocus);
   document.addEventListener("click", keepFocus);
-  // Wispr types wherever focus is. If focus ever lands elsewhere (Tab, a click), the student's
-  // words would vanish, so in Wispr mode focus always comes back to the box.
-  const reclaim = () => {
-    if (S.input === "wispr-app" && S.state !== "finished" && document.activeElement !== box) box.focus();
-  };
-  document.addEventListener("focusin", (e) => { if (e.target !== box) setTimeout(reclaim, 0); });
-  setInterval(reclaim, 500); // also covers focus changes that fire no event
+  // Wispr types (or pastes) wherever focus is. A screen-reader user must still be free to Tab
+  // around, so focus is not trapped. Instead, any typing or paste that starts while focus is
+  // elsewhere is redirected into the box before it lands, so no words are lost.
+  document.addEventListener("keydown", (e) => {
+    if (S.input !== "wispr-app" || S.state === "finished" || e.target === box) return;
+    const paste = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v";
+    const typing = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
+    const t = e.target;
+    const editable = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if ((paste || (typing && e.key !== " ")) && !editable) box.focus();
+  }, true);
   box.addEventListener("input", () => {
-    if (!settleTimer && speaker.speaking) S.echoRisk = true; // words began while the app spoke
     S.lastInput = Date.now();
     speaker.cancel(); // the student is talking: stop the app's voice
     clearTimeout(settleTimer);
@@ -276,21 +283,19 @@ async function takeUtterance() {
     return;
   }
   // If the student held the Wispr key while the app was still talking, Wispr may have typed
-  // the app's own words. Remove any run of 3+ words copied from what the app just said.
-  let echoRemoved = false;
-  if (S.echoRisk) {
-    const cleaned = stripEcho(text, S.lastSpoken || "");
-    echoRemoved = cleaned !== text;
-    text = cleaned;
-    S.echoRisk = false;
-  }
-  if (!text) return say(P.echoRemoved);
+  // the app's own words FIRST. Only the app's fixed prompts (never read-backs of the student's
+  // own answer) are compared, only a leading run of 4+ words is removed, and the student is
+  // told exactly which words were removed so they can say them again if they were their own.
+  const { kept, removed } = stripLeadingEcho(text, S.appSpeech.join(" "));
+  S.appSpeech = [];
+  text = kept;
+  if (!text) return say(P.echoRemoved(removed));
   beep(660, 70, 2); // received
   S.busy = true;
   $("busy").hidden = false;
   try {
     S.lastAudio = await uploadCut();
-    if (echoRemoved) await say(P.echoRemoved);
+    if (removed) await say(P.echoRemoved(removed));
     await handle(text);
   } finally {
     S.busy = false;
@@ -314,19 +319,19 @@ async function uploadCut() {
   }
 }
 
-function stripEcho(text, spoken) {
-  const norm = (w) => w.replace(/[.,?!:'"“”‘’()]/g, "");
-  const said = spoken.split(/\s+/).map(norm).filter(Boolean);
+// Remove a leading run of the app's own prompt words that Wispr typed before the student's.
+function stripLeadingEcho(text, appSpeech, minRun = 4) {
+  const norm = (w) => w.replace(/[.,?!:;'"“”‘’()]/g, "");
+  const said = appSpeech.split(/\s+/).map(norm).filter(Boolean);
   const words = text.split(/\s+/);
-  const keep = new Array(words.length).fill(true);
-  for (let i = 0; i < words.length; i++) {
-    for (let j = 0; j < said.length; j++) {
-      let k = 0;
-      while (i + k < words.length && j + k < said.length && norm(words[i + k]) === said[j + k]) k++;
-      if (k >= 3) for (let m = i; m < i + k; m++) keep[m] = false;
-    }
+  let best = 0;
+  for (let j = 0; j < said.length; j++) {
+    let k = 0;
+    while (k < words.length && j + k < said.length && norm(words[k]) === said[j + k]) k++;
+    best = Math.max(best, k);
   }
-  return words.filter((_, i) => keep[i]).join(" ").trim();
+  if (best < minRun && !(best >= 3 && best === words.length)) return { kept: text, removed: "" };
+  return { kept: words.slice(best).join(" ").trim(), removed: words.slice(0, best).join(" ") };
 }
 
 // ---------------------------------------------------------------- the brain
@@ -341,7 +346,7 @@ async function handle(text) {
     await (handlers[S.state] || (() => {}))(text);
   } catch (e) {
     console.error(e);
-    await say(e.status === 409 ? P.closed : P.netError);
+    await say(e.status === 409 ? P.closed : P.connection);
   }
 }
 
@@ -369,6 +374,10 @@ async function startExam() {
   setState("answer");
   render();
   await save();
+  try { // align with the server's clock, which is the one that counts
+    const ses = await api(`/api/session/${S.sid}`);
+    if (ses.seconds_left !== null && ses.seconds_left !== undefined) S.deadline = Date.now() + ses.seconds_left * 1000;
+  } catch (_) { /* keep the local estimate */ }
   await say(P.examIntro(S.paper.title, S.paper.questions.length, S.minutes, S.mode));
   await askQuestion();
 }
@@ -498,8 +507,10 @@ async function onEdit(text) {
 }
 
 async function onPayload(text) {
+  // Here the student is dictating a new sentence, which may itself be "இல்லை" (a true/false
+  // answer), so only explicit cancel words cancel.
   const it = await intentOf(text);
-  if (it && (it.intent === "no" || it.intent === "undo")) {
+  if ((it && it.intent === "undo") || /^(ரத்து|வேண்டாம்|வேணாம்|cancel)(ங்க)?$/i.test(text.trim().replace(/[.!]/g, ""))) {
     S.pending = null;
     setState("answer");
     return say(P.cancelled);
@@ -523,13 +534,18 @@ async function requestUndo() {
 
 async function askConfirm(pending, line) {
   S.pending = pending;
+  S.pendingLine = line;
   setState("confirm");
   await say(line);
 }
 
 async function onConfirm(text) {
   const it = await intentOf(text);
-  if (!it || !["yes", "no"].includes(it.intent)) return say(P.yesNo);
+  if (!it || !["yes", "no"].includes(it.intent)) {
+    // missed it, or said something else: repeat the question, then ask for yes or no
+    await say(S.pendingLine);
+    return say(P.yesNo);
+  }
   const p = S.pending;
   S.pending = null;
   if (it.intent === "no") {
@@ -572,6 +588,8 @@ function apply(p) {
 
 async function finish(timeUp = false) {
   if (S.state === "finished") return;
+  if (timeUp && S.pending && S.pending.kind !== "finish") await say(P.pendingDropped);
+  S.pending = null;
   log("finish", { time_up: timeUp });
   setState("finished");
   const r = await save(true);
@@ -656,6 +674,7 @@ async function doBegin() {
   }
   setTimeout(() => { S.ready = true; }, 0); // the press that began things is not an utterance
   if (S.resumed) {
+    if (S.restoredLocal) save();
     await say(P.resumed);
     return askQuestion();
   }
@@ -704,6 +723,18 @@ async function boot() {
   S.history = S.paper.questions.map(() => []); // undo covers changes made in this tab
   S.cursor = S.paper.questions.map(() => 0);
   S.events = ses.events || [];
+  // If this computer holds newer work than the server (a save failed before the tab closed),
+  // restore it; the server re-checks every word against its own records on the next save.
+  try {
+    const local = JSON.parse(localStorage.getItem(`ezhuthu:${ses.id}`) || "null");
+    if (local && !ses.finished && local.events.length > S.events.length &&
+        local.answers.length === S.paper.questions.length) {
+      S.answers = local.answers;
+      S.events = local.events;
+      ses.q = local.q;
+      S.restoredLocal = true;
+    }
+  } catch (_) { /* storage off or corrupt: use the server copy */ }
   S.resumed = S.events.some((e) => e.type === "start");
   if (S.resumed) {
     S.q = Math.min(ses.q || 0, S.paper.questions.length - 1);

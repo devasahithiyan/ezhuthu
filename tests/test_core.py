@@ -109,6 +109,7 @@ def test_yes_no_only_outside_answer_mode(text, intent):
     "போர் முடிந்தது",              # the war ended
     "அடுத்த படியாக நீர் ஆவியாகி மேகங்களாக மாறுகிறது",
     "feedback", "somewhere",
+    "முதல் நிலை", "இரண்டாம் நிலை", "மூன்றாம் படி", "1 டன்", "correct answer", "go back",
 ])
 def test_answer_words_are_never_commands(text):
     assert parse_intent(text) is None

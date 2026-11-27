@@ -83,3 +83,28 @@ The reviewer verified 8 of the 19 round 1 fixes. It found the rest partial and l
 **Not changed:** the undo stack after reload is still limited to the current tab, which is documented. `/api/setup` is open for practice sessions, so anyone can try the demo.
 
 **Tests:** from 81 to 107.
+
+## Round 3: score 78/100, not satisfied (no blockers)
+Most round 2 fixes were verified. Four majors remained.
+
+**Fixed:**
+- **Commands eating answers:** in answer mode, a number only goes with "question N" or "spell N". So "முதல் நிலை", "இரண்டாம் படி" and "1 டன்" are answers. டன், correct and back were removed from the command words.
+- **Echo handling redesigned:**
+  - Only the app's fixed prompts are compared, never read-backs of the student's own answer.
+  - Only a leading run of 4+ words is removed.
+  - It applies whenever the app spoke since the last utterance, so it also catches words typed just after the app stopped.
+  - The student hears exactly which words were removed.
+- **Keyboard trap removed:** focus is free. Typing or a paste that starts outside the box is redirected into it before it lands.
+- **Confirm:** anything other than yes/no repeats the question, then asks for yes or no.
+- **Minors:**
+  - In payload mode "இல்லை" can be the new sentence; only ரத்து/வேண்டாம் cancel.
+  - Answers are backed up to the browser's storage before every save and restored on reload.
+  - Network errors are worded as connection problems.
+  - The teacher PIN goes in a cookie, not the URL, and access logs are off.
+  - Welcome-time audio does not start the clock, and the client syncs to the server clock.
+  - Exams past time are finalised when the teacher list or sheet is opened.
+  - Session creation is rate-limited.
+  - Missing keys are logged at startup.
+  - A pending change at time-up is announced as not applied.
+
+**Tests:** from 107 to 117.
