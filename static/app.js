@@ -41,13 +41,13 @@ const S = {
 };
 
 // ---------------------------------------------------------------- api
-async function api(path, body, timeoutMs = 15000) {
+async function api(path, body, timeoutMs = 15000, background = false) {
   const headers = { "Content-Type": "application/json" };
   if (S.token) headers["X-Session-Token"] = S.token;
   // never wait forever on flaky school Wi-Fi: a stalled request becomes a spoken error
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
-  inflight++;
+  if (!background) inflight++;
   try {
     const r = await fetch(path, body === undefined ? { headers, signal: ctl.signal } : {
       method: "POST", headers, body: JSON.stringify(body), signal: ctl.signal,
@@ -65,7 +65,7 @@ async function api(path, body, timeoutMs = 15000) {
     throw err;
   } finally {
     clearTimeout(timer);
-    inflight--;
+    if (!background) inflight--;
   }
 }
 
@@ -73,7 +73,8 @@ async function api(path, body, timeoutMs = 15000) {
 // silent, so it can never be confused with the "your turn" tone.
 let inflight = 0;
 setInterval(() => {
-  if (inflight > 0 && !speaker.speaking && S.ready && S.state !== "finished") beep(330, 35);
+  if (inflight > 0 && !speaker.speaking && S.ready && S.state !== "finished" &&
+      Date.now() - (S.lastTurnTone || 0) > 3000) beep(330, 35);
 }, 3000);
 
 // ---------------------------------------------------------------- output
@@ -101,8 +102,10 @@ let turnTimer = null;
 function scheduleTurnTone() {
   clearTimeout(turnTimer);
   turnTimer = setTimeout(() => {
-    if (S.input === "wispr-app" && S.ready && S.state !== "finished" && !S.busy &&
-        sayQueued === 0 && !speaker.speaking) beep(520, 110);
+    if (S.ready && S.state !== "finished" && !S.busy && sayQueued === 0 && !speaker.speaking) {
+      S.lastTurnTone = Date.now();
+      beep(520, 110);
+    }
   }, 700);
 }
 
@@ -179,7 +182,7 @@ async function saveNow(finished) {
   // keep a local copy first, so a failed save or a closed tab loses nothing
   try { localStorage.setItem(`ezhuthu:${S.sid}`, JSON.stringify(body)); } catch (_) { /* storage off */ }
   try {
-    const r = await api("/api/session", body);
+    const r = await api("/api/session", body, 15000, true);
     if (r.finished && !finished && S.state !== "finished") {
       // the server's clock says time is over: it has already submitted
       if (!S.timeUpSaid) { S.timeUpSaid = true; await say(P.timeUp); }
@@ -383,7 +386,8 @@ async function uploadCut() {
 // is exactly a SUFFIX of the app's speech (4+ words) is removed. A student restating the question
 // at the start of their answer is not a suffix of the app's speech, so it is kept.
 function stripLeadingEcho(text, appSpeech, minRun = 4) {
-  const norm = (w) => w.replace(/[.,?!:;'"“”‘’()]/g, "");
+  const SAME = { wispr: "விஸ்பர்", whisper: "விஸ்பர்", flow: "ஃப்ளோ", fn: "fn" };
+  const norm = (w) => { const x = w.replace(/[.,?!:;'"“”‘’()]/g, "").toLowerCase(); return SAME[x] || x; };
   const said = appSpeech.split(/\s+/).map(norm).filter(Boolean);
   const words = text.split(/\s+/);
   const nw = words.map(norm);
@@ -414,6 +418,7 @@ async function handle(text) {
 async function intentOf(text) {
   const r = await api("/api/intent", { text, state: S.state });
   S.lastNear = r.near_command;
+  S.lastEdit = r.edit;
   return r.intent;
 }
 
@@ -454,6 +459,7 @@ async function askQuestion() {
 async function onAnswer(text, force = false) {
   const it = await intentOf(text);
   if (it) return command(it);
+  if (S.lastEdit && !force) return runEdit(S.lastEdit); // "கடைசி வாக்கியத்தை நீக்கு" said straight away
   if (S.lastNear && !force) {
     // short and contains a command word: ask "did you mean <command>?" rather than guessing
     return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text }, P.didYouMean(S.lastNear, text));
@@ -490,14 +496,17 @@ async function command(it) {
     case "next":
       if (S.q >= n - 1) return say(P.lastQuestion);
       S.q++;
+      save();
       return askQuestion();
     case "prev":
       if (S.q === 0) return say(P.firstQuestion);
       S.q--;
+      save();
       return askQuestion();
     case "goto":
       if (!it.n || it.n < 1 || it.n > n) return say(P.noSuchQuestion(it.n, n));
       S.q = it.n - 1;
+      save();
       return askQuestion();
     case "status":
       return say(P.status(S.q + 1, n, S.answers.filter((a) => a.length).length, sents.length,
@@ -558,7 +567,17 @@ async function onEdit(text) {
     return say(P.notUnderstood);
   }
   S.fails = 0;
+  return runEdit(cmd);
+}
+
+// Carry out a parsed edit command (from edit mode, or said straight away in answer mode).
+// Delete is confirmed; replace and add ask for the new words first, then confirm.
+async function runEdit(cmd) {
   const sents = S.answers[S.q];
+  if (!sents.length) {
+    setState("answer");
+    return say(P.emptyAnswer);
+  }
   if (cmd.op === "undo") return requestUndo();
   if (cmd.op === "append") {
     const after = cmd.target === "end" ? sents.length : resolveTarget(cmd.target);
@@ -568,7 +587,10 @@ async function onEdit(text) {
     return say(P.sayInsert(after));
   }
   const k = resolveTarget(cmd.target);
-  if (!k || k < 1 || k > sents.length) return say(P.noSuchSentence(k, sents.length));
+  if (!k || k < 1 || k > sents.length) {
+    setState("answer");
+    return say(P.noSuchSentence(k, sents.length));
+  }
   S.cursor[S.q] = k;
   if (cmd.op === "delete") return askConfirm({ kind: "delete", n: k }, P.confirmDelete(k, sents[k - 1]));
   S.pending = { kind: "replace", n: k };
@@ -605,6 +627,7 @@ async function requestUndo() {
 async function askConfirm(pending, line) {
   S.pending = pending;
   S.pendingLine = line;
+  pending.q = S.q; // a pending change always belongs to the question it was asked on
   try { localStorage.setItem(`ezhuthu:${S.sid}:pending`, JSON.stringify({ pending, line })); } catch (_) { /* off */ }
   setState("confirm");
   await say(line);
@@ -619,6 +642,11 @@ async function onConfirm(text) {
   }
   const p = S.pending;
   S.pending = null;
+  if (!p) {
+    setState("answer");
+    return say(P.cancelled);
+  }
+  if (p.q !== undefined) S.q = p.q;
   clearPendingCopy();
   if (it.intent === "no") {
     setState("answer");
@@ -645,7 +673,9 @@ function clearPendingCopy() {
 function apply(p) {
   const sents = S.answers[S.q];
   if (p.kind === "undo") {
-    S.answers[S.q] = S.history[S.q].pop().snap;
+    const last = S.history[S.q].pop();
+    if (!last) return;
+    S.answers[S.q] = last.snap;
     S.cursor[S.q] = S.answers[S.q].length;
     log("undo", {});
     return;
@@ -766,12 +796,17 @@ async function doBegin() {
     // never lands in the answer by mistake
     try {
       const saved = JSON.parse(localStorage.getItem(`ezhuthu:${S.sid}:pending`) || "null");
-      if (saved && saved.pending && saved.pending.kind !== "finish") {
+      // undo needs this tab's history, which a reload does not keep: drop it rather than guess
+      if (saved && saved.pending && !["finish", "undo"].includes(saved.pending.kind)) {
         S.pending = saved.pending;
         S.pendingLine = saved.line;
+        if (saved.pending.q !== undefined) S.q = saved.pending.q;
+        render();
         setState("confirm");
+        await say(P.onQuestion(S.q + 1));
         return say(saved.line);
       }
+      clearPendingCopy();
     } catch (_) { /* off */ }
     return askQuestion();
   }
@@ -837,7 +872,8 @@ async function boot() {
     S.q = Math.min(ses.q || 0, S.paper.questions.length - 1);
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) {
       S.deadline = Date.now() + ses.seconds_left * 1000;
-      if (ses.seconds_left <= 5 * 60) S.warned = true; // already warned before the reload
+      const warnAt = Math.min(5 * 60, ((S.minutes || 0) * 60) / 2);
+      if (ses.seconds_left <= warnAt) S.warned = true; // already warned before the reload
     }
   }
   $("mode").textContent = S.mode === "exam" ? "EXAM" : "PRACTICE";

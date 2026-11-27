@@ -165,12 +165,12 @@ def find_number(t: str):
 # true/false answer "சரி" in answer mode is never mistaken for a command.
 INTENT_WORDS = {
     "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
-    "wait": {"நிமிஷம்", "நிமிடம்", "இருங்க", "பொறுங்க", "பொறு", "wait"},
+    "wait": {"நிமிஷம்", "நிமிடம்", "நிமிடங்கள்", "இருங்க", "பொறுங்க", "பொறு", "wait"},
     "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
                "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க",
                "சப்மிட்", "finish", "submit", "done"},
     "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit"},
-    "undo": {"பழையபடி", "அன்டூ", "undo"},
+    "undo": {"பழையபடி", "அன்டூ", "தவறு", "தவறா", "ஸ்கிராட்ச்", "undo", "scratch"},
     "spell": {"எழுத்துக்கூட்டு", "எழுத்துக்கூட்டி", "ஸ்பெல்", "spell"},
     "status": {"நிலை", "எங்கே", "எங்க", "இருக்கேன்", "இருக்கிறேன்", "ஸ்டேட்டஸ்", "status", "where"},
     "time": {"நேரம்", "டைம்", "time"},
@@ -192,10 +192,12 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "my", "answer", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
                 "sentence", "வாக்கியம்", "வாக்கியத்தை", "கடைசி", "last", "காட்டு", "now", "இப்போ",
                 "இப்ப", "தயவுசெய்து", "a", "is", "of", "it", "this", "இந்த", "எவ்வளவு", "எத்தனை",
+                "இல்லை", "இல்ல",
                 "சொல்லு", "சொல்லுங்கள்", "சொல்", "செய்", "செய்யுங்கள்", "பண்ணு", "வேண்டும்", "வேணும்",
                 "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ",
                 "எண்", "number", "no", "பேசு", "பேசுங்க", "பேசுங்கள்", "ஒரு", "தேர்வை", "தேர்வு", "exam",
-                "the", "again", "once", "more", "திரும்பவும்"}
+                "the", "again", "once", "more", "திரும்பவும்", "இன்னும்", "நான்", "சொன்னது", "சொன்னேன்",
+                "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
@@ -221,6 +223,8 @@ def parse_intent(text: str, state: str = "answer"):
     question_words = {"கேள்வி", "கேள்வியை", "கேள்விக்", "question", "கொஸ்டின்", "குவெஸ்டின்"}
     if "readback" in found and question_words & set(toks):
         found = (found - {"readback", "goto"}) | {"repeat"}  # "கேள்வியை படிங்க" = read the QUESTION
+    if "wait" in found and {"எத்தனை", "எவ்வளவு", "இன்னும்", "how"} & set(toks):
+        found = (found - {"wait"}) | {"time"}  # "எத்தனை நிமிடம் இருக்கு" asks for the time
     if found == {"goto"} and n is None:
         found = {"repeat"}  # "கேள்வி" alone: say the question again
     if state == "answer":
@@ -254,6 +258,27 @@ def near_command(text: str):
             if name not in ("yes", "no", "goto", "start") and forms & INTENT_WORDS[name]:
                 return name
     return None
+
+
+EDIT_VERBS = ("நீக்கு", "நீக்க", "அழி", "டெலீட்", "டிலீட்", "மாற்று", "மாற்ற", "மாத்து", "மாத்த",
+              "ரீப்ளேஸ்", "சேர்", "ஆட்", "delete", "remove", "replace", "change", "add")
+EDIT_TARGETS = ("வாக்கிய", "லைன்", "sentence", "line", "கடைசி", "last", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு",
+                "அதுக்கு", "இதற்குப்", "வரி")
+
+
+def direct_edit(text: str):
+    """An edit command said straight away in answer mode, without "திருத்தம்" first:
+    "கடைசி வாக்கியத்தை நீக்கு". Strict on purpose: short, the verb is its own word, and a
+    sentence, line or this/that/last target is named. Returns parse_command's result or None."""
+    toks = words(text)
+    if not toks or len(toks) > 5:
+        return None
+    has_verb = any(any(w.startswith(v) for v in EDIT_VERBS) for w in toks)
+    has_target = any(any(w.startswith(t) for t in EDIT_TARGETS) for w in toks) or any(
+        ordinal(w) for w in toks)
+    if not (has_verb and has_target):
+        return None
+    return parse_command(text)
 
 
 def sentence_number(toks):

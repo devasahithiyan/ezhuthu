@@ -236,3 +236,31 @@ def test_near_command_detection():
     assert not near_command("நிலைமம் என்பது ஒரு பண்பு")
     assert not near_command("முதல் நிலை என்பது திடம் ஆகும் என்று படித்தோம்")
     assert parse_intent("முடி") is None  # "hair" is a valid one-word answer
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("எத்தனை நிமிடம் இருக்கு", "time"), ("இன்னும் எத்தனை நிமிடங்கள்", "time"),
+    ("ஒரு நிமிஷம்", "wait"), ("இல்லை இல்லை தவறு", "undo"), ("நான் சொன்னது தவறு", "undo"),
+])
+def test_time_and_change_of_mind(text, expect):
+    assert parse_intent(text)["intent"] == expect
+
+
+@pytest.mark.parametrize("text,op,target", [
+    ("கடைசி வாக்கியத்தை நீக்கு", "delete", "last"),
+    ("அதை மாத்து", "replace", "current"),
+    ("இரண்டாவது வாக்கியத்தை மாற்று", "replace", 2),
+    ("ரெண்டாவது லைன் டெலீட்", "delete", 2),
+])
+def test_direct_edit_in_answer_mode(text, op, target):
+    from app.scribe_core import direct_edit
+    assert direct_edit(text) == {"op": op, "target": target}
+
+
+@pytest.mark.parametrize("text", [
+    "மழை நீர் கடலில் சேர்கிறது", "நீக்கு", "சர்க்கரை சேர்த்து கலக்கவும்",
+    "இலைகளில் மாற்றம் நிகழ்கிறது", "ஆற்றல் மாற்றப்படுகிறது என்பது விதி",
+])
+def test_answers_with_edit_like_words_stay_answers(text):
+    from app.scribe_core import direct_edit
+    assert direct_edit(text) is None

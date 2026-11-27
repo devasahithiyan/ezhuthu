@@ -167,3 +167,30 @@ The reviewer showed the "your turn" tone still sounded after every line, and the
   - The teacher's PIN cookie is removed when a teacher starts an exam on the student's device.
 
 **Tests:** 125, plus browser timing checks.
+
+## Round 6: score 79/100, not satisfied (no blockers)
+All round 5 fixes were verified, including one tone per turn and no tick during speech. Two new majors were found.
+
+**Fixed:**
+- **Reload during a confirm:**
+  - The pending change stores its question, and a reload restores it.
+  - The app now says "we are on question N" before re-asking.
+  - Navigation saves the current question.
+  - A pending undo is dropped after a reload, because undo history is per tab.
+  - A null pending is handled.
+  - Undo on an empty history no longer crashes.
+  - Browser-verified: a delete pending on Q1 is re-asked after a reload and deletes Q1's sentence, not Q2's, and the audit still passes.
+- **Direct edit commands in answer mode:**
+  - "கடைசி வாக்கியத்தை நீக்கு", "அதை மாத்து" and "ரெண்டாவது லைன் டெலீட்" go straight into the edit flow, still confirmed.
+  - The rule is strict: the utterance is short, the verb is its own word, and it names a sentence, line or this/that/last.
+  - Answers like "சர்க்கரை சேர்த்து கலக்கவும்" stay answers (tested).
+- **Minors:**
+  - "எத்தனை நிமிடம் இருக்கு" now means time.
+  - "இல்லை இல்லை தவறு" and "நான் சொன்னது தவறு" mean undo, and the undo is confirmed with a description.
+  - The working tick ignores background saves and never plays within 3 s of the turn tone.
+  - Echo matching treats "Wispr/whisper" as விஸ்பர்.
+  - The turn tone now also plays in Chrome-speech mode.
+  - Warning suppression after a reload uses the same threshold as the warning.
+  - README tone claim corrected.
+
+**Tests:** from 125 to 139.

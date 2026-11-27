@@ -165,6 +165,7 @@ export const P = {
     ta: `"${bare(t)}" என்று கேட்டேன். இது கட்டளை போல் உள்ளது. இதைப் பதிலாக எழுதவா?`,
     en: `I heard "${bare(t)}". It sounds like a command. Shall I write it into your answer?`,
   }),
+  onQuestion: (i) => ({ ta: `நாம் கேள்வி ${i} இல் இருக்கிறோம்.`, en: `We are on question ${i}.` }),
   waiting: { ta: "சரி. தயாரானதும் பேசுங்கள்.", en: "OK. Speak when you are ready." },
   quickHelp: (input, key) => ({
     ta: (input === "wispr-app"

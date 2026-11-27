@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 
 from . import engines
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, clean_utterance, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (ReplayError, clean_utterance, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -392,7 +392,9 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
 @app.post("/api/intent")
 def intent(body: TextIn):
     it = parse_intent(body.text, body.state)
-    return {"intent": it, "near_command": near_command(body.text) if it is None else None}
+    edit = direct_edit(body.text) if it is None and body.state == "answer" else None
+    return {"intent": it, "edit": edit,
+            "near_command": near_command(body.text) if it is None and edit is None else None}
 
 
 @app.post("/api/command")

@@ -20,7 +20,7 @@ The student's voice reaches the app through the **[Wispr Flow](https://wisprflow
 1. The exam screen keeps one text box focused.
 2. The student holds the Wispr Flow key (fn on Mac) and speaks Tamil. Wispr Flow types the words into that box.
 3. When the text settles, Ezhuthu takes it as one utterance.
-4. A low tone after every prompt tells the student it's their turn. This stops the microphone picking up the app's own voice.
+4. When the app has finished speaking, one low tone tells the student it's their turn. Speaking after the tone keeps the app's own voice out of the answer; if the student starts early anyway, the app's words are removed (see below).
 
 At the same time, the app records the microphone and keeps the audio behind every utterance, so a teacher can replay it.
 
@@ -68,6 +68,8 @@ pip install -r requirements-dev.txt && python -m pytest
   - இதற்குப் பிறகு சேர் (add after this)
   - பழையபடி (undo the last change)
   - இல்லை (leave edit mode)
+
+  Edit commands that name a sentence can also be said straight away, without திருத்தம் first: "கடைசி வாக்கியத்தை நீக்கு", "அதை மாத்து". "இல்லை இல்லை, தவறு" offers to undo the last change.
 
   Ordinals can be formal or spoken (இரண்டாவது / ரெண்டாவது, மூன்றாவது / மூணாவது). "This" means the sentence the student last heard or changed. Every change is read out and applied only after ஆமாம் (yes); இல்லை or ரத்து cancels it.
 - **Exam mode:** timer with compensatory time, a 5-minute warning, and auto-submit when time is up. The clock runs on the server, so it cannot be changed from the browser. **Practice mode** has no timer.
