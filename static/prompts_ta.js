@@ -137,9 +137,15 @@ export const P = {
     en: sents.length ? `Your answer to question ${i}. ${numberedEn(sents)}` : `Question ${i} has no answer yet.`,
   }),
   help: {
-    ta: "பட்டனை அழுத்திப் பதிலைச் சொல்லுங்கள். கட்டளைகள்: மறுபடி, படி, திருத்தம், எழுத்துக்கூட்டு இரண்டு, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
-    en: "Hold the button and speak your answer. Commands: repeat, read, edit, spell 2, next question, previous question, question 3, time, slower, faster, done.",
+    ta: "பட்டனை அழுத்திப் பதிலைச் சொல்லுங்கள். கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், எழுத்துக்கூட்டு இரண்டு, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
+    en: "Hold the button and speak your answer. Commands: repeat, read, status, edit, spell 2, next question, previous question, question 3, time, slower, faster, done.",
   },
+  status: (q, total, answered, sents, mins) => ({
+    ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
+      `இந்தப் பதிலில் ${sents} வாக்கியங்கள்.` + (mins !== null ? ` இன்னும் ${mins} நிமிடங்கள் உள்ளன.` : ""),
+    en: `You are on question ${q} of ${total}. ${answered} answered. This answer has ${sents} sentences.` +
+      (mins !== null ? ` ${mins} minutes left.` : ""),
+  }),
   timeLeft: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் உள்ளன.`, en: `${m} minutes left.` }),
   timeWarn: { ta: "இன்னும் ஐந்து நிமிடங்கள் மட்டுமே உள்ளன.", en: "Only five minutes left." },
   timeUp: { ta: "நேரம் முடிந்தது. உங்கள் பதில்களைச் சமர்ப்பிக்கிறேன்.", en: "Time is up. Submitting your answers." },

@@ -208,10 +208,10 @@ function wireWisprBox() {
 
 async function takeUtterance() {
   const box = $("wispr-box");
-  if (!S.ready) {
-    box.value = "";
-    return;
-  }
+  // A blind student cannot see "press space to begin": the first thing Wispr types
+  // (e.g. "தொடங்கு") also starts the app, and is then handled as their first utterance.
+  if (!S.begun) await begin();
+  if (!S.ready) return;
   if (S.busy) {
     settleTimer = setTimeout(takeUtterance, 400); // finish the current step first
     return;
@@ -260,7 +260,9 @@ async function intentOf(text) {
 async function onWelcome(text) {
   const it = await intentOf(text);
   if (it && it.intent === "start") return startExam();
-  await say(P.sayStart);
+  // They may not have heard the instructions yet (e.g. they started by speaking): give them all.
+  await say(S.welcomed ? P.sayStart : P.welcome(S.mode, S.input));
+  S.welcomed = true;
 }
 
 async function startExam() {
@@ -321,6 +323,10 @@ async function command(it) {
       if (!it.n || it.n < 1 || it.n > n) return say(P.noSuchQuestion(it.n, n));
       S.q = it.n - 1;
       return askQuestion();
+    case "status":
+      return say(P.status(S.q + 1, n, S.answers.filter((a) => a.length).length,
+        S.answers[S.q].length,
+        S.deadline ? Math.max(0, Math.ceil((S.deadline - Date.now()) / 60_000)) : null));
     case "time":
       if (!S.deadline) return say(P.noTimer);
       return say(P.timeLeft(Math.max(0, Math.ceil((S.deadline - Date.now()) / 60_000))));
@@ -504,6 +510,40 @@ function wireInput() {
   });
 }
 
+// ---------------------------------------------------------------- begin
+let beginning = null;
+function begin() {
+  if (!beginning) beginning = doBegin();
+  return beginning;
+}
+
+async function doBegin() {
+  S.begun = true;
+  window.removeEventListener("keydown", begin, true);
+  window.removeEventListener("pointerdown", begin, true);
+  $("intro").hidden = true;
+  if (S.input === "wispr-app") {
+    try {
+      await recorder.startRolling();
+      S.rolling = true;
+    } catch (e) {
+      console.warn("no microphone access: recordings will not be kept", e);
+      S.rolling = false;
+    }
+  }
+  setTimeout(() => { S.ready = true; }, 0); // the press that began things is not an utterance
+  if (S.resumed) {
+    await say(P.resumed);
+    return askQuestion();
+  }
+  // If the student began by speaking through Wispr, their words are on the way: let them
+  // be handled (onWelcome gives the full instructions if they were not "start").
+  await new Promise((r) => setTimeout(r, 600));
+  if ($("wispr-box").value.trim()) return;
+  S.welcomed = true;
+  await say(P.welcome(S.mode, S.input));
+}
+
 // ---------------------------------------------------------------- boot
 // A session comes from the teacher page (/?session=id). Opening / directly starts a
 // practice session on the first paper, so anyone can try it at once.
@@ -579,28 +619,8 @@ async function boot() {
   }
   setState(S.resumed ? "answer" : "welcome");
 
-  // Browsers only allow audio after a user gesture: the first press of space/button starts everything.
-  const begin = async () => {
-    window.removeEventListener("keydown", begin, true);
-    window.removeEventListener("pointerdown", begin, true);
-    $("intro").hidden = true;
-    $("wispr-box").value = "";
-    if (S.input === "wispr-app") {
-      try {
-        await recorder.startRolling();
-        S.rolling = true;
-      } catch (e) {
-        console.warn("no microphone access: recordings will not be kept", e);
-        S.rolling = false;
-      }
-    }
-    setTimeout(() => { S.ready = true; }, 0); // this first press only unlocks audio
-    if (S.resumed) {
-      await say(P.resumed);
-      return askQuestion();
-    }
-    await say(P.welcome(S.mode, S.input));
-  };
+  // Browsers only allow audio after a user gesture. Any key, tap, or the first words Wispr
+  // types count, so a blind student never has to find a "start" control on screen.
   window.addEventListener("keydown", begin, true);
   window.addEventListener("pointerdown", begin, true);
 

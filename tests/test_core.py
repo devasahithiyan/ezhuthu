@@ -50,6 +50,8 @@ def test_split_sentences_keeps_marks():
     ("எழுத்துக்கூட்டு இரண்டு", "spell", 2),
     ("spell last", "spell", -1),
     ("நேரம்", "time", None),
+    ("நிலை", "status", None),
+    ("நான் எங்கே இருக்கேன்", "status", None),
 ])
 def test_intents(text, intent, n):
     it = parse_intent(text)
