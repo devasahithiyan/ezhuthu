@@ -22,7 +22,7 @@ def words(s: str) -> list:
 
 
 # ---------------------------------------------------------------- cleanup + trace guard
-FILLER_TOKENS = {"ம்", "ம்ம்", "ம்ம்ம்", "உம்", "ஆஆ", "ஹ்ம்", "அம்", "ச்", "ப்", "த்", "க்", "ஸ்", "um", "uh", "umm", "hmm"}
+FILLER_TOKENS = {"ம்", "ம்ம்", "ம்ம்ம்", "உம்", "ஆஆ", "ஹ்ம்", "அம்", "ச்", "ப்", "த்", "க்", "ஸ்", "லொக்", "கொக்", "ஹச்", "um", "uh", "umm", "hmm"}
 # Hesitation phrases are only dropped at the very start of an utterance: in the middle of a
 # sentence "அது வந்து" can be real words ("it came").
 LEADING_FILLER_PHRASES = [("அது", "வந்து"), ("என்னன்னா",), ("அதாவது",)]
@@ -137,8 +137,14 @@ CARD = {"ஒன்று": 1, "ஒண்ணு": 1, "ஒன்னு": 1, "இ�
         "fifteen": 15, "twenty": 20}
 
 
+CASE_ENDINGS = ("க்கு", "ஐ", "ல", "ல்")
+
+
 def token_number(tok: str):
     """Number expressed by one token (ordinal with any case ending, cardinal, or digits)."""
+    for end in CASE_ENDINGS:  # கேள்வி மூணுக்கு போ, ஒன்னுக்கு
+        if tok.endswith(end) and tok[: -len(end)] in CARD:
+            return CARD[tok[: -len(end)]]
     m = re.match(r"^(\d{1,3})(?:வது|ஆவது|ம்|st|nd|rd|th)?\D*$", tok)
     if m:
         return int(m.group(1))
@@ -197,7 +203,7 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "சொல்லு", "சொல்லுங்கள்", "சொல்", "செய்", "செய்யுங்கள்", "பண்ணு", "வேண்டும்", "வேணும்",
                 "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ",
                 "எண்", "number", "no", "பேசு", "பேசுங்க", "பேசுங்கள்", "ஒரு", "தேர்வை", "தேர்வு", "exam",
-                "the", "again", "once", "more", "திரும்பவும்", "இன்னும்", "நான்", "சொன்னது", "சொன்னேன்",
+                "the", "again", "once", "more", "திரும்பவும்", "நம்பர்", "போகணும்", "போலாம்", "போங்க", "இன்னும்", "நான்", "சொன்னது", "சொன்னேன்",
                 "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு", "மீதி", "என்ன", "அது"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
@@ -284,7 +290,8 @@ def parse_intent(text: str, state: str = "answer"):
 YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah",
              "aama", "aamaa", "aamam", "seri", "sari"}
 NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "போதும்", "நோ", "no", "not", "cancel",
-            "illa", "illai", "venam", "vendam", "வேண்டா", "கூடாது", "இருக்கட்டும்", "விடுங்க", "keep", "yet",
+            "illa", "illai", "venam", "vendam", "வேண்டா", "கூடாது", "இருக்கட்டும்", "keep", "yet",
+            "இல்லீங்க", "வேணாங்க", "வேண்டாங்க",
             "wrong", "don't", "dont"}
 # Tamil puts negation at the END of a verb: நீக்காதீங்க (don't delete), முடியல / முடிக்கல (not done),
 # சரியில்லை (not right). Any such form in the opening words of a reply means NO.
@@ -324,6 +331,9 @@ def looks_like_dictation(text: str) -> bool:
     return toks[-1].endswith(FINITE_ENDINGS + ("ும்", "து", "ன", "ம்")) or (text or "").rstrip().endswith((".", "?", "!"))
 
 
+LET_GO = ("விடு", "விட்டு", "விட்டுடு")  # after a verb: completive "go ahead"; alone: "leave it"
+
+
 def is_negative(w: str) -> bool:
     return bool(strip_polite(w) & NO_WORDS) or w.endswith(NEG_ENDINGS)
 
@@ -346,6 +356,21 @@ def confirm_reply(text: str, action: str = ""):
     if not pairs:
         return {"reply": "unclear", "rest": ""}
     positive = ACTION_YES.get(action, ()) + (DO_IT if action not in ("finish", "maybeCommand") else ())
+    # "நீக்கி விடுங்க" / "மாத்தி விடுங்க" = go ahead and do it (yes); "விடுங்க" alone or
+    # "அப்படியே விடுங்க" / "அதை விடுங்க" = leave it (no)
+    marked = []
+    for k, (r, t) in enumerate(pairs):
+        if t.startswith(LET_GO):
+            prev = pairs[k - 1][1] if k else ""
+            after_verb = prev and (prev.startswith(VERB_ROOTS) or (positive and prev.startswith(positive))) \
+                and not is_negative(prev)
+            marked.append((r, "__go__" if after_verb else "__leave__"))
+        else:
+            marked.append((r, t))
+    pairs = [(r, t) for r, t in marked if t != "__go__"]
+    pairs = [(r, "வேண்டாம்" if t == "__leave__" else t) for r, t in pairs]
+    if not pairs:
+        return {"reply": "unclear", "rest": ""}
     head, i = [], 0
     while i < len(pairs):
         t = pairs[i][1]
@@ -364,6 +389,8 @@ def confirm_reply(text: str, action: str = ""):
         not dictation_follows and len(pairs) <= 6 and any(is_negative(t) for _, t in pairs))
     if is_no:
         return {"reply": "no", "rest": rest if dictation_follows else ""}
+    if is_yes and pairs[i:] and pairs[i][1] in ("ஆனா", "ஆனால்", "but"):
+        return {"reply": "unclear", "rest": ""}  # "சரி ஆனா அடுத்ததை நீக்குங்க": ask again
     if is_yes:
         if action == "finish" and rest:
             return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes
@@ -404,10 +431,10 @@ def near_command(text: str):
 # Edit commands said straight away in answer mode must be COMMAND-SHAPED: every word is an
 # imperative edit verb, a target (sentence / line / this / that / last / after), a number or a
 # filler. "இந்த சேர்மம் நீரில் கரையும்" or "இரண்டாவது வேறுபாடு காரம் லிட்மஸை மாற்றும்" are answers.
-EDIT_COMMAND_FORMS = {"நீக்கு", "நீக்கவும்", "நீக்கணும்", "அழி", "அழிக்கவும்", "டெலீட்", "டிலீட்", "மாற்று",
+EDIT_COMMAND_FORMS = {"எடுத்துடு", "எடுத்துடுங்க", "எடு", "அழிச்சிடு", "அழிச்சிடுங்க", "அழிச்சுடு", "நீக்கு", "நீக்கவும்", "நீக்கணும்", "அழி", "அழிக்கவும்", "டெலீட்", "டிலீட்", "மாற்று",
                       "மாற்றவும்", "மாத்து", "மாத்தணும்", "மாற்றணும்", "ரீப்ளேஸ்", "சேர்", "சேர்க்கவும்",
                       "சேர்க்கணும்", "ஆட்", "delete", "remove", "replace", "change", "add"}
-EDIT_TARGET_WORDS = {"கடைசி", "last", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு", "அதுக்கு", "இதற்குப்", "இதற்கு",
+EDIT_TARGET_WORDS = {"கடைசி", "கடைசியில்", "கடைசியா", "சொன்னதை", "last", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு", "அதுக்கு", "இதற்குப்", "இதற்கு",
                      "அதற்குப்", "அதற்கு", "பிறகு", "அப்புறம்", "after", "this", "that", "the", "a", "ஒரு"}
 EDIT_FILLERS = {"பண்ணு", "பண்ணுங்க", "செய்", "செய்யுங்கள்", "please", "என்", "my"}
 
@@ -425,6 +452,9 @@ def direct_edit(text: str):
     if not toks or len(toks) > 5:
         return None
     verbs = [w for w in toks if strip_polite(w) & EDIT_COMMAND_FORMS]
+    if not verbs and toks[-1] in ("வேண்டாம்", "வேணாம்") and any(w.startswith(("வாக்கிய", "லைன்", "வரி")) for w in toks):
+        # "கடைசி வாக்கியம் வேண்டாம்" (I don't want the last sentence) = delete it
+        return parse_command(" ".join(toks[:-1]) + " நீக்கு")
     if not verbs:
         return None
     for w in toks:
@@ -450,7 +480,7 @@ def sentence_number(toks):
     return None
 
 
-DELETE = ("நீக்க", "நீக்கு", "அழி", "அழிக்க", "டெலீட்", "டிலீட்", "delete", "remove")
+DELETE = ("நீக்க", "நீக்கு", "அழி", "அழிக்க", "அழிச்சி", "எடுத்துடு", "டெலீட்", "டிலீட்", "delete", "remove")
 REPLACE = ("மாற்ற", "மாற்று", "மாத்து", "மாற்றி", "மாத்த", "ரீப்ளேஸ்", "சேஞ்ச்", "replace", "change")
 APPEND = ("சேர்", "சேர்க்க", "சேர்த்து", "ஆட்", "ஆட்", "add", "append", "insert")
 UNDO = ("பழையபடி", "முன்பு போல", "undo")
@@ -470,7 +500,7 @@ def parse_command(text: str):
         return None
     toks = t.split()
     n = sentence_number(toks)
-    last = any(k in toks for k in ("கடைசி", "last"))
+    last = any(k in toks for k in ("கடைசி", "கடைசியா", "கடைசியில்", "last"))
     cur = any(k in toks for k in ("அந்த", "இந்த", "அதை", "இதை", "இதற்குப்", "இதற்கு", "இதுக்கு", "அதுக்கு",
                                   "அதற்குப்", "அதற்கு", "that", "this"))
     if op == "append":

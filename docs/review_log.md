@@ -297,3 +297,20 @@ The negation-last rule and the explicit yes for submitting were verified, with n
 - **Browser-verified:** the reviewer's walkthrough gives no deletes, no junk and no submit, while a real sentence after "இல்லை" is kept.
 
 **Tests:** from 231 to 256.
+
+## Round 12: score 82/100 (equal best), no blockers (one major)
+The round 11 fixes were verified: about 35 submit replies with no accidental submit, and a final sheet with no junk. One major remained: "விடுங்க" had been added as "leave it", so the very common "ஆமா நீக்கி விடுங்க" (yes, go ahead and delete) was read as no.
+
+**Fixed:**
+- **விடு is read by context:** right after a verb ("நீக்கி விடுங்க", "மாத்தி விடுங்க", "சேர்த்து விடுங்க") it is the completive "go ahead", so yes. On its own or after அப்படியே/அதை/சரி, it means "leave it", so no. Table-tested both ways, including the one-word "நீக்கிவிடுங்க".
+- **Minors:**
+  - Case-marked numbers for navigation ("கேள்வி மூணுக்கு போ", "கேள்வி நம்பர் மூணு").
+  - More delete phrasings: "கடைசி வாக்கியம் வேண்டாம்" (= delete it), எடுத்துடுங்க, அழிச்சிடுங்க, கடைசியா/கடைசியில்.
+  - Polite negatives (இல்லீங்க, வேணாங்க).
+  - "சரி ஆனா அடுத்ததை …" asks again.
+  - An edit-like held phrase is not written when the student moves on; they are told.
+  - Cough transcriptions ("லொக் லொக்") are ignored.
+  - README submit wording corrected.
+- Browser-verified.
+
+**Tests:** from 256 to 277.

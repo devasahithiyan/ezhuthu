@@ -665,7 +665,8 @@ async function onConfirm(text) {
     clearPendingCopy();
     if (p && p.q !== undefined) S.q = p.q;
     setState("answer");
-    if (p && p.kind === "maybeCommand") await onAnswer(p.text, true); // the held words first
+    if (p && p.kind === "maybeCommand" && p.intent !== "edit") await onAnswer(p.text, true); // held words first
+    else if (p && p.kind === "maybeCommand") await say(P.heldDropped(p.text)); // an edit-like remark, not answer text
     else if (p && p.kind !== "finish") await say(P.changeSkipped);
     return onAnswer(text);
   }

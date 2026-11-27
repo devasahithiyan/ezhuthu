@@ -379,3 +379,34 @@ def test_round11_replies(text, action, reply, rest):
 def test_looks_like_dictation(text, dictation):
     from app.scribe_core import looks_like_dictation
     assert looks_like_dictation(text) is dictation
+
+
+@pytest.mark.parametrize("text,action,reply", [
+    ("ஆமா நீக்கி விடுங்க", "delete", "yes"), ("ஆமா மாத்தி விடுங்க", "replace", "yes"),
+    ("ஆமா சேர்த்து விடுங்க", "insert", "yes"), ("நீக்கிவிடுங்க", "delete", "yes"), ("நீக்கி விட்டுடுங்க", "delete", "yes"),
+    ("சரி விடுங்க", "delete", "no"), ("அப்படியே விடுங்க", "delete", "no"), ("அதை விடுங்க", "delete", "no"),
+    ("விடுங்க", "delete", "no"), ("இல்லீங்க", "delete", "no"), ("வேணாங்க", "replace", "no"),
+    ("சரி ஆனா அடுத்ததை நீக்குங்க", "delete", "unclear"),
+])
+def test_round12_replies(text, action, reply):
+    from app.scribe_core import confirm_reply
+    assert confirm_reply(text, action)["reply"] == reply
+
+
+@pytest.mark.parametrize("text,n", [("கேள்வி மூணுக்கு போ", 3), ("கேள்வி ஒன்னுக்கு போ", 1),
+                                     ("ரெண்டாவது கேள்விக்கு போகணும்", 2), ("கேள்வி நம்பர் மூணு", 3)])
+def test_round12_navigation(text, n):
+    assert parse_intent(text, "answer") == {"intent": "goto", "n": n}
+
+
+@pytest.mark.parametrize("text,op,target", [
+    ("கடைசி வாக்கியம் வேண்டாம்", "delete", "last"), ("கடைசி வாக்கியத்தை எடுத்துடுங்க", "delete", "last"),
+    ("அதை அழிச்சிடுங்க", "delete", "current"), ("கடைசியா சொன்னதை நீக்குங்க", "delete", "last"),
+])
+def test_round12_edits(text, op, target):
+    from app.scribe_core import direct_edit
+    assert direct_edit(text) == {"op": op, "target": target}
+
+
+def test_cough_is_not_text():
+    assert clean_utterance("லொக் லொக்")["sentences"] == []

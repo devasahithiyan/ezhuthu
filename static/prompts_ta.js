@@ -166,6 +166,11 @@ export const P = {
     en: `I heard "${bare(t)}". It sounds like a command. Shall I write it into your answer?`,
   }),
   heardShort: (t) => ({ student: true, ta: `"${bare(t)}" என்று கேட்டேன்.`, en: `I heard "${bare(t)}".` }),
+  heldDropped: (t) => ({
+    student: true,
+    ta: `"${bare(t)}" என்பதைப் பதிலில் சேர்க்கவில்லை.`,
+    en: `I did not add "${bare(t)}" to your answer.`,
+  }),
   changeSkipped: {
     ta: "சரி, அந்த மாற்றத்தைச் செய்யவில்லை. நீங்கள் சொன்னதைப் பதிலில் சேர்க்கிறேன்.",
     en: "OK, I did not make that change. I am adding what you said to your answer.",
