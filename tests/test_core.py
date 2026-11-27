@@ -351,3 +351,31 @@ def test_scratch_that_phrases(text):
 def test_future_tense_fragments_do_not_trigger_did_you_mean(text):
     from app.scribe_core import near_command
     assert near_command(text) is None
+
+
+@pytest.mark.parametrize("text,action,reply,rest", [
+    ("சரி ஆனா வேண்டாம்", "delete", "no", ""), ("ஆமா ஆனா நீக்க வேண்டாம்", "delete", "no", ""),
+    ("இல்லை இன்னும் எழுதணும்", "finish", "no", ""), ("நான் முடிக்கலை", "finish", "no", ""),
+    ("இல்ல பழைய வாக்கியமே சரி", "replace", "no", ""), ("இல்லை அந்த வாக்கியம் சரிதான்", "delete", "no", ""),
+    ("எதுவும் செய்ய வேண்டாம்", "delete", "no", ""), ("அப்படியே இருக்கட்டும்", "delete", "no", ""),
+    ("ஒண்ணும் வேண்டாம்", "delete", "no", ""), ("இல்லை நான் தப்பா சொல்லிட்டேன்", "delete", "no", ""),
+    ("not yet", "finish", "no", ""), ("no keep it", "delete", "no", ""), ("illa sir", "delete", "no", ""),
+    ("ஆமா சேருங்க", "insert", "yes", ""), ("aama", "delete", "yes", ""), ("முடிஞ்சது", "finish", "yes", ""),
+    ("ஆமா அது தேவையில்லை", "delete", "no", ""),
+    # real dictation after a yes/no is kept as "rest"
+    ("இல்லை இதயம் இடது பக்கம் அமைந்துள்ளது", "maybeCommand", "no", "இதயம் இடது பக்கம் அமைந்துள்ளது"),
+])
+def test_round11_replies(text, action, reply, rest):
+    from app.scribe_core import confirm_reply
+    r = confirm_reply(text, action)
+    assert r["reply"] == reply and r["rest"] == rest, r
+
+
+@pytest.mark.parametrize("text,dictation", [
+    ("சூரிய வெப்பத்தால் கடல் நீர் ஆவியாகிறது", True), ("இதயம் நான்கு அறைகளைக் கொண்டது", True),
+    ("இன்னும் எழுதணும்", False), ("பழைய வாக்கியமே சரி", False), ("அந்த வாக்கியம் சரிதான்", False),
+    ("நான் முடிக்கலை", False), ("keep it", False),
+])
+def test_looks_like_dictation(text, dictation):
+    from app.scribe_core import looks_like_dictation
+    assert looks_like_dictation(text) is dictation

@@ -281,17 +281,21 @@ def parse_intent(text: str, state: str = "answer"):
     return None
 
 
-YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah"}
+YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah",
+             "aama", "aamaa", "aamam", "seri", "sari"}
 NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "போதும்", "நோ", "no", "not", "cancel",
+            "illa", "illai", "venam", "vendam", "வேண்டா", "கூடாது", "இருக்கட்டும்", "விடுங்க", "keep", "yet",
             "wrong", "don't", "dont"}
 # Tamil puts negation at the END of a verb: நீக்காதீங்க (don't delete), முடியல / முடிக்கல (not done),
 # சரியில்லை (not right). Any such form in the opening words of a reply means NO.
-NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "ாத", "ாது", "யல", "க்கல", "கல", "வில்லை", "ல்லை", "ல்ல")
+NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "ாத", "ாது", "யல", "க்கல", "கல", "வில்லை", "ல்லை", "ல்ல",
+               "க்கலை", "கலை", "யலை", "டாம்")
 # Positive forms of the action a question asks about. "Submit the exam?" needs an explicit yes word.
 ACTION_YES = {
-    "delete": ("நீக்கு", "நீக்கி", "நீக்கலாம்", "டெலீட்", "அழி", "அழிச்சு"),
-    "replace": ("மாற்று", "மாற்றி", "மாற்றலாம்", "மாத்து", "மாத்தி", "மாத்தலாம்"),
-    "insert": ("சேர்", "சேத்து", "சேர்த்து"),
+    "delete": ("நீக்கு", "நீக்கி", "நீக்கலாம்", "நீக்கணும்", "டெலீட்", "அழி", "அழிச்சு"),
+    "replace": ("மாற்று", "மாற்றி", "மாற்றலாம்", "மாற்றணும்", "மாத்து", "மாத்தி", "மாத்தலாம்", "மாத்தணும்"),
+    "finish": ("முடிஞ்சது", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "முடிந்தது"),
+    "insert": ("சேர்", "சேரு", "சேத்து", "சேர்த்து"),
     "undo": ("பழையபடி",),
 }
 DO_IT = ("பண்ணுங்க", "பண்ணு", "செய்யுங்க", "செய்யுங்கள்", "செய்")
@@ -302,6 +306,24 @@ REPLY_FILLERS = {"நான்", "இன்னும்", "இப்ப", "இ�
                  "மிஸ்", "டீச்சர்", "that", "is", "it", "fine"}
 
 
+META_WORDS = {"சரி", "சரிதான்", "வாக்கியம்", "வாக்கியமே", "வாக்கியத்தை", "எழுதணும்", "எழுத", "இருக்கட்டும்",
+              "அப்படியே", "பழைய", "keep", "yet", "it", "சொல்லிட்டேன்", "தப்பா", "தேர்வு", "தேர்வை", "கேள்வி",
+              "பதில்", "பதிலை", "மாத்த", "நீக்க", "இன்னும்", "இப்ப", "இப்போ", "ஒரு", "நிமிஷம்", "wait", "சார்", "sir"}
+
+
+def looks_like_dictation(text: str) -> bool:
+    """Is this real answer text (so it may be written while a yes/no question is pending), rather
+    than a remark about the exam? At least 3 words, mostly content words, and it ends like a
+    Tamil sentence (or has a full stop)."""
+    toks = [w for w in words(text) if w not in FILLER_TOKENS]
+    if len(toks) < 3:
+        return False
+    content = [w for w in toks if w not in META_WORDS and not is_negative(w) and not strip_polite(w) & YES_WORDS]
+    if len(content) < 3:
+        return False
+    return toks[-1].endswith(FINITE_ENDINGS + ("ும்", "து", "ன", "ம்")) or (text or "").rstrip().endswith((".", "?", "!"))
+
+
 def is_negative(w: str) -> bool:
     return bool(strip_polite(w) & NO_WORDS) or w.endswith(NEG_ENDINGS)
 
@@ -309,12 +331,15 @@ def is_negative(w: str) -> bool:
 def confirm_reply(text: str, action: str = ""):
     """Read a reply to a yes/no question. Returns {"reply": yes|no|move|unclear, "rest": words}.
 
-    The opening run of non-content words decides (yes words, no words, negative verb forms,
-    the action's own verb, fillers). Any negative in it means NO, because Tamil puts negation
-    last ("சரி இல்ல" = not right, "நான் இன்னும் முடிக்கல" = I haven't finished). Yes needs an
-    explicit yes word or, except for submitting the exam, a positive form of the action asked
-    about. Words after that opening run are returned as "rest" so they are never lost. A reply
-    with no opening run is the student moving on (2+ words) or unclear (1 word)."""
+    1. The opening run of non-content words (yes/no words, negative verb forms, the action's own
+       verb, fillers) is the answer; what follows is "rest", kept only if it is real dictation.
+    2. Any negative in that opening run means NO, because Tamil puts negation last ("சரி இல்ல" =
+       not right, "நான் இன்னும் முடிக்கல" = I haven't finished). In a short reply that is not
+       followed by dictation, a negative ANYWHERE means no ("ஆமா ஆனா நீக்க வேண்டாம்").
+    3. Yes needs a yes word or, except for submitting, a positive form of the action asked about.
+       Submitting needs a plain yes with nothing more.
+    4. No yes/no at all: a clean command or real answer text means the student moved on;
+       anything else is unclear and the question is asked again."""
     raw = [w for w in (text or "").split() if norm(w)]
     toks = [norm(w).replace(" ", "") for w in raw]
     pairs = [(r, t) for r, t in zip(raw, toks) if t not in FILLER_TOKENS]
@@ -331,15 +356,23 @@ def confirm_reply(text: str, action: str = ""):
         else:
             break
     rest = " ".join(r for r, _ in pairs[i:])
-    if not head or all(t in REPLY_FILLERS or (t.startswith(VERB_ROOTS) and not (positive and t.startswith(positive)))
-                       for t in head) and not any(is_negative(t) for t in head):
-        return {"reply": "move" if len(pairs) >= 2 else "unclear", "rest": ""}
-    if any(is_negative(t) for t in head):
-        return {"reply": "no", "rest": rest}
-    if any(strip_polite(t) & YES_WORDS for t in head) or (positive and any(t.startswith(positive) for t in head)):
+    # what follows is kept if it is real answer text or a corrected edit command
+    # ("இல்ல, மூணாவது வாக்கியத்தை நீக்குங்க")
+    dictation_follows = looks_like_dictation(rest) or direct_edit(rest) is not None
+    is_yes = any(strip_polite(t) & YES_WORDS for t in head) or bool(positive and any(t.startswith(positive) for t in head))
+    is_no = any(is_negative(t) for t in head) or (
+        not dictation_follows and len(pairs) <= 6 and any(is_negative(t) for _, t in pairs))
+    if is_no:
+        return {"reply": "no", "rest": rest if dictation_follows else ""}
+    if is_yes:
         if action == "finish" and rest:
             return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes
-        return {"reply": "yes", "rest": rest}
+        return {"reply": "yes", "rest": rest if dictation_follows else ""}
+    it = parse_intent(text, "answer")
+    if it is not None and not (action == "finish" and it["intent"] == "finish"):
+        return {"reply": "move", "rest": ""}
+    if direct_edit(text) or looks_like_dictation(text):
+        return {"reply": "move", "rest": ""}
     return {"reply": "unclear", "rest": ""}
 
 

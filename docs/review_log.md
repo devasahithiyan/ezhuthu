@@ -283,3 +283,17 @@ It also dropped the rest of a reply ("இல்லை <sentence>"), and wrote "d
 - .env.example wording corrected.
 
 **Tests:** from 211 to 231.
+
+## Round 11: score 80/100, no blockers (two majors)
+The negation-last rule and the explicit yes for submitting were verified, with no accidental submit in about 60 replies. Two majors remained:
+- Remarks around a yes/no were written into the answer ("இல்லை இன்னும் எழுதணும்", "அப்படியே இருக்கட்டும்", "இல்லை அந்த வாக்கியம் சரிதான்").
+- "Yes but no" ("ஆமா ஆனா நீக்க வேண்டாம்") deleted the sentence.
+
+**Fixed:**
+- **`looks_like_dictation`:** words spoken around a yes/no are written only if they are real answer text: 3+ content words, not talk about the exam, ending like a sentence. Remarks are never written, and the student hears "nothing changed".
+- **Negatives anywhere:** a short reply with a negative anywhere, including after ஆனா (but), means no. A corrected edit command after a no ("இல்ல, மூணாவது வாக்கியத்தை நீக்குங்க") is carried out.
+- **"Moving on":** only a real answer sentence or a clean command counts. Anything else is read back and the question is repeated.
+- **More words understood:** -லை/-கலை negatives, இருக்கட்டும், விடுங்க, கூடாது, keep, yet, romanised aama/illa/seri, சேருங்க, நீக்கணும், and "முடிஞ்சது" as yes to submit.
+- **Browser-verified:** the reviewer's walkthrough gives no deletes, no junk and no submit, while a real sentence after "இல்லை" is kept.
+
+**Tests:** from 231 to 256.
