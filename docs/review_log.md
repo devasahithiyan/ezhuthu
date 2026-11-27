@@ -108,3 +108,33 @@ Most round 2 fixes were verified. Four majors remained.
   - A pending change at time-up is announced as not applied.
 
 **Tests:** from 107 to 117.
+
+## Round 4: score 80/100, not satisfied (no blockers)
+Most round 3 fixes were verified. Three majors remained.
+
+**Fixed:**
+- **Echo removal can no longer delete a restated question:**
+  - It only runs if the student's words began while the app was speaking or within 1.5 s after.
+  - The question text is never compared, only the fixed instruction line.
+  - The app's lines are now queued so they never cut each other off, and the "your turn" tone plays after the last line only.
+- **Stalled requests:**
+  - Every request has a 15 s timeout, reported as a connection problem.
+  - A soft "working" tick plays every 3 s while waiting.
+- **Near-miss commands:**
+  - Added கேள்வியை / எண் / பேசுங்க / ஒரு நிமிஷம் (wait) / முடிக்கணும் and Tanglish edit words (டெலீட், லைன்).
+  - "கேள்வியை … படிங்க" means repeat the question, and "கேள்வி" alone does too.
+  - A short phrase with a command word that is not a clean command now asks "shall I write it into your answer?".
+- **Minors:**
+  - The undo prompt includes the old text of a changed sentence.
+  - The student hears the key and help even if they started by speaking.
+  - The browser copy is cleared after submit.
+  - The rate limit is per address, and a teacher with the PIN is exempt.
+  - The PIN is accepted only by header or cookie and is never put in links.
+  - The answer sheet text is rewritten when an exam is auto-finalised.
+  - README wording on closed tabs corrected.
+
+**Known and not changed:**
+- An invigilator's own keystrokes would be typed into the box. This is inherent to typing-based input; the recordings exist so a teacher can check.
+- An exam whose first save never reached the server has no sheet.
+
+**Tests:** from 117 to 125.

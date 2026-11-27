@@ -165,7 +165,9 @@ def find_number(t: str):
 # true/false answer "சரி" in answer mode is never mistaken for a command.
 INTENT_WORDS = {
     "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
+    "wait": {"நிமிஷம்", "நிமிடம்", "இருங்க", "பொறுங்க", "பொறு", "wait"},
     "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
+               "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க", "முடி",
                "சப்மிட்", "finish", "submit", "done"},
     "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit"},
     "undo": {"பழையபடி", "அன்டூ", "undo"},
@@ -179,19 +181,21 @@ INTENT_WORDS = {
     "faster": {"வேகமா", "வேகமாக", "ஃபாஸ்ட்", "fast", "faster"},
     "prev": {"முந்தைய", "முந்தின", "பிரீவியஸ்", "previous"},
     "next": {"அடுத்த", "அடுத்தது", "நெக்ஸ்ட்", "next"},
-    "goto": {"கேள்வி", "கேள்விக்கு", "கேள்விக்குப்", "கொஸ்டின்", "குவெஸ்டின்", "question"},
+    "goto": {"கேள்வி", "கேள்விக்கு", "கேள்விக்குப்", "கேள்வியை", "கேள்விக்", "கொஸ்டின்", "குவெஸ்டின்", "question"},
     "no": {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "ரத்து", "வெளியே", "போதும்", "நோ",
            "no", "cancel", "exit", "wrong"},
     "yes": {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay"},
 }
-PRIORITY = ["start", "finish", "edit", "undo", "spell", "status", "time", "help", "readback",
+PRIORITY = ["start", "wait", "finish", "edit", "undo", "spell", "status", "time", "help", "readback",
             "repeat", "slower", "faster", "prev", "next", "goto", "no", "yes"]
 FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ", "போகலாம்", "போய்", "please", "go", "to", "the",
                 "my", "answer", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
                 "sentence", "வாக்கியம்", "வாக்கியத்தை", "கடைசி", "last", "காட்டு", "now", "இப்போ",
                 "இப்ப", "தயவுசெய்து", "a", "is", "of", "it", "this", "இந்த", "எவ்வளவு", "எத்தனை",
                 "சொல்லு", "சொல்லுங்கள்", "சொல்", "செய்", "செய்யுங்கள்", "பண்ணு", "வேண்டும்", "வேணும்",
-                "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ"}
+                "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ",
+                "எண்", "number", "no", "பேசு", "பேசுங்க", "பேசுங்கள்", "ஒரு", "தேர்வை", "தேர்வு", "exam",
+                "the", "again", "once", "more", "திரும்பவும்"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
@@ -214,6 +218,11 @@ def parse_intent(text: str, state: str = "answer"):
         else:
             return None  # a non-command word: this is answer text
     n = find_number(" ".join(toks))
+    question_words = {"கேள்வி", "கேள்வியை", "கேள்விக்", "question", "கொஸ்டின்", "குவெஸ்டின்"}
+    if "readback" in found and question_words & set(toks):
+        found = (found - {"readback", "goto"}) | {"repeat"}  # "கேள்வியை படிங்க" = read the QUESTION
+    if found == {"goto"} and n is None:
+        found = {"repeat"}  # "கேள்வி" alone: say the question again
     if state == "answer":
         found -= ANSWER_STATE_EXCLUDED
         # Numbers only belong with "go to question N" and "spell sentence N". "முதல் நிலை"
@@ -232,20 +241,34 @@ def parse_intent(text: str, state: str = "answer"):
     return None
 
 
+def near_command(text: str) -> bool:
+    """A short utterance that contains a command word but was not a clean command, e.g.
+    "நேரம் பார்க்கணும்". The app asks before writing it into the answer."""
+    toks = words(text)
+    if not toks or len(toks) > 4:
+        return False
+    for w in toks:
+        forms = {w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}
+        for name, ws in INTENT_WORDS.items():
+            if name not in ("yes", "no", "goto") and forms & ws:
+                return True
+    return False
+
+
 def sentence_number(toks):
     """Which sentence an edit command names: an ordinal or digits, or a cardinal right after
     'வாக்கியம்'. A bare cardinal like ஒன்னு usually means "something", not sentence 1."""
     for i, w in enumerate(toks):
         if re.match(r"^\d", w) or ordinal(w) is not None:
             return token_number(w)
-        if w in CARD and i > 0 and toks[i - 1].startswith("வாக்கிய"):
+        if w in CARD and i > 0 and (toks[i - 1].startswith("வாக்கிய") or toks[i - 1].startswith("லைன்")):
             return CARD[w]
     return None
 
 
-DELETE = ("நீக்க", "நீக்கு", "அழி", "அழிக்க", "delete", "remove")
-REPLACE = ("மாற்ற", "மாற்று", "மாத்து", "மாற்றி", "மாத்த", "replace", "change")
-APPEND = ("சேர்", "சேர்க்க", "சேர்த்து", "add", "append", "insert")
+DELETE = ("நீக்க", "நீக்கு", "அழி", "அழிக்க", "டெலீட்", "டிலீட்", "delete", "remove")
+REPLACE = ("மாற்ற", "மாற்று", "மாத்து", "மாற்றி", "மாத்த", "ரீப்ளேஸ்", "சேஞ்ச்", "replace", "change")
+APPEND = ("சேர்", "சேர்க்க", "சேர்த்து", "ஆட்", "ஆட்", "add", "append", "insert")
 UNDO = ("பழையபடி", "முன்பு போல", "undo")
 
 

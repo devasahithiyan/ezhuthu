@@ -41,12 +41,24 @@ const S = {
 };
 
 // ---------------------------------------------------------------- api
-async function api(path, body) {
+async function api(path, body, timeoutMs = 15000) {
   const headers = { "Content-Type": "application/json" };
   if (S.token) headers["X-Session-Token"] = S.token;
-  const r = await fetch(path, body === undefined ? { headers } : {
-    method: "POST", headers, body: JSON.stringify(body),
-  });
+  // never wait forever on flaky school Wi-Fi: a stalled request becomes a spoken error
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  let r;
+  try {
+    r = await fetch(path, body === undefined ? { headers, signal: ctl.signal } : {
+      method: "POST", headers, body: JSON.stringify(body), signal: ctl.signal,
+    });
+  } catch (e) {
+    const err = new Error(`${path}: ${e.name === "AbortError" ? "timed out" : e.message}`);
+    err.status = 0;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   if (!r.ok) {
     const err = new Error(`${path} ${r.status}: ${await r.text()}`);
     err.status = r.status;
@@ -56,23 +68,47 @@ async function api(path, body) {
 }
 
 // ---------------------------------------------------------------- output
-async function say(line) {
+// Lines are spoken in order, never cutting each other off. When the student starts talking
+// (hush), everything still queued is dropped.
+let sayChain = Promise.resolve();
+let sayGen = 0;
+let sayQueued = 0;
+
+function say(line) {
+  const gen = sayGen;
+  sayQueued++;
+  sayChain = sayChain.then(async () => {
+    sayQueued--;
+    if (gen !== sayGen) return;
+    await speakNow(line, sayQueued === 0);
+  });
+  return sayChain;
+}
+
+function hush() {
+  sayGen++;
+  speaker.cancel();
+}
+
+async function speakNow(line, last) {
   $("said-ta").textContent = line.ta;
   $("said-en").textContent = line.en;
   const li = document.createElement("li");
   li.textContent = line.en;
   $("log").prepend(li);
-  // remember the app's own fixed words (not read-backs of the student's answer) for echo removal
-  if (!line.student) S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
+  // remember the app's own fixed words (never read-backs of the student's answer) for echo removal
+  const echo = line.echo !== undefined ? line.echo : line.student ? null : (speaker.hasTamil ? line.ta : line.en);
+  if (echo) S.appSpeech.push(echo);
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   try {
     await speaker.speak(line);
   } finally {
     recorder.held = false;
+    S.lastSpeechEnd = Date.now();
   }
-  // In Wispr mode the app cannot hear the key press, so a low tone tells the student
-  // "I have finished speaking, your turn". Otherwise the mic would pick up the app's own voice.
-  if (S.input === "wispr-app" && S.ready && S.state !== "finished") beep(520, 110);
+  // In Wispr mode the app cannot hear the key press, so a low tone after the LAST queued line
+  // tells the student "I have finished, your turn".
+  if (last && S.input === "wispr-app" && S.ready && S.state !== "finished") beep(520, 110);
 }
 
 function setState(st) {
@@ -145,7 +181,7 @@ async function saveNow(finished) {
 // ---------------------------------------------------------------- hold-to-talk (Chrome / Wispr API)
 async function startListening() {
   if (!S.ready || S.listening || S.busy || S.state === "finished") return;
-  speaker.cancel();
+  hush();
   S.listening = true;
   document.body.classList.add("listening");
   beep(880, 90);
@@ -250,8 +286,10 @@ function wireWisprBox() {
     if ((paste || (typing && e.key !== " ")) && !editable) box.focus();
   }, true);
   box.addEventListener("input", () => {
+    // Echo is only possible if the student's words began while the app was talking or just after.
+    if (!settleTimer && (speaker.speaking || Date.now() - (S.lastSpeechEnd || 0) < 1500)) S.echoRisk = true;
     S.lastInput = Date.now();
-    speaker.cancel(); // the student is talking: stop the app's voice
+    hush(); // the student is talking: stop the app's voice and drop queued lines
     clearTimeout(settleTimer);
     settleTimer = setTimeout(takeUtterance, SETTLE_MS);
   });
@@ -286,18 +324,21 @@ async function takeUtterance() {
   // the app's own words FIRST. Only the app's fixed prompts (never read-backs of the student's
   // own answer) are compared, only a leading run of 4+ words is removed, and the student is
   // told exactly which words were removed so they can say them again if they were their own.
-  const { kept, removed } = stripLeadingEcho(text, S.appSpeech.join(" "));
+  const { kept, removed } = S.echoRisk ? stripLeadingEcho(text, S.appSpeech.join(" ")) : { kept: text, removed: "" };
   S.appSpeech = [];
+  S.echoRisk = false;
   text = kept;
   if (!text) return say(P.echoRemoved(removed));
   beep(660, 70, 2); // received
   S.busy = true;
   $("busy").hidden = false;
+  const tick = setInterval(() => beep(400, 40), 3000); // "still working", so silence never means stuck
   try {
     S.lastAudio = await uploadCut();
     if (removed) await say(P.echoRemoved(removed));
     await handle(text);
   } finally {
+    clearInterval(tick);
     S.busy = false;
     $("busy").hidden = true;
   }
@@ -351,7 +392,9 @@ async function handle(text) {
 }
 
 async function intentOf(text) {
-  return (await api("/api/intent", { text, state: S.state })).intent;
+  const r = await api("/api/intent", { text, state: S.state });
+  S.lastNear = r.near_command;
+  return r.intent;
 }
 
 // The server records the words and returns its own id; the audit log only carries that id.
@@ -379,6 +422,7 @@ async function startExam() {
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) S.deadline = Date.now() + ses.seconds_left * 1000;
   } catch (_) { /* keep the local estimate */ }
   await say(P.examIntro(S.paper.title, S.paper.questions.length, S.minutes, S.mode));
+  if (!S.welcomed) { S.welcomed = true; await say(P.quickHelp(S.input, platformKey())); }
   await askQuestion();
 }
 
@@ -387,9 +431,13 @@ async function askQuestion() {
   await say(P.question(S.q + 1, S.paper.questions[S.q], S.input));
 }
 
-async function onAnswer(text) {
+async function onAnswer(text, force = false) {
   const it = await intentOf(text);
   if (it) return command(it);
+  if (S.lastNear && !force) {
+    // short and contains a command word: ask rather than silently writing it into the answer
+    return askConfirm({ kind: "asAnswer", text }, P.confirmAsAnswer(text));
+  }
   // Not a command: it is answer text. The server cleans, guards and records it.
   const c = await record(text);
   if (!c.sentences.length || !c.uid) return say(P.notHeard);
@@ -444,6 +492,8 @@ async function command(it) {
       S.cursor[S.q] = k;
       return say(P.spell(k, sents[k - 1]));
     }
+    case "wait":
+      return say(P.waiting);
     case "slower":
       return say(P.speed(speaker.adjust(-0.2)));
     case "faster":
@@ -553,6 +603,10 @@ async function onConfirm(text) {
     return say(P.cancelled);
   }
   if (p.kind === "finish") return finish();
+  if (p.kind === "asAnswer") {
+    setState("answer");
+    return onAnswer(p.text, true);
+  }
   apply(p);
   setState("answer");
   render();
@@ -570,13 +624,13 @@ function apply(p) {
     return;
   }
   snapshot(p.kind === "delete" ? P.descDeleted(p.n, sents[p.n - 1])
-    : p.kind === "replace" ? P.descReplaced(p.n) : P.descAdded(p.sentences.join(" ")));
+    : p.kind === "replace" ? P.descReplaced(p.n, sents[p.n - 1]) : P.descAdded(p.sentences.join(" ")));
   if (p.kind === "delete") {
     log("delete", { n: p.n, text: sents[p.n - 1] });
     sents.splice(p.n - 1, 1);
     S.cursor[S.q] = 0; // nothing the student has heard is "this" any more
   } else if (p.kind === "replace") {
-    log("replace", { n: p.n, u: p.u, text: p.sentences.join(" ") });
+    log("replace", { n: p.n, u: p.u, text: p.sentences.join(" "), before: sents[p.n - 1] });
     sents[p.n - 1] = p.sentences.join(" ");
     S.cursor[S.q] = p.n;
   } else if (p.kind === "insert") {
@@ -598,6 +652,7 @@ async function finish(timeUp = false) {
 
 async function showFinished(r) {
   setState("finished");
+  if (r) { try { localStorage.removeItem(`ezhuthu:${S.sid}`); } catch (_) { /* ignore */ } }
   $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
   $("done").hidden = false;
   const words = S.answers.flat().join(" ").split(/\s+/).filter(Boolean).length;

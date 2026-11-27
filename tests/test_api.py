@@ -221,8 +221,12 @@ def test_reads_need_key_or_teacher_pin(client, monkeypatch):
     save(c, sid, h, [u["sentences"]] + [[]] * 5, [{"type": "dictate", "q": 0, "u": u["uid"]}])
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")
     assert c.get(f"/sheet/{sid}").status_code == 401
-    assert c.get(f"/sheet/{sid}", params={"pin": "0000"}).status_code == 401
-    assert c.get(f"/sheet/{sid}", params={"pin": "4321"}).status_code == 200
+    assert c.get(f"/sheet/{sid}", params={"pin": "4321"}).status_code == 401  # never via the URL
+    c.cookies.set("ezpin", "0000")
+    assert c.get(f"/sheet/{sid}").status_code == 401
+    c.cookies.set("ezpin", "4321")
+    assert c.get(f"/sheet/{sid}").status_code == 200
+    c.cookies.clear()
     assert c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).status_code == 200
     assert c.get("/api/sessions").status_code == 401
     assert c.get("/api/sessions", headers={"X-Teacher-Pin": "4321"}).status_code == 200
@@ -272,7 +276,10 @@ def test_teacher_pin_cookie_works_for_sheets(client, monkeypatch):
     assert c.get(f"/sheet/{sid}").status_code == 200
 
 
-def test_session_setup_is_rate_limited(client):
+def test_session_setup_is_rate_limited_per_address(client, monkeypatch):
     c, m = client
-    m.SETUPS[:] = [time.time()] * 60
+    m.SETUPS["testclient"] = [time.time()] * 30
     assert c.post("/api/setup", json={"paper_id": "class10_science"}).status_code == 429
+    monkeypatch.setattr(m, "TEACHER_PIN", "4321")  # a teacher with the PIN is never blocked
+    r = c.post("/api/setup", json={"paper_id": "class10_science"}, headers={"X-Teacher-Pin": "4321"})
+    assert r.status_code == 200

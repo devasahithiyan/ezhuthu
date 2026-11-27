@@ -53,6 +53,8 @@ export const P = {
     };
   },
   question: (i, q, input) => ({
+    // The question itself is NOT used for echo removal: students often restate the question.
+    echo: input === "wispr-app" ? "தயாரானதும் விஸ்பர் விசையை அழுத்திப் பேசுங்கள்." : null,
     ta: `கேள்வி ${i}. ${q.text_ta} ${q.marks} மதிப்பெண்கள். ` + (input === "wispr-app"
       ? "தயாரானதும் விஸ்பர் விசையை அழுத்திப் பேசுங்கள்."
       : "பதில் சொல்லத் தயாரானதும் பட்டனை அழுத்திப் பேசுங்கள்."),
@@ -152,7 +154,19 @@ export const P = {
   }),
   descAdded: (s) => ({ ta: `சேர்த்தது: ${bare(s)}`, en: `added "${bare(s)}"` }),
   descDeleted: (n, s) => ({ ta: `வாக்கியம் ${n} நீக்கியது: ${bare(s)}`, en: `deleted sentence ${n}, "${bare(s)}"` }),
-  descReplaced: (n) => ({ ta: `வாக்கியம் ${n} மாற்றியது`, en: `changed sentence ${n}` }),
+  descReplaced: (n, old) => ({ ta: `வாக்கியம் ${n} மாற்றியது; முன்பு அது: ${bare(old)}`, en: `changed sentence ${n}; it was "${bare(old)}"` }),
+  confirmAsAnswer: (t) => ({
+    student: true,
+    ta: `"${bare(t)}" என்று கேட்டேன். இது கட்டளை போல் உள்ளது. இதைப் பதிலாக எழுதவா?`,
+    en: `I heard "${bare(t)}". It sounds like a command. Shall I write it into your answer?`,
+  }),
+  waiting: { ta: "சரி. தயாரானதும் பேசுங்கள்.", en: "OK. Speak when you are ready." },
+  quickHelp: (input, key) => ({
+    ta: (input === "wispr-app"
+      ? (key === "mac" ? "பதில் சொல்ல fn விசையை அழுத்திப் பிடியுங்கள். " : key === "windows" ? "பதில் சொல்ல Ctrl மற்றும் Windows விசைகளை அழுத்திப் பிடியுங்கள். " : "பதில் சொல்ல விஸ்பர் விசையை அழுத்திப் பிடியுங்கள். ")
+      : "பதில் சொல்ல ஸ்பேஸ் பட்டனை அழுத்திப் பிடியுங்கள். ") + "எப்போதும் 'உதவி' என்று சொல்லலாம்.",
+    en: (input === "wispr-app" ? "To answer, hold the Wispr key. " : "To answer, hold space. ") + "You can say 'help' at any time.",
+  }),
   echoRemoved: (removed) => ({
     student: true,
     ta: `என் குரலில் இருந்து வந்தது போல் இருந்த இந்தச் சொற்களை நீக்கினேன்: ${removed}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள். மெல்லிய ஒலிக்குப் பிறகு பேசுங்கள்.`,

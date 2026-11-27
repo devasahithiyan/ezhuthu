@@ -86,6 +86,12 @@ def test_zero_width_only_input_gives_nothing():
     ("படிங்க", "readback", None),
     ("ஹெல்ப்", "help", None),
     ("2வது கேள்வி", "goto", 2),
+    ("கேள்வியை மறுபடியும் படிங்க", "repeat", None),
+    ("கேள்வி எண் மூன்று", "goto", 3),
+    ("கொஞ்சம் மெதுவா பேசுங்க", "slower", None),
+    ("ஒரு நிமிஷம்", "wait", None),
+    ("தேர்வை முடிக்கணும்", "finish", None),
+    ("கேள்வி", "repeat", None),
 ])
 def test_intents(text, intent, n):
     it = parse_intent(text)
@@ -139,6 +145,7 @@ def test_bundled_paper_key_terms_are_never_commands():
     ("2வது வாக்கியத்தை மாற்று", "replace", 2),
     ("மூன்றாவதை நீக்கு", "delete", 3),
     ("வாக்கியம் மூன்று நீக்கு", "delete", 3),
+    ("மூணாவது லைனை டெலீட் பண்ணு", "delete", 3),
 ])
 def test_edit_commands(text, op, target):
     assert parse_command(text) == {"op": op, "target": target}
@@ -221,3 +228,10 @@ def test_build_paper_validates():
 def test_tamil_titles_get_distinct_ids():
     assert slugify("அறிவியல் தேர்வு") != slugify("கணிதத் தேர்வு")
     assert slugify("Science Unit 1") == "science-unit-1"
+
+
+def test_near_command_detection():
+    from app.scribe_core import near_command
+    assert near_command("நேரம் பார்க்கணும்")
+    assert not near_command("நிலைமம் என்பது ஒரு பண்பு")
+    assert not near_command("முதல் நிலை என்பது திடம் ஆகும் என்று படித்தோம்")
