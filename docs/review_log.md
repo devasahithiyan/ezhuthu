@@ -235,3 +235,27 @@ All round 7 fixes were verified. A hunt across about 160 phrases found that ever
   - README claims corrected.
 
 **Tests:** from 150 to 186. Every phrase the reviewer reported is now a regression test.
+
+## Round 9: score 78/100, not satisfied (two regressions from round 8)
+Round 8's "never drop dictation" rule went too far. Natural two-word confirmations were treated as new dictation:
+- "ஆமா நீக்குங்க", "ஆமா சரியா இருக்கு", "ஆமா சமர்ப்பிக்கலாம்" skipped the change and added junk.
+- Excluding read-backs from echo removal let "நான் கேட்டது வாக்கியம் 4 …" into answers.
+
+**Fixed:**
+- **A dedicated yes/no reply reader (`confirm_reply`):**
+  - The first real word decides.
+  - A polite form of the action ("நீக்குங்க", "மாத்திடுங்க") counts as yes.
+  - Only a reply with no yes/no word counts as moving on. Moving on is announced ("I did not make that change"), and the words are written.
+  - A single unclear word is read back before the question is repeated.
+  - All the reviewer's phrases are now tests. Browser-verified: delete, replace and submit all work with natural replies.
+- **Echo removal for read-backs:**
+  - Read-backs are back in the comparison.
+  - After a read-back, a match counts as echo only if it contains the app's frame words (நான் கேட்டது, வாக்கியம், நீக்கவா …).
+  - Browser-verified: the frame echo is removed, and a student restating their own sentence is kept.
+- **Minors:**
+  - Time-up writes any held "did you mean" words instead of dropping them.
+  - "இல்ல இல்ல அது தப்பு", "ஐயோ தப்பா சொல்லிட்டேன்" and "மன்னிக்கவும் அது தவறு" mean undo.
+  - Future-tense fragments ("மெதுவாக நகரும்") no longer trigger "did you mean".
+  - README corrected.
+
+**Tests:** from 186 to 211.

@@ -303,3 +303,28 @@ def test_round8_answers_do_not_trigger_did_you_mean(text):
 ])
 def test_round8_real_commands_still_work(text, intent):
     assert parse_intent(text, "answer")["intent"] == intent
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("ஆமாம்", "yes"), ("ஆமா நீக்குங்க", "yes"), ("ஆமா அதுதான்", "yes"), ("ஆமா சரியா இருக்கு", "yes"),
+    ("ஆமா சமர்ப்பிக்கலாம்", "yes"), ("ஆமாம் சமர்ப்பி", "yes"), ("சரி மாத்திடுங்க", "yes"), ("ஆமா சரிதான்", "yes"),
+    ("ம் ஆமா", "yes"), ("நீக்குங்க", "yes"), ("மாத்திடுங்க", "yes"), ("சரிங்க", "yes"),
+    ("இல்லை", "no"), ("இல்லை இன்னும் எழுதணும்", "no"), ("வேண்டாம் அப்படியே இருக்கட்டும்", "no"),
+    ("இல்ல தப்பா இருக்கு", "no"), ("இல்லைங்க", "no"),
+    ("சூரிய வெப்பத்தால் கடல் நீர் ஆவியாகிறது", None), ("மேகங்கள் குளிர்ந்து மழையாகப் பெய்கின்றன", None),
+    ("அடுத்த கேள்வி", None),
+])
+def test_confirm_reply(text, expect):
+    from app.scribe_core import confirm_reply
+    assert confirm_reply(text) == expect
+
+
+@pytest.mark.parametrize("text", ["இல்ல இல்ல அது தப்பு", "ஐயோ தப்பா சொல்லிட்டேன்", "மன்னிக்கவும் அது தவறு"])
+def test_scratch_that_phrases(text):
+    assert parse_intent(text, "answer")["intent"] == "undo"
+
+
+@pytest.mark.parametrize("text", ["மெதுவாக நகரும்", "வேகமாக ஓடும்"])
+def test_future_tense_fragments_do_not_trigger_did_you_mean(text):
+    from app.scribe_core import near_command
+    assert near_command(text) is None

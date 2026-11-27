@@ -198,7 +198,7 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ",
                 "எண்", "number", "no", "பேசு", "பேசுங்க", "பேசுங்கள்", "ஒரு", "தேர்வை", "தேர்வு", "exam",
                 "the", "again", "once", "more", "திரும்பவும்", "இன்னும்", "நான்", "சொன்னது", "சொன்னேன்",
-                "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு", "மீதி", "என்ன"}
+                "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு", "மீதி", "என்ன", "அது"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
@@ -209,7 +209,8 @@ STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட",
                   "கொஞ்சம்", "please", "இப்போ", "இப்ப", "எவ்வளவு", "எத்தனை", "மீதி", "சொல்லு", "சொல்லுங்கள்",
                   "சொல்", "நான்", "இருக்கு", "my", "answer", "question", "how", "much", "left", "me", "the",
                   "காட்டு", "பேசு", "பேசுங்கள்", "பேசுங்க", "again", "once", "more", "என்ன"}
-SELF_CORRECTION = {"நான்", "சொன்னது", "சொன்னேன்"}
+SELF_CORRECTION = {"நான்", "சொன்னது", "சொன்னேன்", "சொல்லிட்டேன்", "ஐயோ", "மன்னிக்கவும்", "சாரி", "sorry"}
+WRONG_WORDS = {"தவறு", "தவறா", "தப்பு", "தப்பா"}
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
 
 
@@ -219,6 +220,11 @@ def parse_intent(text: str, state: str = "answer"):
     toks = [w for w in words(text) if w not in FILLER_TOKENS]  # "ம் ஆமா" is still "yes"
     if not toks or len(toks) > COMMAND_MAX_WORDS:
         return None
+    if state == "answer" and set(toks) & WRONG_WORDS and (
+            SELF_CORRECTION & set(toks) or sum(1 for w in toks if w in ("இல்லை", "இல்ல")) >= 2):
+        # "இல்ல இல்ல அது தப்பு", "ஐயோ தப்பா சொல்லிட்டேன்", "மன்னிக்கவும் அது தவறு": scratch that
+        if all(w in WRONG_WORDS | SELF_CORRECTION | FILLER_WORDS | {"இல்லை", "இல்ல"} for w in toks):
+            return {"intent": "undo", "n": None}
     found = set()
     for w in toks:
         forms = {w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}
@@ -275,6 +281,32 @@ def parse_intent(text: str, state: str = "answer"):
     return None
 
 
+YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah"}
+NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "நோ", "no", "cancel", "wrong"}
+# polite or plain forms of the action a yes/no question asks about: saying them means "yes, do it"
+ACTION_STEMS = ("நீக்கு", "நீக்க", "மாத்து", "மாத்தி", "மாற்று", "மாற்றி", "சேர்", "சேர", "சமர்ப்பி", "முடி",
+                "பழையபடி", "delete", "change", "replace", "add", "submit")
+
+
+def confirm_reply(text: str):
+    """How a reply to a yes/no question should be read: 'yes', 'no', or None (not an answer to
+    the question, e.g. the student kept dictating). The first real word decides, so natural
+    replies like "ஆமா நீக்குங்க", "ஆமா சரியா இருக்கு", "இல்ல தப்பா இருக்கு" or "வேண்டாம் அப்படியே
+    இருக்கட்டும்" are understood, and a bare "நீக்குங்க" / "மாத்திடுங்க" counts as yes."""
+    toks = [w for w in words(text) if w not in FILLER_TOKENS]
+    if not toks:
+        return None
+    first = strip_polite(toks[0])
+    if first & YES_WORDS:
+        return "yes"
+    if first & NO_WORDS:
+        return "no"
+    if len(toks) <= 3 and any(w.startswith(ACTION_STEMS) for w in toks) and not any(
+            strip_polite(w) & NO_WORDS for w in toks):
+        return "yes"
+    return None
+
+
 def near_command(text: str):
     """A short utterance that contains a command word but was not a clean command, e.g.
     "நேரம் பார்க்கணும்". Returns the command it probably meant (so the app can ask "did you
@@ -284,8 +316,9 @@ def near_command(text: str):
     # "முதல் நிலை ஒளி வினை" or "நீர் மீண்டும் கடலுக்குச் செல்கிறது" are answers: never interrupt them.
     if not toks or len(toks) > 3 or any(token_number(w) is not None for w in toks):
         return None
-    if len(toks) > 1 and toks[-1].endswith(FINITE_ENDINGS):
-        return None
+    last = toks[-1]
+    if len(toks) > 1 and (last.endswith(FINITE_ENDINGS) or (last.endswith("ும்") and not last.endswith("ணும்"))):
+        return None  # ends like a sentence ("…நகரும்", "…ஓடும்"): an answer, not a command
     known = set().union(*INTENT_WORDS.values()) | FILLER_WORDS | EDIT_COMMAND_FORMS
     if sum(1 for w in toks if w not in known) > 1:
         return None

@@ -123,7 +123,8 @@ async function speakNow(line) {
   $("log").prepend(li);
   // remember what the app says for echo removal (see stripLeadingEcho), but never read-backs of
   // the student's own words: repeating your own sentence must not be mistaken for an echo
-  if (!line.student) S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
+  S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
+  S.lastLineStudent = !!line.student;
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   try {
     await speaker.speak(line);
@@ -347,7 +348,14 @@ async function takeUtterance() {
   // the app's own words FIRST. Only the app's fixed prompts (never read-backs of the student's
   // own answer) are compared, only a leading run of 4+ words is removed, and the student is
   // told exactly which words were removed so they can say them again if they were their own.
-  const { kept, removed } = S.echoRisk ? stripLeadingEcho(text, S.appSpeech.join(" ")) : { kept: text, removed: "" };
+  let { kept, removed } = S.echoRisk ? stripLeadingEcho(text, S.appSpeech.join(" ")) : { kept: text, removed: "" };
+  // After a read-back of the student's own words, a match is an echo only if it carries the
+  // app's frame words ("நான் கேட்டது", "வாக்கியம் 4", "இதை நீக்கவா"); a student restating their
+  // own sentence is kept.
+  if (removed && S.lastLineStudent && !/(நான் கேட்டது|வாக்கியம்|நீக்கவா|சேர்க்கவா|சரியா|மாறும்|heard|Sentence)/.test(removed)) {
+    kept = text;
+    removed = "";
+  }
   S.appSpeech = [];
   S.echoRisk = false;
   text = kept;
@@ -424,6 +432,7 @@ async function intentOf(text) {
   const r = await api("/api/intent", { text, state: S.state });
   S.lastNear = r.near_command;
   S.lastEdit = r.edit;
+  S.lastReply = r.reply;
   return r.intent;
 }
 
@@ -640,11 +649,14 @@ async function askConfirm(pending, line) {
 
 async function onConfirm(text) {
   const it = await intentOf(text);
-  if (!it || !["yes", "no"].includes(it.intent)) {
-    // Two or more words that are not yes/no or a command mean the student moved on and kept
-    // answering. Never drop them: treat the question as "no", then write them as answer text.
-    // (A single mumbled word or a cough only repeats the question.)
-    if (text.trim().split(/\s+/).length >= 2) {
+  // The server reads the reply the way a person would: the first real word decides
+  // ("ஆமா நீக்குங்க" = yes, "இல்ல தப்பா இருக்கு" = no), a polite form of the action is yes.
+  const reply = S.lastReply;
+  if (!reply) {
+    const many = text.trim().split(/\s+/).length >= 2;
+    if (many || (it && !["yes", "no"].includes(it.intent))) {
+      // not an answer to the question: the student moved on (kept dictating, or gave a
+      // command). Never drop their words: skip the question, then handle what they said.
       const p = S.pending;
       S.pending = null;
       clearPendingCopy();
@@ -652,9 +664,10 @@ async function onConfirm(text) {
       setState("answer");
       if (p && p.kind === "maybeCommand") await onAnswer(p.text, true); // the held words first
       else if (p && p.kind !== "finish") await say(P.changeSkipped);
-      return onAnswer(text); // classified afresh as answer text (or a clear command)
+      return onAnswer(text);
     }
-    // missed it, or said something short: repeat the question, then ask for yes or no
+    // one unclear word: say what was heard, repeat the question, ask for yes or no
+    await say(P.heardShort(text));
     await say(S.pendingLine);
     return say(P.yesNo);
   }
@@ -666,7 +679,7 @@ async function onConfirm(text) {
   }
   if (p.q !== undefined) S.q = p.q;
   clearPendingCopy();
-  if (it.intent === "no") {
+  if (reply === "no") {
     setState("answer");
     if (p.kind === "maybeCommand") return onAnswer(p.text, true); // not the command: it is answer text
     return say(P.cancelled);
@@ -717,8 +730,14 @@ function apply(p) {
 
 async function finish(timeUp = false) {
   if (S.state === "finished") return;
-  if (timeUp && S.pending && S.pending.kind !== "finish") await say(P.pendingDropped);
+  if (timeUp && S.pending && S.pending.kind === "maybeCommand") {
+    const held = S.pending.text;
+    S.pending = null;
+    setState("answer");
+    await onAnswer(held, true); // the words are kept, written as answer text
+  } else if (timeUp && S.pending && S.pending.kind !== "finish") await say(P.pendingDropped);
   S.pending = null;
+  clearPendingCopy();
   log("finish", { time_up: timeUp });
   setState("finished");
   const r = await save(true);
