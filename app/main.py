@@ -38,13 +38,10 @@ app = FastAPI(title="Ezhuthu", version="0.2.0")
 def config():
     """Which engines are active. The UI reads this to choose Wispr or browser speech."""
     notes = []
-    if not engines.wispr_enabled():
-        notes.append("WISPR_API_KEY not set: using the browser's built-in Tamil speech recognition "
-                     "(Chrome). Recordings are not kept in this mode.")
     if not engines.claude_enabled():
         notes.append("ANTHROPIC_API_KEY not set: edit commands use the built-in rule parser only.")
-    return {"stt": "wispr" if engines.wispr_enabled() else "browser",
-            "claude": engines.claude_enabled(), "notes": notes}
+    return {"stt": "wispr-api" if engines.wispr_enabled() else "browser",
+            "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes}
 
 
 def paper_path(paper_id: str) -> Path:
@@ -106,6 +103,7 @@ def session_dir(sid: str) -> Path:
 class SetupIn(BaseModel):
     paper_id: str
     mode: Literal["exam", "practice"] = "practice"
+    input: Literal["wispr-app", "voice"] = "wispr-app"
     extra_minutes: int = Field(0, ge=0, le=240)
     student: str = Field("", max_length=80)
 
@@ -120,7 +118,7 @@ def setup(body: SetupIn):
     minutes = None
     if body.mode == "exam" and paper_.get("minutes"):
         minutes = paper_["minutes"] + body.extra_minutes
-    cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "minutes": minutes,
+    cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "minutes": minutes,
            "extra_minutes": body.extra_minutes, "student": body.student.strip(), "created": time.time()}
     (d / "setup.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
     return cfg
@@ -166,16 +164,47 @@ class SttIn(BaseModel):
     event_id: str | None = None
 
 
+def keep_recording(session_id: str, event_id: str, audio_b64: str) -> bool:
+    """Store one utterance's audio as evidence behind the audit log. Refuses anything that is
+    not a WAV file for an existing, unfinished session."""
+    name = f"{event_id}.wav"
+    d = session_dir(session_id)
+    if not AUDIO_NAME.fullmatch(name) or not (d / "audio").exists():
+        return False
+    if (d / "session.json").exists() and json.loads((d / "session.json").read_text(encoding="utf-8")).get("finished"):
+        return False
+    try:
+        raw = base64.b64decode(audio_b64, validate=True)
+    except ValueError:
+        return False
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        return False
+    (d / "audio" / name).write_bytes(raw)
+    return True
+
+
+class AudioIn(BaseModel):
+    session_id: str
+    event_id: str
+    audio: str = Field(..., max_length=MAX_AUDIO_B64)
+
+
+@app.post("/api/audio")
+def audio_upload(body: AudioIn):
+    """Wispr Flow app mode: the words arrive typed by Wispr Flow, and the browser uploads the
+    matching stretch of microphone audio separately so the teacher can replay it."""
+    if not keep_recording(body.session_id, body.event_id, body.audio):
+        raise HTTPException(400, "recording not accepted")
+    return {"ok": True}
+
+
 @app.post("/api/stt")
 def stt(body: SttIn):
     if len(body.audio) > MAX_AUDIO_B64:
         raise HTTPException(413, "recording too long")
     # Keep every recording first, whatever the transcription result: it is the evidence.
     if body.session_id and body.event_id:
-        name = f"{body.event_id}.wav"
-        d = session_dir(body.session_id) / "audio"
-        if AUDIO_NAME.fullmatch(name) and d.exists():
-            (d / name).write_bytes(base64.b64decode(body.audio, validate=False))
+        keep_recording(body.session_id, body.event_id, body.audio)
     try:
         return engines.stt_wispr(body.audio, body.dictionary[:200], body.before_text[-2000:])
     except engines.EngineError as e:
@@ -325,7 +354,7 @@ def sheet(sid: str):
 {' · ' + str(s['minutes']) + ' min allowed' if s.get('minutes') else ''}</p>
 <p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
 <p>{'Press ▶ next to any sentence to hear exactly what the student said.' if has_audio else
-    'Recordings are not available for this session (browser speech mode).'}</p>
+    'No recordings were kept for this session (Chrome speech mode, or microphone access was refused).'}</p>
 <p><a href="/api/session/{e(sid)}/file/answer_sheet.txt">Download answer sheet</a> ·
 <a href="/api/session/{e(sid)}/file/audit.jsonl">Download audit log</a> ·
 <a href="/teacher">Teacher page</a></p></header>

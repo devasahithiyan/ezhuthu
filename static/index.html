@@ -25,7 +25,7 @@
 
   <section id="intro" class="intro">
     <p><strong>Press the space bar (or tap the big button) once to begin.</strong>
-      After that, everything is by voice: hold space while you speak, release when you finish.</p>
+      After that, everything is by voice: hold your Wispr Flow key (or, without Wispr, hold space) while you speak.</p>
     <p lang="ta">தொடங்க ஒருமுறை ஸ்பேஸ் பட்டனை அழுத்துங்கள்.</p>
   </section>
 
@@ -41,9 +41,16 @@
 
     <section class="voice">
       <p class="state">State: <strong id="state"></strong></p>
+      <div id="wispr-panel" class="wispr" hidden>
+        <label for="wispr-box">Wispr Flow writes here
+          <small>Hold your Wispr Flow key (fn on Mac) and speak Tamil. In Wispr Flow settings: language Tamil, auto-detect off, styles and auto-edits off.</small>
+        </label>
+        <textarea id="wispr-box" rows="3" lang="ta" autocomplete="off" spellcheck="false"
+          aria-label="Wispr Flow dictation box"></textarea>
+      </div>
       <button id="talk" class="talk" aria-label="Hold to speak">
         <span class="mic" aria-hidden="true">●</span>
-        <span>Hold to speak<br><small lang="ta">அழுத்திப் பேசுங்கள்</small></span>
+        <span><span id="talk-hint">Hold to speak</span><br><small lang="ta">அழுத்திப் பேசுங்கள்</small></span>
       </button>
       <p id="busy" class="busy" hidden>Listening to what you said…</p>
       <div class="said" aria-live="polite">

@@ -3,6 +3,7 @@
 
 const TARGET_RATE = 16000;
 const MAX_SECONDS = 60;
+const ROLLING_SECONDS = 90;
 
 export class WavRecorder {
   async init() {
@@ -18,7 +19,12 @@ export class WavRecorder {
     this.node.onaudioprocess = (e) => {
       if (!this.recording) return;
       this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      if (this.length() / this.ctx.sampleRate > MAX_SECONDS) this.recording = false;
+      if (this.rolling) {
+        // keep only the most recent ROLLING_SECONDS so memory and uploads stay small
+        while (this.chunks.length > 1 && this.length() / this.ctx.sampleRate > ROLLING_SECONDS) {
+          this.chunks.shift();
+        }
+      } else if (this.length() / this.ctx.sampleRate > MAX_SECONDS) this.recording = false;
     };
     this.source.connect(this.node);
     this.node.connect(this.ctx.destination);
@@ -33,6 +39,21 @@ export class WavRecorder {
     if (this.ctx.state === "suspended") await this.ctx.resume();
     this.chunks = [];
     this.recording = true;
+  }
+
+  // Wispr Flow app mode: the app cannot see when the Wispr key is pressed, so it records
+  // continuously and cuts the audio each time an utterance arrives.
+  async startRolling() {
+    await this.start();
+    this.rolling = true;
+  }
+
+  // Audio since the previous cut (at most ROLLING_SECONDS); recording continues.
+  cut() {
+    const out = this.stop();
+    this.chunks = [];
+    this.recording = true;
+    return out;
   }
 
   // Returns {wav (base64), seconds, rms}. rms lets the app treat near-silence as "not heard".

@@ -8,13 +8,19 @@ const numberedEn = (sents, from = 1) =>
   sents.map((s, i) => `Sentence ${from + i}: ${s}`).join(" ");
 
 export const P = {
-  welcome: (mode) => ({
+  welcome: (mode, input) => ({
     ta: "வணக்கம். இது எழுத்து. உங்கள் குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதலாம். " +
       (mode === "exam" ? "இது தேர்வு முறை. " : "இது பயிற்சி முறை. ") +
-      "ஸ்பேஸ் பட்டனை அழுத்திப் பிடித்தபடி பேசுங்கள், பேசி முடித்ததும் விடுங்கள். தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.",
+      (input === "wispr-app"
+        ? "நான் பேசி முடித்ததும் ஒரு மெல்லிய ஒலி கேட்கும். அதன் பிறகு விஸ்பர் ஃப்ளோ பட்டனை அழுத்திப் பிடித்தபடி பேசுங்கள், முடித்ததும் விடுங்கள். "
+        : "ஸ்பேஸ் பட்டனை அழுத்திப் பிடித்தபடி பேசுங்கள், பேசி முடித்ததும் விடுங்கள். ") +
+      "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.",
     en: "Hello. This is Ezhuthu. You can write your exam by voice, with no one's help. " +
       (mode === "exam" ? "This is exam mode. " : "This is practice mode. ") +
-      "Hold the space bar while you speak and release it when you finish. Say 'start' to begin.",
+      (input === "wispr-app"
+        ? "When I finish speaking you will hear a low tone. Then hold the Wispr Flow key while you speak, and release it when you finish. "
+        : "Hold the space bar while you speak and release it when you finish. ") +
+      "Say 'start' to begin.",
   }),
   examIntro: (title, n, minutes, mode) => ({
     ta: `${title}. மொத்தம் ${n} கேள்விகள்.` +
@@ -39,9 +45,13 @@ export const P = {
       en: `Sentence ${n}, spelled out. ` + ws.map((w, i) => `Word ${i + 1}: ${w} (${letters(w)})`).join(" "),
     };
   },
-  question: (i, q) => ({
-    ta: `கேள்வி ${i}. ${q.text_ta} ${q.marks} மதிப்பெண்கள். பதில் சொல்லத் தயாரானதும் பட்டனை அழுத்திப் பேசுங்கள்.`,
-    en: `Question ${i}. ${q.text_en} ${q.marks} marks. Hold the button and speak when you are ready.`,
+  question: (i, q, input) => ({
+    ta: `கேள்வி ${i}. ${q.text_ta} ${q.marks} மதிப்பெண்கள். ` + (input === "wispr-app"
+      ? "தயாரானதும் விஸ்பர் பட்டனை அழுத்திப் பேசுங்கள்."
+      : "பதில் சொல்லத் தயாரானதும் பட்டனை அழுத்திப் பேசுங்கள்."),
+    en: `Question ${i}. ${q.text_en || ""} ${q.marks} marks. ` + (input === "wispr-app"
+      ? "Hold the Wispr key and speak when you are ready."
+      : "Hold the button and speak when you are ready."),
   }),
   heard: (sents, from) => ({
     ta: `நான் கேட்டது. ${numbered(sents, from)}`,

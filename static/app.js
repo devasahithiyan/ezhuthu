@@ -23,8 +23,10 @@ const S = {
   started: 0,
   deadline: 0,
   warned: false,
-  sttMode: "browser",
+  input: "wispr-app", // "wispr-app": Wispr Flow types into a box; "voice": hold space or the button
+  sttMode: "browser", // engine for hold-to-talk: "wispr-api" (server key) or "browser" (Chrome)
   browserStt: null,
+  lastAudio: null,
   listening: false,
   busy: false,
   ready: false,
@@ -47,6 +49,9 @@ async function say(line) {
   li.textContent = line.en;
   $("log").prepend(li);
   await speaker.speak(line);
+  // In Wispr mode the app cannot hear the key press, so a low tone tells the student
+  // "I have finished speaking, your turn". Otherwise the mic would pick up the app's own voice.
+  if (S.input === "wispr-app" && S.ready) beep(520, 110);
 }
 
 function setState(st) {
@@ -107,8 +112,9 @@ async function startListening() {
   document.body.classList.add("listening");
   beep(880, 90);
   try {
-    if (S.sttMode === "wispr") await recorder.start();
-    else S.browserStt.start();
+    if (S.sttMode === "wispr-api") await recorder.start();
+    else if (S.browserStt) S.browserStt.start();
+    else throw new Error("no speech recognition in this browser");
   } catch (e) {
     console.error(e);
     S.listening = false;
@@ -173,6 +179,69 @@ async function transcribe() {
   return null;
 }
 
+// ---------------------------------------------------------------- Wispr Flow app input
+// The student holds the Wispr Flow key and speaks; Wispr Flow types the words into #wispr-box.
+// When the text stops changing for SETTLE_MS (or Enter is pressed) it becomes one utterance.
+const SETTLE_MS = 1200;
+let settleTimer = null;
+
+function wireWisprBox() {
+  const box = $("wispr-box");
+  const keepFocus = () => {
+    if (S.input === "wispr-app" && S.state !== "finished") setTimeout(() => box.focus(), 0);
+  };
+  box.addEventListener("blur", keepFocus);
+  box.addEventListener("input", () => {
+    speaker.cancel(); // the student is talking: stop the app's voice
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(takeUtterance, SETTLE_MS);
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      clearTimeout(settleTimer);
+      takeUtterance();
+    }
+  });
+  keepFocus();
+}
+
+async function takeUtterance() {
+  const box = $("wispr-box");
+  if (!S.ready) {
+    box.value = "";
+    return;
+  }
+  if (S.busy) {
+    settleTimer = setTimeout(takeUtterance, 400); // finish the current step first
+    return;
+  }
+  const text = box.value.replace(/\s+/g, " ").trim();
+  box.value = "";
+  if (!text) return;
+  beep(660, 70, 2); // received
+  S.busy = true;
+  $("busy").hidden = false;
+  try {
+    S.lastAudio = uploadCut();
+    await handle(text);
+  } finally {
+    S.busy = false;
+    $("busy").hidden = true;
+  }
+}
+
+// Save the audio heard since the previous utterance, as evidence behind this one.
+function uploadCut() {
+  if (!S.rolling) return null;
+  const rec = recorder.cut();
+  if (rec.seconds < 0.5) return null;
+  const eventId = `e${S.events.length}-${Date.now().toString(36)}`;
+  api("/api/audio", { session_id: S.sid, event_id: eventId, audio: rec.wav })
+    .catch((e) => console.warn("audio upload failed", e));
+  return `${eventId}.wav`;
+}
+
 // ---------------------------------------------------------------- the brain
 async function handle(text) {
   $("heard").textContent = text || "—";
@@ -207,7 +276,7 @@ async function startExam() {
 
 async function askQuestion() {
   render();
-  await say(P.question(S.q + 1, S.paper.questions[S.q]));
+  await say(P.question(S.q + 1, S.paper.questions[S.q], S.input));
 }
 
 async function onAnswer(text) {
@@ -421,13 +490,15 @@ function wireInput() {
   btn.addEventListener("pointerdown", (e) => { e.preventDefault(); startListening(); });
   btn.addEventListener("pointerup", (e) => { e.preventDefault(); stopListening(); });
   btn.addEventListener("pointerleave", () => stopListening());
+  // In Wispr mode the space bar belongs to the text box (Wispr types into it), so only
+  // the on-screen button triggers the Chrome fallback.
   window.addEventListener("keydown", (e) => {
-    if (e.code !== "Space" || e.repeat) return;
+    if (e.code !== "Space" || e.repeat || S.input === "wispr-app") return;
     e.preventDefault();
     startListening();
   });
   window.addEventListener("keyup", (e) => {
-    if (e.code !== "Space") return;
+    if (e.code !== "Space" || S.input === "wispr-app") return;
     e.preventDefault();
     stopListening();
   });
@@ -467,12 +538,22 @@ async function boot() {
   $("mode").textContent = S.mode === "exam" ? "EXAM" : "PRACTICE";
   document.body.dataset.mode = S.mode;
 
-  S.sttMode = S.cfg.stt;
-  if (S.sttMode === "browser") {
-    if (BrowserSTT.available()) S.browserStt = new BrowserSTT("ta-IN");
-    else S.cfg.notes.push("This browser has no built-in speech recognition. Use Chrome, or set WISPR_API_KEY.");
+  S.input = ses.input === "voice" ? "voice" : "wispr-app";
+  document.body.dataset.input = S.input;
+  S.sttMode = S.cfg.stt === "wispr-api" ? "wispr-api" : "browser";
+  if (BrowserSTT.available()) S.browserStt = new BrowserSTT("ta-IN");
+  else if (S.sttMode === "browser") {
+    S.cfg.notes.push(S.input === "wispr-app"
+      ? "This browser has no built-in speech recognition, so the on-screen button will not work. Wispr Flow input still works."
+      : "This browser has no built-in speech recognition. Use Chrome, or choose Wispr Flow input on the teacher page.");
   }
-  $("engine").textContent = `Speech: ${S.sttMode === "wispr" ? "Wispr Flow API" : "browser"}`;
+  $("engine").textContent = S.input === "wispr-app"
+    ? "Voice: Wispr Flow app"
+    : `Voice: ${S.sttMode === "wispr-api" ? "Wispr Flow API" : "Chrome speech"}`;
+  $("wispr-panel").hidden = S.input !== "wispr-app";
+  $("talk-hint").textContent = S.input === "wispr-app"
+    ? "Backup: hold this button to use Chrome speech instead"
+    : "Hold to speak (or hold space)";
   await speaker.ready;
   if (!speaker.hasTamil) {
     S.cfg.notes.push("No Tamil voice found on this device, so prompts are spoken in English. " +
@@ -488,6 +569,7 @@ async function boot() {
   $("paper-en").textContent = S.paper.title_en;
   render();
   wireInput();
+  wireWisprBox();
   if (ses.finished) {
     setState("finished");
     $("sheet-link").href = `/sheet/${S.sid}`;
@@ -502,12 +584,22 @@ async function boot() {
     window.removeEventListener("keydown", begin, true);
     window.removeEventListener("pointerdown", begin, true);
     $("intro").hidden = true;
+    $("wispr-box").value = "";
+    if (S.input === "wispr-app") {
+      try {
+        await recorder.startRolling();
+        S.rolling = true;
+      } catch (e) {
+        console.warn("no microphone access: recordings will not be kept", e);
+        S.rolling = false;
+      }
+    }
     setTimeout(() => { S.ready = true; }, 0); // this first press only unlocks audio
     if (S.resumed) {
       await say(P.resumed);
       return askQuestion();
     }
-    await say(P.welcome(S.mode));
+    await say(P.welcome(S.mode, S.input));
   };
   window.addEventListener("keydown", begin, true);
   window.addEventListener("pointerdown", begin, true);

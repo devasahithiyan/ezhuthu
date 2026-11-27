@@ -40,7 +40,7 @@ function updateHint() {
 async function startExam() {
   try {
     const s = await api("/api/setup", {
-      paper_id: $("paper").value, mode: $("mode").value,
+      paper_id: $("paper").value, mode: $("mode").value, input: $("input").value,
       extra_minutes: Number($("extra").value || 0), student: $("student").value,
     });
     location.href = `/?session=${s.id}`;

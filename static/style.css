@@ -69,6 +69,14 @@ body.listening .talk small, body.listening .mic { color: #fff; }
 footer { padding: 4px 20px 30px; color: var(--muted); font-size: .85rem; }
 .mode { border: 2px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 2px 12px; font-weight: 700; font-size: .85rem; }
 body[data-mode="exam"] .mode { border-color: var(--live); color: var(--live); }
+.wispr { margin-bottom: 16px; }
+.wispr label { display: block; font-weight: 700; margin-bottom: 6px; }
+.wispr label small { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; }
+.wispr textarea {
+  width: 100%; font: inherit; font-size: 1.2rem; padding: 12px; border-radius: 12px;
+  border: 3px solid var(--accent); background: var(--bg); color: var(--ink); resize: none;
+}
+body[data-input="wispr-app"] .talk { min-height: 90px; font-size: 1rem; border-style: dashed; }
 /* teacher page */
 .tgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 820px) { .tgrid { grid-template-columns: 1fr; } }
