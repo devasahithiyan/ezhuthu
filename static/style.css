@@ -104,3 +104,4 @@ body.sheet section { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .badge { padding: 10px 14px; border-radius: 10px; font-weight: 600; }
 .badge.ok { border: 2px solid var(--ok); }
 .badge.bad { border: 2px solid var(--bad); }
+.norec { font-size: .8rem; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }

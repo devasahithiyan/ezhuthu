@@ -9,6 +9,7 @@ services:
       - WISPR_API_KEY=${WISPR_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-opus-5-5}
+      - TEACHER_PIN=${TEACHER_PIN:-}
     volumes:
       - ezhuthu-data:/data # sessions, recordings and teacher-built papers survive restarts
     restart: unless-stopped

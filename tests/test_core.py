@@ -45,6 +45,16 @@ def test_decimal_point_is_not_a_sentence_end():
         ["ஈர்ப்பு முடுக்கம் 9.8 மீட்டர் ஆகும்.", "பை மதிப்பு 3.14"]
 
 
+def test_symbols_and_formulas_survive_cleanup():
+    assert "V = IR" in clean_utterance("ஓம் விதி V = IR ஆகும்")["clean"]
+    assert "H2 + O2 → H2O" in clean_utterance("H2 + O2 → H2O")["clean"]
+    assert clean_utterance("ஆ என்ற எழுத்து")["clean"].startswith("ஆ")
+
+
+def test_abbreviation_is_not_a_sentence_end():
+    assert len(split_sentences("எ.கா. நீர் ஒரு சேர்மம். அது திரவம்.")) == 2
+
+
 def test_zero_width_only_input_gives_nothing():
     assert clean_utterance("​ ‌")["sentences"] == []
 
@@ -68,6 +78,14 @@ def test_zero_width_only_input_gives_nothing():
     ("நான் எங்கே இருக்கேன்", "status", None),
     ("பழையபடி", "undo", None),
     ("என் பதிலை படி", "readback", None),
+    ("நேரம் எவ்வளவு", "time", None),
+    ("மறுபடியும் சொல்லு", "repeat", None),
+    ("நான் எங்க இருக்கேன்", "status", None),
+    ("திருத்தம் செய்", "edit", None),
+    ("நெக்ஸ்ட் கொஸ்டின்", "next", None),
+    ("படிங்க", "readback", None),
+    ("ஹெல்ப்", "help", None),
+    ("2வது கேள்வி", "goto", 2),
 ])
 def test_intents(text, intent, n):
     it = parse_intent(text)
@@ -76,6 +94,7 @@ def test_intents(text, intent, n):
 
 @pytest.mark.parametrize("text,intent", [
     ("ஆமாம்", "yes"), ("சரி", "yes"), ("இல்லை", "no"), ("இல்ல வேண்டாம்", "no"), ("தப்பு", "no"), ("ரத்து", "no"),
+    ("ஆம்", "yes"), ("ஆமாங்க", "yes"), ("சரிங்க", "yes"), ("ஓகே", "yes"), ("இல்லைங்க", "no"), ("வேணாம்", "no"),
 ])
 def test_yes_no_only_outside_answer_mode(text, intent):
     assert parse_intent(text, "confirm")["intent"] == intent
@@ -114,6 +133,11 @@ def test_bundled_paper_key_terms_are_never_commands():
     ("மூன்றாவது வாக்கியத்திற்குப் பிறகு சேர்", "append", 3),
     ("பழையபடி", "undo", None),
     ("change sentence 2", "replace", 2),
+    ("அதுக்கு அப்புறம் சேர்", "append", "current"),
+    ("இதுக்கு அப்புறம் ஒன்னு சேர்க்கணும்", "append", "current"),
+    ("2வது வாக்கியத்தை மாற்று", "replace", 2),
+    ("மூன்றாவதை நீக்கு", "delete", 3),
+    ("வாக்கியம் மூன்று நீக்கு", "delete", 3),
 ])
 def test_edit_commands(text, op, target):
     assert parse_command(text) == {"op": op, "target": target}

@@ -43,10 +43,12 @@ export class Speaker {
       // Chrome sometimes never fires onend (and drops utterances that are garbage-collected),
       // which would freeze the exam. Keep a reference and add a watchdog.
       this.current = u;
+      this.speaking = true;
       let done = false;
       const finish = () => {
         if (done) return;
         done = true;
+        this.speaking = false;
         clearTimeout(watchdog);
         resolve();
       };
@@ -99,7 +101,13 @@ export class BrowserSTT {
       };
     });
     this.error = null;
-    this.rec.start();
+    try {
+      this.rec.start();
+    } catch (e) {
+      // already running (a quick double press): stop and let the caller retry
+      try { this.rec.abort(); } catch (_) { /* ignore */ }
+      throw e;
+    }
   }
 
   async stop() {
@@ -108,7 +116,9 @@ export class BrowserSTT {
     } catch (_) {
       /* already stopped */
     }
-    const text = await this._done;
+    // Chrome occasionally never fires onend: never let that freeze the exam.
+    const timeout = new Promise((r) => setTimeout(() => r(this.parts.join(" ").trim()), 4000));
+    const text = await Promise.race([this._done, timeout]);
     return { text, error: this.error, engine: "browser" };
   }
 }

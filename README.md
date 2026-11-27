@@ -36,6 +36,7 @@ For an exam, set Wispr Flow to **Tamil**, turn **auto-detect off**, and turn **s
 | `ANTHROPIC_API_KEY` | optional | Understands unusual spoken edit commands when the built-in rule parser cannot. It never writes answer text. |
 | `CLAUDE_MODEL` | optional | Model for the above (default `claude-opus-5-5`). |
 | `WISPR_BODY_STYLE`, `WISPR_API_URL` | optional | Advanced overrides for the Wispr request. |
+| `TEACHER_PIN` | optional | Protects the teacher page, exam setup and answer sheets. Without it (demo mode) the teacher side is open. Students always need their own session key. |
 
 **Tamil voice:** Prompts are spoken with the device's Tamil voice. On macOS, add one in System Settings → Accessibility → Spoken Content → System voice → Manage voices → Tamil. On Windows, add Tamil in Settings → Time & language → Speech. On Android, install Google Tamil text-to-speech. Without a Tamil voice, the app speaks English and shows a notice.
 
@@ -46,7 +47,7 @@ pip install -r requirements-dev.txt && python -m pytest
 
 ## What it does (all of this runs today)
 **Student (voice only, one key)**
-- **Hold the Wispr Flow key and speak.** A double beep confirms each utterance was received, and a low tone after each prompt says "your turn". In Chrome speech mode, hold space instead: one beep at the start, two at the end.
+- **Hold the Wispr Flow key and speak** (fn on Mac, Ctrl + Windows key on Windows; the welcome names it). A double beep confirms each utterance was received, and a low tone after each prompt says "your turn". In Chrome speech mode, hold space instead: one beep at the start, two at the end.
 - The app reads the paper aloud: the question, its marks, and the time left.
 - **Answering:** anything that is not purely command words is answer text. A command must consist only of command words, so "நிலைமம் என்பது" (inertia is…) or a one-word answer like "சரி" is never mistaken for a command. It is cleaned only by removing fillers (உம், அது வந்து) and adding punctuation, then read back numbered ("வாக்கியம் 3: …").
 - **Commands** (said on their own):
@@ -70,18 +71,21 @@ pip install -r requirements-dev.txt && python -m pytest
 
   Ordinals can be formal or spoken (இரண்டாவது / ரெண்டாவது, மூன்றாவது / மூணாவது). "This" means the sentence the student last heard or changed. Every change is read out and applied only after ஆமாம் (yes); இல்லை or ரத்து cancels it.
 - **Exam mode:** timer with compensatory time, a 5-minute warning, and auto-submit when time is up. The clock runs on the server, so it cannot be changed from the browser. **Practice mode** has no timer.
+- **Speaks the way students talk:** formal and spoken forms (ஆமாம் / ஆம் / ஆமாங்க / சரிங்க / ஓகே, இல்லை / வேணாம், மறுபடியும் சொல்லு, நேரம் எவ்வளவு, நெக்ஸ்ட் கொஸ்டின்) all work. Formulas keep their symbols ("V = IR"), and decimals and abbreviations (9.8, எ.கா.) stay inside the sentence.
+- **Talking over the app is handled:** if the student starts before the app finishes speaking, any of the app's own words that Wispr typed are removed, and the student is told so. Warnings are only spoken while the student is quiet.
 - **Resume:** if the tab is closed or reloaded, the session continues where it stopped, because answers are saved after every change.
 
 **Audit trail (what a school can check)**
 - **Cleanup never adds words:** a mechanical check (`trace_check`) confirms every word in the cleaned text appears, in order, in what the voice input delivered. Cleanup that would add a word is rejected.
 - **The server keeps its own record:** every utterance is cleaned and recorded by the server (`utterances.jsonl`, with server time and the recording behind it). The browser's audit log can only refer to those records by id. On every save, the server replays the log from its own records and checks that it reproduces the answers exactly (`verify_session`). Answers edited outside the voice flow, or words the server never received, fail the check, and the sheet says so.
-- **Session key:** each session has a secret key held by the student's tab. Without it, nobody can add words or change answers.
-- **Limits:** this shows the sheet matches what came through the voice input during the session. It cannot by itself prove who was speaking. That is the invigilator's job, helped by the recordings.
+- **Session key and teacher PIN:** each session has a secret key held by the student's tab. Without it, nobody can add words, change answers or read the session. Answer sheets need that key or the teacher PIN.
+- **Recordings must be real:** a recording is linked to words only if the server already holds it and it backs no other utterance. Sentences with no recording are marked "no recording" on the sheet, and the sheet states how many sentences are backed by audio.
+- **Limits:** this shows the sheet matches what the server received through the exam's input box during the session. It cannot by itself prove who was speaking, or that typed words were spoken. That is the invigilator's job, helped by the recordings.
 - **Recordings:** in Wispr Flow mode, the microphone audio behind every utterance is stored. The answer sheet has ▶ next to each sentence to play the microphone audio recorded when it was spoken. Recording pauses while the app itself is talking. Chrome speech mode cannot record at the same time, so it has no recordings.
 
 **Teacher / invigilator (`/teacher`)**
 - Start an exam on the device: choose the paper, exam or practice mode, voice input (Wispr Flow app or Chrome speech), extra time, and the student's name.
-- **Build a paper by dictation:** one question per line, `question | marks | key terms`, dictated with Wispr Flow. Key terms also guide speech recognition.
+- **Build a paper by dictation:** one question per line, `question | marks | key terms`, dictated with Wispr Flow. Key terms are passed to speech recognition when the optional Wispr Voice API is used.
 - See all answer sheets with their audit status, and download the answer sheet and audit log.
 
 ## How it is built

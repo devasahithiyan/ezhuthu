@@ -8,17 +8,23 @@ const numberedEn = (sents, from = 1) =>
   sents.map((s, i) => `Sentence ${from + i}: ${s}`).join(" ");
 
 export const P = {
-  welcome: (mode, input) => ({
+  welcome: (mode, input, key) => ({
     ta: "வணக்கம். இது எழுத்து. உங்கள் குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதலாம். " +
       (mode === "exam" ? "இது தேர்வு முறை. " : "இது பயிற்சி முறை. ") +
       (input === "wispr-app"
-        ? "நான் பேசி முடித்ததும் ஒரு மெல்லிய ஒலி கேட்கும். அதன் பிறகு விஸ்பர் ஃப்ளோ விசையை அழுத்திப் பிடித்தபடி பேசுங்கள், முடித்ததும் விடுங்கள். உதவிக்கு 'உதவி' என்று சொல்லுங்கள். "
+        ? "நான் பேசி முடித்ததும் ஒரு மெல்லிய ஒலி கேட்கும். அதன் பிறகு விஸ்பர் ஃப்ளோ விசையை அழுத்திப் பிடித்தபடி பேசுங்கள், முடித்ததும் விடுங்கள். " +
+          (key === "mac" ? "Mac கணினியில் அது கீழ் இடது மூலையில் உள்ள fn விசை. "
+            : key === "windows" ? "Windows கணினியில் Ctrl மற்றும் Windows விசைகளை ஒன்றாக அழுத்திப் பிடியுங்கள். " : "") +
+          "உதவிக்கு 'உதவி' என்று சொல்லுங்கள். "
         : "ஸ்பேஸ் பட்டனை அழுத்திப் பிடித்தபடி பேசுங்கள், பேசி முடித்ததும் விடுங்கள். ") +
       "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.",
     en: "Hello. This is Ezhuthu. You can write your exam by voice, with no one's help. " +
       (mode === "exam" ? "This is exam mode. " : "This is practice mode. ") +
       (input === "wispr-app"
-        ? "When I finish speaking you will hear a low tone. Then hold the Wispr Flow key while you speak, and release it when you finish. "
+        ? "When I finish speaking you will hear a low tone. Then hold the Wispr Flow key while you speak, and release it when you finish. " +
+          (key === "mac" ? "On a Mac it is the fn key at the bottom left. "
+            : key === "windows" ? "On Windows, hold Ctrl and the Windows key together. " : "") +
+          "Say 'help' for help. "
         : "Hold the space bar while you speak and release it when you finish. ") +
       "Say 'start' to begin.",
   }),
@@ -133,9 +139,20 @@ export const P = {
     ta: `இதைச் சேர்க்கவா: ${bare(s)}?`,
     en: `Add this: ${bare(s)}?`,
   }),
-  confirmUndo: {
-    ta: "கடைசி மாற்றத்தைத் திரும்பப் பெற்று, பழையபடி வைக்கவா?",
-    en: "Undo the last change?",
+  confirmUndo: (desc) => ({
+    ta: `கடைசி மாற்றம்: ${desc ? desc.ta : ""}. அதைத் திரும்பப் பெற்று பழையபடி வைக்கவா?`,
+    en: `Last change: ${desc ? desc.en : ""}. Undo it?`,
+  }),
+  descAdded: (s) => ({ ta: `சேர்த்தது: ${bare(s)}`, en: `added "${bare(s)}"` }),
+  descDeleted: (n, s) => ({ ta: `வாக்கியம் ${n} நீக்கியது: ${bare(s)}`, en: `deleted sentence ${n}, "${bare(s)}"` }),
+  descReplaced: (n) => ({ ta: `வாக்கியம் ${n} மாற்றியது`, en: `changed sentence ${n}` }),
+  echoRemoved: {
+    ta: "நான் பேசிக்கொண்டிருந்தபோது நீங்கள் பேசினீர்கள். என் குரலில் வந்த சொற்களை நீக்கிவிட்டேன். அடுத்த முறை மெல்லிய ஒலிக்குப் பிறகு பேசுங்கள்.",
+    en: "You spoke while I was still talking. I removed the words that came from my voice. Next time, speak after the low tone.",
+  },
+  recordingsOff: {
+    ta: "மைக் அனுமதி கிடைக்காததால் பதிவுகள் சேமிக்கப்படாது. தேர்வு வழக்கம்போல் தொடரும்.",
+    en: "Without microphone permission, recordings will not be kept. The exam continues as normal.",
   },
   yesNo: {
     ta: "'ஆமாம்' அல்லது 'இல்லை' என்று சொல்லுங்கள்.",
@@ -185,8 +202,8 @@ export const P = {
       (ok ? "Your answers were saved correctly." : "There was a problem saving. Tell your teacher."),
   }),
   saveError: {
-    ta: "சேமிப்பதில் பிழை. உங்கள் பதில்கள் இந்தத் திரையில் உள்ளன.",
-    en: "Could not save. Your answers are still on this screen.",
+    ta: "இப்போது சேமிக்க முடியவில்லை. உங்கள் பதில்கள் இந்தக் கணினியில் பாதுகாப்பாக உள்ளன. அடுத்த முறை மீண்டும் சேமிக்கிறேன்.",
+    en: "Could not save just now. Your answers are safe on this computer. I will try again next time.",
   },
   sayStart: { ta: "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.", en: "Say 'start' to begin." },
 };

@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -45,11 +45,46 @@ LOCK = threading.Lock()  # one writer at a time (single small server)
 app = FastAPI(title="Ezhuthu", version="0.3.0")
 
 
-@app.middleware("http")
-async def limit_body(request: Request, call_next):
-    if int(request.headers.get("content-length") or 0) > MAX_BODY:
-        return JSONResponse({"detail": "request too large"}, status_code=413)
-    return await call_next(request)
+class BodyLimit:
+    """Reject request bodies over MAX_BODY, whether or not Content-Length is sent (chunked).
+    The body is buffered up to the limit first, then replayed to the app."""
+
+    def __init__(self, app_):
+        self.app = app_
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") in ("GET", "HEAD", "OPTIONS"):
+            return await self.app(scope, receive, send)
+        headers = dict(scope.get("headers") or [])
+        too_big = JSONResponse({"detail": "request too large"}, status_code=413)
+        if int(headers.get(b"content-length", b"0") or 0) > MAX_BODY:
+            return await too_big(scope, receive, send)
+        chunks, size = [], 0
+        while True:
+            msg = await receive()
+            if msg["type"] != "http.request":
+                return await self.app(scope, receive, send)  # client went away
+            chunk = msg.get("body", b"")
+            size += len(chunk)
+            if size > MAX_BODY:
+                return await too_big(scope, receive, send)
+            chunks.append(chunk)
+            if not msg.get("more_body"):
+                break
+        body, sent = b"".join(chunks), False
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(BodyLimit)
+TEACHER_PIN = os.environ.get("TEACHER_PIN", "").strip()
 
 
 def read_json(p: Path) -> dict:
@@ -73,7 +108,17 @@ def config():
     if not engines.claude_enabled():
         notes.append("ANTHROPIC_API_KEY not set: edit commands use the built-in rule parser only.")
     return {"stt": "wispr-api" if engines.wispr_enabled() else "browser",
-            "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes}
+            "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
+            "teacher_pin": bool(TEACHER_PIN)}
+
+
+def teacher_ok(pin: str | None) -> bool:
+    return not TEACHER_PIN or (pin is not None and secrets.compare_digest(pin, TEACHER_PIN))
+
+
+def require_teacher(pin: str | None):
+    if not teacher_ok(pin):
+        raise HTTPException(401, "teacher PIN required")
 
 
 def paper_path(paper_id: str) -> Path:
@@ -116,8 +161,9 @@ class PaperIn(BaseModel):
 
 
 @app.post("/api/papers")
-def create_paper(body: PaperIn):
+def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None)):
     """Teacher builds a paper from dictated text (one question per line)."""
+    require_teacher(x_teacher_pin)
     try:
         p = build_paper(body.title, body.minutes, body.text)
     except PaperError as e:
@@ -159,7 +205,16 @@ def deadline(cfg: dict):
     return None
 
 
+def start_clock(cfg: dict):
+    """The exam clock starts on the server at the first thing the student's tab writes, so a
+    session can never avoid its time limit by not announcing a start."""
+    if cfg.get("mode") == "exam" and not cfg.get("started_server"):
+        cfg["started_server"] = time.time()
+        write_json(session_dir(cfg["id"]) / "setup.json", cfg)
+
+
 def ensure_writable(cfg: dict):
+    start_clock(cfg)
     d = session_dir(cfg["id"])
     if (d / "session.json").exists() and read_json(d / "session.json").get("finished"):
         raise HTTPException(409, "exam already submitted")
@@ -177,8 +232,11 @@ class SetupIn(BaseModel):
 
 
 @app.post("/api/setup")
-def setup(body: SetupIn):
-    """Invigilator (or parent) prepares a session. The student then only speaks."""
+def setup(body: SetupIn, x_teacher_pin: str | None = Header(None)):
+    """Invigilator (or parent) prepares a session. The student then only speaks.
+    Practice sessions are open to anyone; exam sessions need the teacher PIN if one is set."""
+    if body.mode == "exam":
+        require_teacher(x_teacher_pin)
     paper_ = load_paper(body.paper_id)
     sid = uuid.uuid4().hex[:16]
     token = secrets.token_urlsafe(18)
@@ -199,9 +257,9 @@ def public(cfg: dict) -> dict:
 
 
 @app.get("/api/session/{sid}")
-def get_session(sid: str):
-    """Setup plus saved progress, so a reloaded tab resumes where it was."""
-    cfg = load_setup(sid)
+def get_session(sid: str, x_session_token: str | None = Header(None)):
+    """Setup plus saved progress, so a reloaded tab resumes where it was (needs the session key)."""
+    cfg = authorised(sid, x_session_token)
     out = public(cfg)
     dl = deadline(cfg)
     out["seconds_left"] = max(0, round(dl - time.time())) if dl else None
@@ -213,7 +271,8 @@ def get_session(sid: str):
 
 
 @app.get("/api/sessions")
-def sessions():
+def sessions(x_teacher_pin: str | None = Header(None)):
+    require_teacher(x_teacher_pin)
     rows = []
     for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if not (d / "setup.json").exists():
@@ -271,7 +330,13 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
         ensure_writable(cfg)
         if not c["sentences"]:
             return {**c, "uid": None}
-        audio = body.audio if body.audio and AUDIO_NAME.fullmatch(body.audio) else None
+        audio = None
+        if body.audio:
+            # the recording must really exist and must not already back another utterance
+            used = {u.get("audio") for u in load_utterances(body.session_id).values()}
+            if (AUDIO_NAME.fullmatch(body.audio) and body.audio not in used
+                    and (session_dir(body.session_id) / "audio" / body.audio).exists()):
+                audio = body.audio
         rec = {"uid": uuid.uuid4().hex[:12], "t": time.time(), "raw": body.text,
                "sentences": c["sentences"], "audio": audio}
         with open(utterances_path(body.session_id), "a", encoding="utf-8") as f:
@@ -378,6 +443,8 @@ def save_session(s: SessionIn, x_session_token: str | None = Header(None)):
             raise HTTPException(400, "answer count does not match paper")
         if any(len(a) > 300 or any(len(t) > 3000 for t in a) for a in s.answers):
             raise HTTPException(400, "answer too long")
+        if any(len(json.dumps(e, ensure_ascii=False)) > 4000 for e in s.events):
+            raise HTTPException(400, "audit event too large")
         d = session_dir(s.id)
         if not cfg.get("started_server") and any(isinstance(e, dict) and e.get("type") == "start" for e in s.events):
             cfg["started_server"] = time.time()  # the exam clock starts on the server
@@ -426,8 +493,24 @@ def render_text(paper_: dict, s: dict, utts: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def reader_ok(sid: str, k: str | None, pin: str | None):
+    """Answer sheets, recordings and logs are readable with the session key (the student's own
+    tab) or the teacher PIN. With no TEACHER_PIN set (demo), the teacher side is open."""
+    cfg = load_setup(sid)
+    if k and secrets.compare_digest(hash_token(k), cfg["token_hash"]):
+        return
+    require_teacher(pin)
+
+
+def access_qs(k: str | None, pin: str | None) -> str:
+    from urllib.parse import urlencode
+    q = {x: y for x, y in (("k", k), ("pin", pin)) if y}
+    return ("?" + urlencode(q)) if q else ""
+
+
 @app.get("/api/session/{sid}/audio/{name}")
-def audio(sid: str, name: str):
+def audio(sid: str, name: str, k: str | None = Query(None), pin: str | None = Query(None)):
+    reader_ok(sid, k, pin)
     if not AUDIO_NAME.fullmatch(name):
         raise HTTPException(404, "not found")
     p = session_dir(sid) / "audio" / name
@@ -437,7 +520,8 @@ def audio(sid: str, name: str):
 
 
 @app.get("/api/session/{sid}/file/{name}")
-def download(sid: str, name: str):
+def download(sid: str, name: str, k: str | None = Query(None), pin: str | None = Query(None)):
+    reader_ok(sid, k, pin)
     if name not in ("answer_sheet.txt", "audit.jsonl", "utterances.jsonl"):
         raise HTTPException(404, "not found")
     p = session_dir(sid) / name
@@ -447,9 +531,11 @@ def download(sid: str, name: str):
 
 
 @app.get("/sheet/{sid}", response_class=HTMLResponse)
-def sheet(sid: str):
+def sheet(sid: str, k: str | None = Query(None), pin: str | None = Query(None)):
     """Read-only answer sheet for a teacher or invigilator, with the microphone audio recorded
     behind each sentence."""
+    reader_ok(sid, k, pin)
+    qs = access_qs(k, pin)
     s = load_saved(sid)
     paper_ = load_paper(s["paper_id"])
     utts = load_utterances(sid)
@@ -460,23 +546,28 @@ def sheet(sid: str):
     except ReplayError:
         sources = {}
     adir = session_dir(sid) / "audio"
-    rows = []
+    rows, total, recorded = [], 0, 0
     for i, q in enumerate(paper_["questions"]):
         items = []
         for j, t in enumerate(s["answers"][i]):
             srcs = sources.get(i, [])
             src = srcs[j] if j < len(srcs) else None
-            play = (f' <audio controls preload="none" src="/api/session/{e(sid)}/audio/{e(src)}"></audio>'
-                    if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists() else "")
+            total += 1
+            if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists():
+                recorded += 1
+                play = f' <audio controls preload="none" src="/api/session/{e(sid)}/audio/{e(src)}{e(qs)}"></audio>'
+            else:
+                play = ' <span class="norec">no recording</span>'
             items.append(f"<li>{e(t)}{play}</li>")
         ans = "".join(items) or "<li><em>No answer</em></li>"
         rows.append(f"<section><h2>{i + 1}. {e(q['text_ta'])} <small>({q['marks']})</small></h2>"
                     f"<p class='en'>{e(q.get('text_en', ''))}</p><ol>{ans}</ol></section>")
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
-    has_audio = any(adir.glob("*.wav")) if adir.exists() else False
-    status = (f"Audit check passed: the server received every word on this sheet through the voice "
-              f"input during the session ({len(utts)} utterances), and replaying the audit log "
-              f"({s['integrity']['events']} events) reproduces the sheet exactly." if ok else
+    has_audio = recorded > 0
+    status = (f"Audit check passed: every word on this sheet was received by the server through the "
+              f"exam's input box during the session ({len(utts)} utterances, each time-stamped), and "
+              f"replaying the audit log ({s['integrity']['events']} events) reproduces the sheet exactly. "
+              f"{recorded} of {total} sentences have a microphone recording behind them." if ok else
               "Audit check FAILED: this sheet does not match what the server received. "
               "Do not accept it without checking.")
     when = fmt_time(s.get("started_server"))
@@ -493,11 +584,11 @@ def sheet(sid: str):
 <header><h1>{e(paper_['title'])}</h1><p class="en">{e(paper_.get('title_en', ''))}</p>
 <p>{e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p>
 <p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
-<p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken.' if has_audio else
-    'No recordings were kept for this session (Chrome speech mode, or microphone access was refused).'}</p>
-<p><a href="/api/session/{e(sid)}/file/answer_sheet.txt">Download answer sheet</a> ·
-<a href="/api/session/{e(sid)}/file/audit.jsonl">Audit log</a> ·
-<a href="/api/session/{e(sid)}/file/utterances.jsonl">Server's utterance record</a> ·
+<p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
+    'No recordings were kept for this session (Chrome speech mode, or microphone access was refused). The words were received through the input box, so the invigilator must confirm they were spoken by the student.'}</p>
+<p><a href="/api/session/{e(sid)}/file/answer_sheet.txt{e(qs)}">Download answer sheet</a> ·
+<a href="/api/session/{e(sid)}/file/audit.jsonl{e(qs)}">Audit log</a> ·
+<a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Server's utterance record</a> ·
 <a href="/teacher">Teacher page</a></p></header>
 <main>{''.join(rows)}</main></body></html>"""
 

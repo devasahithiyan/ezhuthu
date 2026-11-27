@@ -3,10 +3,20 @@
 const $ = (id) => document.getElementById(id);
 let papers = [];
 
+let pin = "";
+try { pin = sessionStorage.getItem("ezhuthu-pin") || ""; } catch (_) { /* private mode */ }
+
 async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  const headers = { "Content-Type": "application/json" };
+  if (pin) headers["X-Teacher-Pin"] = pin;
+  const r = await fetch(path, body === undefined ? { headers } : {
+    method: "POST", headers, body: JSON.stringify(body),
   });
+  if (r.status === 401) {
+    pin = prompt("Teacher PIN") || "";
+    try { sessionStorage.setItem("ezhuthu-pin", pin); } catch (_) { /* private mode */ }
+    if (pin) return api(path, body);
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
   return data;
@@ -85,7 +95,7 @@ async function loadSessions() {
     const td = document.createElement("td");
     if (r.integrity !== undefined) {
       const a = document.createElement("a");
-      a.href = `/sheet/${r.id}`;
+      a.href = `/sheet/${r.id}` + (pin ? `?pin=${encodeURIComponent(pin)}` : "");
       a.textContent = "Answer sheet";
       td.appendChild(a);
     }

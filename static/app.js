@@ -61,6 +61,7 @@ async function say(line) {
   const li = document.createElement("li");
   li.textContent = line.en;
   $("log").prepend(li);
+  S.lastSpoken = speaker.hasTamil ? line.ta : line.en;
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   try {
     await speaker.speak(line);
@@ -104,8 +105,8 @@ function log(type, extra) {
   S.events.push({ type, q: S.q, t: Date.now() / 1000, ...extra });
 }
 
-function snapshot() {
-  S.history[S.q].push([...S.answers[S.q]]);
+function snapshot(desc) {
+  S.history[S.q].push({ snap: [...S.answers[S.q]], desc });
 }
 
 let saving = Promise.resolve();
@@ -122,7 +123,7 @@ async function saveNow(finished) {
     const r = await api("/api/session", body);
     if (r.finished && !finished && S.state !== "finished") {
       // the server's clock says time is over: it has already submitted
-      await say(P.timeUp);
+      if (!S.timeUpSaid) { S.timeUpSaid = true; await say(P.timeUp); }
       await showFinished(r);
     }
     return r;
@@ -152,6 +153,7 @@ async function startListening() {
     console.error(e);
     S.listening = false;
     document.body.classList.remove("listening");
+    if (e && e.name === "InvalidStateError") return; // a quick double press: just ignore it
     await say(S.browserStt ? P.micDenied : P.noStt);
   }
 }
@@ -232,7 +234,16 @@ function wireWisprBox() {
   }, 0);
   box.addEventListener("blur", keepFocus);
   document.addEventListener("click", keepFocus);
+  // Wispr types wherever focus is. If focus ever lands elsewhere (Tab, a click), the student's
+  // words would vanish, so in Wispr mode focus always comes back to the box.
+  const reclaim = () => {
+    if (S.input === "wispr-app" && S.state !== "finished" && document.activeElement !== box) box.focus();
+  };
+  document.addEventListener("focusin", (e) => { if (e.target !== box) setTimeout(reclaim, 0); });
+  setInterval(reclaim, 500); // also covers focus changes that fire no event
   box.addEventListener("input", () => {
+    if (!settleTimer && speaker.speaking) S.echoRisk = true; // words began while the app spoke
+    S.lastInput = Date.now();
     speaker.cancel(); // the student is talking: stop the app's voice
     clearTimeout(settleTimer);
     settleTimer = setTimeout(takeUtterance, SETTLE_MS);
@@ -256,14 +267,30 @@ async function takeUtterance() {
     settleTimer = setTimeout(takeUtterance, 400); // finish the current step first
     return;
   }
-  const text = box.value.replace(/\s+/g, " ").trim();
+  settleTimer = null;
+  let text = box.value.replace(/\s+/g, " ").trim();
   box.value = "";
-  if (!text || S.state === "finished") return;
+  if (!text) return;
+  if (S.state === "finished") {
+    if (!S.closedSaid) { S.closedSaid = true; await say(P.closed); }
+    return;
+  }
+  // If the student held the Wispr key while the app was still talking, Wispr may have typed
+  // the app's own words. Remove any run of 3+ words copied from what the app just said.
+  let echoRemoved = false;
+  if (S.echoRisk) {
+    const cleaned = stripEcho(text, S.lastSpoken || "");
+    echoRemoved = cleaned !== text;
+    text = cleaned;
+    S.echoRisk = false;
+  }
+  if (!text) return say(P.echoRemoved);
   beep(660, 70, 2); // received
   S.busy = true;
   $("busy").hidden = false;
   try {
-    S.lastAudio = uploadCut();
+    S.lastAudio = await uploadCut();
+    if (echoRemoved) await say(P.echoRemoved);
     await handle(text);
   } finally {
     S.busy = false;
@@ -272,14 +299,34 @@ async function takeUtterance() {
 }
 
 // Save the microphone audio since the previous utterance, as evidence behind this one.
-function uploadCut() {
+// Awaited, so the server has the recording before the words that refer to it.
+async function uploadCut() {
   if (!S.rolling) return null;
   const rec = recorder.cut();
   if (rec.seconds < 0.6 || rec.rms < 0.002) return null;
   const eventId = `e${S.events.length}-${Date.now().toString(36)}`;
-  api("/api/audio", { session_id: S.sid, event_id: eventId, audio: rec.wav })
-    .catch((e) => console.warn("audio upload failed", e));
-  return `${eventId}.wav`;
+  try {
+    await api("/api/audio", { session_id: S.sid, event_id: eventId, audio: rec.wav });
+    return `${eventId}.wav`;
+  } catch (e) {
+    console.warn("audio upload failed", e);
+    return null;
+  }
+}
+
+function stripEcho(text, spoken) {
+  const norm = (w) => w.replace(/[.,?!:'"“”‘’()]/g, "");
+  const said = spoken.split(/\s+/).map(norm).filter(Boolean);
+  const words = text.split(/\s+/);
+  const keep = new Array(words.length).fill(true);
+  for (let i = 0; i < words.length; i++) {
+    for (let j = 0; j < said.length; j++) {
+      let k = 0;
+      while (i + k < words.length && j + k < said.length && norm(words[i + k]) === said[j + k]) k++;
+      if (k >= 3) for (let m = i; m < i + k; m++) keep[m] = false;
+    }
+  }
+  return words.filter((_, i) => keep[i]).join(" ").trim();
 }
 
 // ---------------------------------------------------------------- the brain
@@ -310,9 +357,9 @@ async function record(text) {
 async function onWelcome(text) {
   const it = await intentOf(text);
   if (it && it.intent === "start") return startExam();
-  if (it && it.intent === "help") return say(P.welcome(S.mode, S.input));
+  if (it && it.intent === "help") return say(P.welcome(S.mode, S.input, platformKey()));
   // They may not have heard the instructions yet (e.g. they started by speaking): give them all.
-  await say(S.welcomed ? P.sayStart : P.welcome(S.mode, S.input));
+  await say(S.welcomed ? P.sayStart : P.welcome(S.mode, S.input, platformKey()));
   S.welcomed = true;
 }
 
@@ -337,7 +384,7 @@ async function onAnswer(text) {
   // Not a command: it is answer text. The server cleans, guards and records it.
   const c = await record(text);
   if (!c.sentences.length || !c.uid) return say(P.notHeard);
-  snapshot();
+  snapshot(P.descAdded(c.sentences.join(" ")));
   const from = S.answers[S.q].length + 1;
   S.answers[S.q].push(...c.sentences);
   S.cursor[S.q] = S.answers[S.q].length;
@@ -417,6 +464,10 @@ async function onEdit(text) {
   if (it && it.intent === "help") return say(P.editPrompt);
   if (it && it.intent === "undo") return requestUndo();
   if (it && it.intent === "readback") return say(P.readAnswer(S.q + 1, S.answers[S.q]));
+  if (it && ["time", "status", "repeat", "next", "prev", "goto", "finish", "spell", "slower", "faster"].includes(it.intent)) {
+    setState("answer");
+    return command(it);
+  }
   const r = await api("/api/command", { text, n_sentences: S.answers[S.q].length });
   const cmd = r.command;
   if (!cmd) {
@@ -466,7 +517,8 @@ async function requestUndo() {
     setState("answer");
     return say(P.nothingToUndo);
   }
-  return askConfirm({ kind: "undo" }, P.confirmUndo);
+  const last = S.history[S.q][S.history[S.q].length - 1];
+  return askConfirm({ kind: "undo" }, P.confirmUndo(last.desc));
 }
 
 async function askConfirm(pending, line) {
@@ -496,16 +548,17 @@ async function onConfirm(text) {
 function apply(p) {
   const sents = S.answers[S.q];
   if (p.kind === "undo") {
-    S.answers[S.q] = S.history[S.q].pop();
+    S.answers[S.q] = S.history[S.q].pop().snap;
     S.cursor[S.q] = S.answers[S.q].length;
     log("undo", {});
     return;
   }
-  snapshot();
+  snapshot(p.kind === "delete" ? P.descDeleted(p.n, sents[p.n - 1])
+    : p.kind === "replace" ? P.descReplaced(p.n) : P.descAdded(p.sentences.join(" ")));
   if (p.kind === "delete") {
     log("delete", { n: p.n, text: sents[p.n - 1] });
     sents.splice(p.n - 1, 1);
-    S.cursor[S.q] = Math.min(p.n, sents.length);
+    S.cursor[S.q] = 0; // nothing the student has heard is "this" any more
   } else if (p.kind === "replace") {
     log("replace", { n: p.n, u: p.u, text: p.sentences.join(" ") });
     sents[p.n - 1] = p.sentences.join(" ");
@@ -527,7 +580,7 @@ async function finish(timeUp = false) {
 
 async function showFinished(r) {
   setState("finished");
-  $("sheet-link").href = `/sheet/${S.sid}`;
+  $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
   $("done").hidden = false;
   const words = S.answers.flat().join(" ").split(/\s+/).filter(Boolean).length;
   await say(P.finished(words, r ? r.integrity.ok : true));
@@ -540,11 +593,18 @@ setInterval(async () => {
   $("timer").textContent = left > 0
     ? `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, "0")}`
     : "0:00";
-  if (left <= 5 * 60_000 && left > 0 && !S.warned && !S.listening && !S.busy) {
-    S.warned = true; // only marked once it has actually been spoken
+  const quiet = !S.listening && !S.busy && !$("wispr-box").value && Date.now() - (S.lastInput || 0) > 4000;
+  if (left <= 5 * 60_000 && left > 0 && !S.warned && quiet) {
+    S.warned = true; // spoken only while the student is quiet, so Wispr cannot type it
     await say(P.timeWarn);
   }
   if (left <= 0 && !S.listening && !S.timeUpSaid) {
+    if ($("wispr-box").value.trim() || S.busy) {
+      // words are still arriving: let them in first (the server allows a short grace period)
+      clearTimeout(settleTimer);
+      if (!S.busy) takeUtterance();
+      return;
+    }
     S.timeUpSaid = true;
     await say(P.timeUp);
     await finish(true);
@@ -591,6 +651,7 @@ async function doBegin() {
       .catch((e) => {
         console.warn("no microphone access: recordings will not be kept", e);
         S.rolling = false;
+        S.noticeRecOff = true; // told to the student once the welcome has been spoken
       });
   }
   setTimeout(() => { S.ready = true; }, 0); // the press that began things is not an utterance
@@ -603,7 +664,13 @@ async function doBegin() {
   await new Promise((r) => setTimeout(r, 600));
   if ($("wispr-box").value.trim()) return;
   S.welcomed = true;
-  await say(P.welcome(S.mode, S.input));
+  await say(P.welcome(S.mode, S.input, platformKey()));
+  if (S.noticeRecOff) await say(P.recordingsOff);
+}
+
+function platformKey() {
+  const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  return /mac/i.test(p) ? "mac" : /win/i.test(p) ? "windows" : "other";
 }
 
 // ---------------------------------------------------------------- boot
@@ -683,7 +750,7 @@ async function boot() {
   wireWisprBox();
   if (ses.finished) {
     setState("finished");
-    $("sheet-link").href = `/sheet/${S.sid}`;
+    $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
     $("done").hidden = false;
     $("intro").hidden = true;
     return;

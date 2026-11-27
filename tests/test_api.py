@@ -62,7 +62,7 @@ def test_full_session_verifies(client):
     ans[0] = u["sentences"]
     r = save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}], finished=True)
     assert r.status_code == 200 and r.json()["integrity"]["ok"]
-    assert "Audit check passed" in c.get(f"/sheet/{sid}").text
+    assert "Audit check passed" in c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
     assert save(c, sid, h, ans, []).status_code == 409  # submitted once only
 
 
@@ -73,7 +73,7 @@ def test_forged_words_fail_the_audit(client):
     ans[0] = ["teacher wrote this."]
     r = save(c, sid, h, ans, [{"type": "dictate", "q": 0, "u": "forged", "sentences": ["teacher wrote this."]}])
     assert not r.json()["integrity"]["ok"]
-    assert "Audit check FAILED" in c.get(f"/sheet/{sid}").text
+    assert "Audit check FAILED" in c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
 
 
 def test_editing_answer_after_the_fact_fails(client):
@@ -95,17 +95,18 @@ def test_writes_need_the_session_token(client):
     assert save(c, sid, {"X-Session-Token": "wrong"}, blank(), []).status_code == 403
 
 
-def test_get_session_never_leaks_token(client):
+def test_get_session_needs_key_and_never_leaks_it(client):
     c, _ = client
-    sid, _h = setup(c)
-    body = c.get(f"/api/session/{sid}").text
+    sid, h = setup(c)
+    assert c.get(f"/api/session/{sid}").status_code == 403
+    body = c.get(f"/api/session/{sid}", headers=h).text
     assert "token" not in body
 
 
 @pytest.mark.parametrize("bad", ["../etc", "x" * 16 + "/", "ABCDEF0123456789", ""])
 def test_bad_session_ids(client, bad):
     c, _ = client
-    assert c.get(f"/api/session/{bad}").status_code in (400, 404, 405)
+    assert c.get(f"/api/session/{bad}").status_code in (400, 403, 404, 405)
 
 
 def test_exam_clock_is_on_the_server(client):
@@ -140,7 +141,7 @@ def test_recordings(client):
     assert c.post("/api/audio", headers=h, json={"session_id": sid, "event_id": "e2-a", "audio": wav(0.01)}).status_code == 400
     assert c.post("/api/audio", headers=h, json={"session_id": sid, "event_id": "e3-a", "audio": "aGVsbG8="}).status_code == 400
     assert c.post("/api/audio", json={"session_id": sid, "event_id": "e4-a", "audio": wav()}).status_code == 403
-    assert c.get(f"/api/session/{sid}/audio/e1-a.wav").status_code == 200
+    assert c.get(f"/api/session/{sid}/audio/e1-a.wav", params={"k": h["X-Session-Token"]}).status_code == 200
 
 
 def test_sheet_links_recording_to_sentence(client):
@@ -151,7 +152,8 @@ def test_sheet_links_recording_to_sentence(client):
     ans = blank()
     ans[2] = u["sentences"]
     save(c, sid, h, ans, [{"type": "dictate", "q": 2, "u": u["uid"]}])
-    assert "/audio/e1-a.wav" in c.get(f"/sheet/{sid}").text
+    page = c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
+    assert "/audio/e1-a.wav" in page and "1 of 1 sentences have a microphone recording" in page
 
 
 def test_malformed_events_never_500(client):
@@ -160,7 +162,7 @@ def test_malformed_events_never_500(client):
     for ev in ([{"type": "insert", "q": 0, "after": "z", "u": "x"}], [{"type": "dictate", "q": 0, "sentences": [{}]}]):
         r = save(c, sid, h, blank(), ev)
         assert r.status_code == 200 and not r.json()["integrity"]["ok"]
-        assert c.get(f"/sheet/{sid}").status_code == 200
+        assert c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).status_code == 200
 
 
 def test_oversized_requests_rejected(client):
@@ -177,3 +179,63 @@ def test_paper_builder_endpoint(client):
                                      "text": "ஒளிச்சேர்க்கை என்றால் என்ன? | 2 | ஒளிச்சேர்க்கை"})
     assert r.status_code == 200 and r.json()["id"].startswith("paper-")
     assert c.post("/api/papers", json={"title": "T", "text": "q | -5"}).status_code == 400
+
+
+def test_recording_must_exist_and_be_unused(client):
+    c, _ = client
+    sid, h = setup(c)
+    assert say(c, sid, h, "இல்லாத பதிவு உள்ள வாக்கியம்", audio="e9-x.wav") is not None
+    utts = c.get(f"/api/session/{sid}/file/utterances.jsonl", params={"k": h["X-Session-Token"]}).text
+    assert '"audio": null' in utts  # a recording that does not exist is not linked
+    c.post("/api/audio", headers=h, json={"session_id": sid, "event_id": "e1-a", "audio": wav()})
+    say(c, sid, h, "முதல் வாக்கியம் இதுதான்", audio="e1-a.wav")
+    say(c, sid, h, "இரண்டாம் வாக்கியம் இதுதான்", audio="e1-a.wav")
+    utts = c.get(f"/api/session/{sid}/file/utterances.jsonl", params={"k": h["X-Session-Token"]}).text
+    assert utts.count('"audio": "e1-a.wav"') == 1  # one recording backs one utterance only
+
+
+def test_unrecorded_sentences_are_marked(client):
+    c, _ = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "பதிவு இல்லாத வாக்கியம்")
+    ans = blank()
+    ans[0] = u["sentences"]
+    save(c, sid, h, ans, [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    page = c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
+    assert "no recording" in page and "0 of 1 sentences" in page
+
+
+def test_exam_clock_starts_without_a_start_event(client):
+    c, m = client
+    sid, h = setup(c, mode="exam")
+    say(c, sid, h, "தொடங்காமலே எழுதுகிறேன்")
+    cfg = m.read_json(m.session_dir(sid) / "setup.json")
+    assert cfg.get("started_server")
+    assert c.get(f"/api/session/{sid}", headers=h).json()["seconds_left"] is not None
+
+
+def test_reads_need_key_or_teacher_pin(client, monkeypatch):
+    c, m = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
+    save(c, sid, h, [u["sentences"]] + [[]] * 5, [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    monkeypatch.setattr(m, "TEACHER_PIN", "4321")
+    assert c.get(f"/sheet/{sid}").status_code == 401
+    assert c.get(f"/sheet/{sid}", params={"pin": "0000"}).status_code == 401
+    assert c.get(f"/sheet/{sid}", params={"pin": "4321"}).status_code == 200
+    assert c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).status_code == 200
+    assert c.get("/api/sessions").status_code == 401
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "4321"}).status_code == 200
+    assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "exam"}).status_code == 401
+    assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "practice"}).status_code == 200
+
+
+def test_chunked_body_over_limit_rejected(client):
+    c, m = client
+
+    def gen():
+        for _ in range(20):
+            yield b"x" * 1_000_000
+
+    r = c.post("/api/clean", content=gen(), headers={"Content-Type": "application/json"})
+    assert r.status_code == 413

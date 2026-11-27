@@ -22,7 +22,7 @@ def words(s: str) -> list:
 
 
 # ---------------------------------------------------------------- cleanup + trace guard
-FILLER_TOKENS = {"ம்", "ம்ம்", "ம்ம்ம்", "உம்", "ஆ", "ஆஆ", "ஹ்ம்", "அம்", "um", "uh", "umm", "hmm"}
+FILLER_TOKENS = {"ம்", "ம்ம்", "ம்ம்ம்", "உம்", "ஆஆ", "ஹ்ம்", "அம்", "um", "uh", "umm", "hmm"}
 # Hesitation phrases are only dropped at the very start of an utterance: in the middle of a
 # sentence "அது வந்து" can be real words ("it came").
 LEADING_FILLER_PHRASES = [("அது", "வந்து"), ("என்னன்னா",), ("அதாவது",)]
@@ -31,12 +31,14 @@ FINITE_ENDINGS = ("கிறது", "கிறார்", "கிறேன்",
                   "ந்தன", "ந்தார்", "ந்தார்கள்", "வார்", "வார்கள்", "வோம்", "வேன்", "ஆகும்", "உள்ளது",
                   "உள்ளன", "உண்டு", "ளன", "ாது")
 SENT_END = ".?!।"
+ABBREV = re.compile(r"(?:[^\s.]{1,2}\.){1,3}")  # எ.கா. / கி.மீ. / Dr. are not sentence ends
 
 
 def cleanup_rules(transcript: str) -> str:
     """Deterministic cleanup: drop fillers, keep every other word in order, add sentence marks.
     It never creates a word, so its output always passes trace_check."""
-    toks = [t for t in (transcript or "").split() if norm(t)]
+    # keep symbol-only tokens such as "=", "+", "→": "V = IR" must stay "V = IR"
+    toks = [t for t in (transcript or "").translate(ZERO_WIDTH).split() if t.strip()]
     out, i, leading = [], 0, True
     while i < len(toks):
         if leading:
@@ -45,7 +47,7 @@ def cleanup_rules(transcript: str) -> str:
             if hit:
                 i += len(hit)
                 continue
-        if norm(toks[i]) in FILLER_TOKENS:
+        if norm(toks[i]) in FILLER_TOKENS and norm(toks[i]):
             i += 1
             continue
         leading = False
@@ -54,7 +56,7 @@ def cleanup_rules(transcript: str) -> str:
     sents, cur = [], []
     for k, t in enumerate(out):
         cur.append(t)
-        has_mark = t[-1] in SENT_END
+        has_mark = t[-1] in SENT_END and not ABBREV.fullmatch(t)
         cue = len(cur) >= 4 and norm(t).endswith(FINITE_ENDINGS) and k < len(out) - 1
         if has_mark or cue:
             sents.append(" ".join(cur))
@@ -87,7 +89,12 @@ def split_sentences(text: str) -> list:
     out, start = [], 0
     for i, c in enumerate(text):
         if c in SENT_END:
-            if c == "." and 0 < i < len(text) - 1 and text[i - 1].isdigit() and text[i + 1].isdigit():
+            # a mark ends a sentence only when followed by a space or the end of the text,
+            # so decimals (9.8) and abbreviations (எ.கா.) stay inside the sentence
+            if i < len(text) - 1 and not text[i + 1].isspace():
+                continue
+            word = text[start:i + 1].split()[-1] if text[start:i + 1].split() else ""
+            if c == "." and ABBREV.fullmatch(word) and len(word) <= 6 and i < len(text) - 1:
                 continue
             out.append(text[start:i + 1])
             start = i + 1
@@ -119,6 +126,7 @@ ORD = [("முதலாவது", 1), ("முதல்", 1), ("ஒண்ண�
        ("first", 1), ("second", 2), ("third", 3), ("fourth", 4), ("fifth", 5), ("sixth", 6),
        ("seventh", 7), ("eighth", 8), ("ninth", 9), ("tenth", 10), ("eleventh", 11), ("twelfth", 12)]
 ORD.sort(key=lambda kv: -len(kv[0]))  # longest first, so பதினொன்றாவது is not read as ஒன்றாவது
+ORD += [("ரெண்டை", 2), ("மூணை", 3)]
 CARD = {"ஒன்று": 1, "ஒண்ணு": 1, "ஒன்னு": 1, "இரண்டு": 2, "ரெண்டு": 2, "மூன்று": 3, "மூணு": 3,
         "நான்கு": 4, "நாலு": 4, "ஐந்து": 5, "அஞ்சு": 5, "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "ஒன்பது": 9,
         "பத்து": 10, "பதினொன்று": 11, "பதினொண்ணு": 11, "பன்னிரண்டு": 12, "பன்னெண்டு": 12,
@@ -131,11 +139,20 @@ CARD = {"ஒன்று": 1, "ஒண்ணு": 1, "ஒன்னு": 1, "இ�
 
 def token_number(tok: str):
     """Number expressed by one token (ordinal with any case ending, cardinal, or digits)."""
-    if tok.isdigit():
-        return int(tok)
+    m = re.match(r"^(\d{1,3})(?:வது|ஆவது|ம்|st|nd|rd|th)?\D*$", tok)
+    if m:
+        return int(m.group(1))
     if tok in CARD:
         return CARD[tok]
-    return next((v for k, v in ORD if tok.startswith(k)), None)
+    return ordinal(tok)
+
+
+def ordinal(tok: str):
+    """Ordinal with any case ending: மூன்றாவது, மூன்றாவதை, மூன்றாவதுக்கு -> 3."""
+    for k, v in ORD:
+        if tok.startswith(k) or (k.endswith("து") and len(k) > 4 and tok.startswith(k[:-1])):
+            return v
+    return None
 
 
 def find_number(t: str):
@@ -147,30 +164,35 @@ def find_number(t: str):
 # the harmless filler words below. So "நிலைமம் என்பது" (an answer about inertia) or a one-word
 # true/false answer "சரி" in answer mode is never mistaken for a command.
 INTENT_WORDS = {
-    "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "start", "begin"},
-    "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "சமர்ப்பி", "finish", "submit", "done"},
-    "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "edit", "correct"},
-    "undo": {"பழையபடி", "undo"},
-    "spell": {"எழுத்துக்கூட்டு", "எழுத்துக்கூட்டி", "spell"},
-    "status": {"நிலை", "எங்கே", "இருக்கேன்", "இருக்கிறேன்", "status", "where"},
-    "time": {"நேரம்", "time"},
-    "help": {"உதவி", "help"},
-    "readback": {"படி", "படிங்க", "படிச்சு", "படித்துக்", "படித்துக்காட்டு", "read"},
-    "repeat": {"மறுபடி", "மறுபடியும்", "மீண்டும்", "திரும்ப", "repeat", "again"},
-    "slower": {"மெதுவா", "மெதுவாக", "slow", "slower"},
-    "faster": {"வேகமா", "வேகமாக", "fast", "faster"},
-    "prev": {"முந்தைய", "முந்தின", "previous", "back"},
-    "next": {"அடுத்த", "அடுத்தது", "next"},
-    "goto": {"கேள்வி", "கேள்விக்கு", "question"},
-    "no": {"இல்லை", "இல்ல", "வேண்டாம்", "தப்பு", "ரத்து", "வெளியே", "போதும்", "no", "cancel", "exit", "wrong"},
-    "yes": {"ஆமாம்", "ஆமா", "சரி", "சரியே", "yes", "ok", "okay"},
+    "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
+    "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
+               "சப்மிட்", "டன்", "finish", "submit", "done"},
+    "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit", "correct"},
+    "undo": {"பழையபடி", "அன்டூ", "undo"},
+    "spell": {"எழுத்துக்கூட்டு", "எழுத்துக்கூட்டி", "ஸ்பெல்", "spell"},
+    "status": {"நிலை", "எங்கே", "எங்க", "இருக்கேன்", "இருக்கிறேன்", "ஸ்டேட்டஸ்", "status", "where"},
+    "time": {"நேரம்", "டைம்", "time"},
+    "help": {"உதவி", "ஹெல்ப்", "help"},
+    "readback": {"படி", "படிச்சு", "படிச்சுக்", "படித்துக்", "படித்துக்காட்டு", "படிச்சுக்காட்டு", "ரீட்", "read"},
+    "repeat": {"மறுபடி", "மறுபடியும்", "மீண்டும்", "திரும்ப", "ரிப்பீட்", "repeat", "again"},
+    "slower": {"மெதுவா", "மெதுவாக", "ஸ்லோ", "slow", "slower"},
+    "faster": {"வேகமா", "வேகமாக", "ஃபாஸ்ட்", "fast", "faster"},
+    "prev": {"முந்தைய", "முந்தின", "பிரீவியஸ்", "previous", "back"},
+    "next": {"அடுத்த", "அடுத்தது", "நெக்ஸ்ட்", "next"},
+    "goto": {"கேள்வி", "கேள்விக்கு", "கேள்விக்குப்", "கொஸ்டின்", "குவெஸ்டின்", "question"},
+    "no": {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "ரத்து", "வெளியே", "போதும்", "நோ",
+           "no", "cancel", "exit", "wrong"},
+    "yes": {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay"},
 }
 PRIORITY = ["start", "finish", "edit", "undo", "spell", "status", "time", "help", "readback",
             "repeat", "slower", "faster", "prev", "next", "goto", "no", "yes"]
-FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ", "போகலாம்", "போங்க", "போய்", "please", "go", "to", "the",
+FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ", "போகலாம்", "போய்", "please", "go", "to", "the",
                 "my", "answer", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
                 "sentence", "வாக்கியம்", "வாக்கியத்தை", "கடைசி", "last", "காட்டு", "now", "இப்போ",
-                "தயவுசெய்து", "a", "is", "of", "it", "this", "இந்த"}
+                "இப்ப", "தயவுசெய்து", "a", "is", "of", "it", "this", "இந்த", "எவ்வளவு", "எத்தனை",
+                "சொல்லு", "சொல்லுங்கள்", "சொல்", "செய்", "செய்யுங்கள்", "பண்ணு", "வேண்டும்", "வேணும்",
+                "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ"}
+POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
 
@@ -183,10 +205,11 @@ def parse_intent(text: str, state: str = "answer"):
         return None
     found = set()
     for w in toks:
-        hits = {name for name, ws in INTENT_WORDS.items() if w in ws}
+        forms = {w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}
+        hits = {name for name, ws in INTENT_WORDS.items() if forms & ws}
         if hits:
             found |= hits
-        elif w in FILLER_WORDS or token_number(w) is not None:
+        elif forms & FILLER_WORDS or token_number(w) is not None:
             continue
         else:
             return None  # a non-command word: this is answer text
@@ -202,6 +225,17 @@ def parse_intent(text: str, state: str = "answer"):
             if name == "spell" and n is None and ({"கடைசி", "last"} & set(toks)):
                 n = -1
             return {"intent": name, "n": n}
+    return None
+
+
+def sentence_number(toks):
+    """Which sentence an edit command names: an ordinal or digits, or a cardinal right after
+    'வாக்கியம்'. A bare cardinal like ஒன்னு usually means "something", not sentence 1."""
+    for i, w in enumerate(toks):
+        if re.match(r"^\d", w) or ordinal(w) is not None:
+            return token_number(w)
+        if w in CARD and i > 0 and toks[i - 1].startswith("வாக்கிய"):
+            return CARD[w]
     return None
 
 
@@ -223,14 +257,16 @@ def parse_command(text: str):
           else "append" if any(k in t for k in APPEND) else None)
     if op is None:
         return None
-    n = find_number(t)
-    last = any(k in t.split() for k in ("கடைசி", "last"))
-    cur = any(k in t.split() for k in ("அந்த", "இந்த", "அதை", "இதை", "இதற்குப்", "இதுக்கு", "that", "this"))
+    toks = t.split()
+    n = sentence_number(toks)
+    last = any(k in toks for k in ("கடைசி", "last"))
+    cur = any(k in toks for k in ("அந்த", "இந்த", "அதை", "இதை", "இதற்குப்", "இதற்கு", "இதுக்கு", "அதுக்கு",
+                                  "அதற்குப்", "அதற்கு", "that", "this"))
     if op == "append":
-        if n:
-            return {"op": op, "target": n}
         if cur:
             return {"op": op, "target": "current"}
+        if n:
+            return {"op": op, "target": n}
         return {"op": op, "target": "end"}
     target = n if n else "last" if last else "current" if cur else None
     return {"op": op, "target": target} if target else None

@@ -48,3 +48,38 @@ Each round, a fresh reviewer agent is asked to be hostile: to find what is wrong
 **Disputed:** none. "Cannot prove who is speaking" is real and is now stated in the README as a limit.
 
 **Tests:** from 37 to 81.
+
+## Round 2: score 73/100, not satisfied (no rule blockers)
+The reviewer verified 8 of the 19 round 1 fixes. It found the rest partial and listed 9 majors.
+
+**Fixed:**
+- **Recordings and wording:**
+  - A recording must already exist on the server and back only one utterance.
+  - Sentences with no recording are marked.
+  - The sheet now says "received through the exam's input box" and counts recorded sentences.
+- **Exam clock:** it starts on the first write in exam mode, so there is no bypass without a start event.
+- **Focus:** in Wispr mode, focus is always reclaimed by the box (focusin plus a 0.5 s guard).
+- **App's own speech:** if the student talks over the app, any run of 3+ of the app's words is stripped and the student is told. Warnings are only spoken when the student is quiet. Time-up first lets pending words in.
+- **Vocabulary:**
+  - ஆம், -ங்க polite forms, வேணாம்/ஓகே.
+  - English words in Tamil script (நெக்ஸ்ட், ஹெல்ப், டைம், …).
+  - எங்க, question filler words (எவ்வளவு, சொல்லு, செய்).
+  - 2வது, மூன்றாவதை.
+- **Symbols:** "V = IR" and "H2 + O2 → H2O" keep their symbols. எ.கா. no longer splits sentences.
+- **"After this":** "this/அதுக்கு/அப்புறம்" is checked first. A bare ஒன்னு is no longer read as sentence 1.
+- **Reads:** need the session key or `TEACHER_PIN`. Exam setup, the session list and paper creation need the PIN when one is set.
+- **Chrome speech:** `stop()` has a timeout, and a double press is ignored instead of being reported as "mic denied".
+- **Minors:**
+  - Edit mode accepts time, status, next and similar.
+  - Undo says what it will undo.
+  - Cursor reset after delete.
+  - Save-error wording no longer says "on this screen".
+  - Time-up is spoken only once.
+  - Speech after submitting gets one "exam is over" message.
+  - The welcome names the physical key (fn on Mac, Ctrl+Win on Windows).
+  - Recordings-off is spoken once.
+- **Body limit:** now also covers chunked bodies. Event size is limited too.
+
+**Not changed:** the undo stack after reload is still limited to the current tab, which is documented. `/api/setup` is open for practice sessions, so anyone can try the demo.
+
+**Tests:** from 81 to 107.
