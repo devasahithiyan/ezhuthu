@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ta">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ezhuthu · எழுத்து</title>
+  <meta name="description" content="Write your exam by voice, in Tamil, without a scribe.">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-state="welcome">
+  <header class="top">
+    <div>
+      <h1>எழுத்து <span>Ezhuthu</span></h1>
+      <p class="tag">Write your exam by voice, in Tamil, without a scribe.</p>
+    </div>
+    <div class="meta">
+      <span id="mode" class="mode"></span>
+      <span id="engine">Speech: …</span>
+      <span id="timer" aria-label="time left">—</span>
+      <span id="progress"></span>
+    </div>
+  </header>
+
+  <ul id="notes" class="notes" aria-label="setup notes"></ul>
+
+  <section id="intro" class="intro">
+    <p><strong>Press the space bar (or tap the big button) once to begin.</strong>
+      After that, everything is by voice: hold space while you speak, release when you finish.</p>
+    <p lang="ta">தொடங்க ஒருமுறை ஸ்பேஸ் பட்டனை அழுத்துங்கள்.</p>
+  </section>
+
+  <main>
+    <section class="paper">
+      <p class="paper-title"><span id="paper-title"></span><br><small id="paper-en"></small></p>
+      <p id="qnum" class="qnum"></p>
+      <h2 id="qta" lang="ta"></h2>
+      <p id="qen" class="en"></p>
+      <h3>Answer <small>(every sentence below was spoken by the student)</small></h3>
+      <ol id="answer" lang="ta" class="answer"></ol>
+    </section>
+
+    <section class="voice">
+      <p class="state">State: <strong id="state"></strong></p>
+      <button id="talk" class="talk" aria-label="Hold to speak">
+        <span class="mic" aria-hidden="true">●</span>
+        <span>Hold to speak<br><small lang="ta">அழுத்திப் பேசுங்கள்</small></span>
+      </button>
+      <p id="busy" class="busy" hidden>Listening to what you said…</p>
+      <div class="said" aria-live="polite">
+        <p class="label">App says</p>
+        <p id="said-ta" lang="ta"></p>
+        <p id="said-en" class="en"></p>
+        <p class="label">Heard</p>
+        <p id="heard" lang="ta">—</p>
+      </div>
+      <details>
+        <summary>Spoken log</summary>
+        <ol id="log" class="log"></ol>
+      </details>
+      <div id="done" class="done" hidden>
+        <p>Exam submitted. <a id="sheet-link" href="#" target="_blank" rel="noopener">Open the answer sheet</a>
+          (for the teacher or invigilator).</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p><a href="/teacher">Teacher / invigilator page</a>: set up an exam with extra time, build a paper, see answer sheets.</p>
+    <p>Commands (say them on their own): தொடங்கு start · மறுபடி repeat · படி read · திருத்தம் edit ·
+      அடுத்த கேள்வி next · முந்தைய கேள்வி previous · கேள்வி 3 · நேரம் time · மெதுவா / வேகமா slower / faster ·
+      எழுத்துக்கூட்டு 2 spell sentence 2 · முடிஞ்சது done. In edit mode: இரண்டாவது வாக்கியத்தை மாற்று · கடைசி வாக்கியத்தை நீக்கு ·
+      இதற்குப் பிறகு சேர் · ரத்து. Every change is confirmed with ஆமாம் / இல்லை.</p>
+  </footer>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

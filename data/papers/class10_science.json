@@ -1,0 +1,49 @@
+{
+  "title": "பத்தாம் வகுப்பு அறிவியல் — மாதிரி வினாத்தாள்",
+  "title_en": "Class 10 Science — model question paper (Tamil medium)",
+  "minutes": 30,
+  "questions": [
+    {
+      "id": "q1",
+      "text_ta": "ஒளிச்சேர்க்கை என்றால் என்ன? விளக்குக.",
+      "text_en": "What is photosynthesis? Explain.",
+      "marks": 3,
+      "key_terms": ["ஒளிச்சேர்க்கை", "பச்சையம்", "கார்பன் டைஆக்சைடு", "குளுக்கோஸ்", "ஆக்சிஜன்", "சூரிய ஒளி", "photosynthesis", "chlorophyll"]
+    },
+    {
+      "id": "q2",
+      "text_ta": "நீரின் சுழற்சியை விவரி.",
+      "text_en": "Describe the water cycle.",
+      "marks": 3,
+      "key_terms": ["நீர் சுழற்சி", "ஆவியாதல்", "மேகம்", "மழை", "குளிர்தல்", "evaporation", "condensation"]
+    },
+    {
+      "id": "q3",
+      "text_ta": "மனித இதயத்தின் அமைப்பை எழுதுக.",
+      "text_en": "Write about the structure of the human heart.",
+      "marks": 3,
+      "key_terms": ["இதயம்", "அறைகள்", "இரத்தம்", "வால்வு", "ஆரிக்கிள்", "வென்ட்ரிக்கிள்", "atrium", "ventricle"]
+    },
+    {
+      "id": "q4",
+      "text_ta": "நியூட்டனின் முதல் இயக்க விதியைக் கூறுக.",
+      "text_en": "State Newton's first law of motion.",
+      "marks": 2,
+      "key_terms": ["நியூட்டன்", "நிலைமம்", "விசை", "இயக்கம்", "ஓய்வு", "inertia", "force"]
+    },
+    {
+      "id": "q5",
+      "text_ta": "அமிலத்திற்கும் காரத்திற்கும் இடையே உள்ள இரண்டு வேறுபாடுகளை எழுதுக.",
+      "text_en": "Write two differences between an acid and a base.",
+      "marks": 2,
+      "key_terms": ["அமிலம்", "காரம்", "லிட்மஸ்", "pH", "சிவப்பு", "நீலம்", "acid", "base"]
+    },
+    {
+      "id": "q6",
+      "text_ta": "ஓம் விதியைக் கூறுக.",
+      "text_en": "State Ohm's law.",
+      "marks": 2,
+      "key_terms": ["ஓம்", "மின்னோட்டம்", "மின்னழுத்தம்", "மின்தடை", "current", "voltage", "resistance"]
+    }
+  ]
+}

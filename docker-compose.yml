@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - path: .env
+        required: false # the app starts and works without any keys
+    volumes:
+      - ezhuthu-data:/data # sessions, recordings and teacher-built papers survive restarts
+    restart: unless-stopped
+
+volumes:
+  ezhuthu-data:
