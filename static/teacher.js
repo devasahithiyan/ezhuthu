@@ -55,6 +55,9 @@ async function startExam() {
       paper_id: $("paper").value, mode: $("mode").value, input: $("input").value,
       extra_minutes: Number($("extra").value || 0), student: $("student").value,
     });
+    // this device becomes the student's: remove the teacher's PIN cookie from it first
+    document.cookie = "ezpin=; Max-Age=0; path=/; SameSite=Strict";
+    try { sessionStorage.removeItem("ezhuthu-pin"); } catch (_) { /* private mode */ }
     location.href = `/?session=${s.id}&k=${encodeURIComponent(s.token)}`;
   } catch (e) {
     alert("Could not start: " + e.message);

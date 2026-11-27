@@ -155,6 +155,11 @@ export const P = {
   descAdded: (s) => ({ ta: `சேர்த்தது: ${bare(s)}`, en: `added "${bare(s)}"` }),
   descDeleted: (n, s) => ({ ta: `வாக்கியம் ${n} நீக்கியது: ${bare(s)}`, en: `deleted sentence ${n}, "${bare(s)}"` }),
   descReplaced: (n, old) => ({ ta: `வாக்கியம் ${n} மாற்றியது; முன்பு அது: ${bare(old)}`, en: `changed sentence ${n}; it was "${bare(old)}"` }),
+  didYouMean: (intent, t) => ({
+    student: true,
+    ta: `"${bare(t)}" என்று கேட்டேன். ${CMD_TA[intent] || "கட்டளை"} வேண்டுமா? ஆமாம் என்றால் செய்கிறேன்; இல்லை என்றால் இதைப் பதிலாக எழுதுகிறேன்.`,
+    en: `I heard "${bare(t)}". Did you mean ${CMD_EN[intent] || "a command"}? Yes, and I will do it; no, and I will write it into your answer.`,
+  }),
   confirmAsAnswer: (t) => ({
     student: true,
     ta: `"${bare(t)}" என்று கேட்டேன். இது கட்டளை போல் உள்ளது. இதைப் பதிலாக எழுதவா?`,
@@ -209,7 +214,7 @@ export const P = {
       (mins !== null ? ` ${mins} minutes left.` : ""),
   }),
   timeLeft: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் உள்ளன.`, en: `${m} minutes left.` }),
-  timeWarn: { ta: "இன்னும் ஐந்து நிமிடங்கள் மட்டுமே உள்ளன.", en: "Only five minutes left." },
+  timeWarn: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் மட்டுமே உள்ளன.`, en: `Only ${m} minutes left.` }),
   timeUp: { ta: "நேரம் முடிந்தது. உங்கள் பதில்களைச் சமர்ப்பிக்கிறேன்.", en: "Time is up. Submitting your answers." },
   noTimer: { ta: "இந்தத் தேர்வுக்கு நேரக் கட்டுப்பாடு இல்லை.", en: "This paper has no time limit." },
   firstQuestion: { ta: "இதுதான் முதல் கேள்வி.", en: "This is the first question." },
@@ -238,6 +243,13 @@ export const P = {
   },
   sayStart: { ta: "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.", en: "Say 'start' to begin." },
 };
+
+const CMD_TA = { time: "நேரம்", status: "நிலை", help: "உதவி", repeat: "கேள்வியை மீண்டும் கேட்க", readback: "உங்கள் பதிலைக் கேட்க",
+  edit: "திருத்தம்", spell: "எழுத்துக்கூட்டல்", next: "அடுத்த கேள்வி", prev: "முந்தைய கேள்வி", finish: "தேர்வை முடிக்க",
+  slower: "மெதுவாகப் பேச", faster: "வேகமாகப் பேச", undo: "பழையபடி", wait: "காத்திருக்க" };
+const CMD_EN = { time: "the time left", status: "where you are", help: "help", repeat: "the question again", readback: "your answer read out",
+  edit: "edit", spell: "spelling", next: "the next question", prev: "the previous question", finish: "to finish the exam",
+  slower: "slower speech", faster: "faster speech", undo: "undo", wait: "wait" };
 
 // Words sent to Wispr as a dictionary so commands are recognised reliably.
 export const COMMAND_WORDS = [

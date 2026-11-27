@@ -47,25 +47,34 @@ async function api(path, body, timeoutMs = 15000) {
   // never wait forever on flaky school Wi-Fi: a stalled request becomes a spoken error
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
-  let r;
+  inflight++;
   try {
-    r = await fetch(path, body === undefined ? { headers, signal: ctl.signal } : {
+    const r = await fetch(path, body === undefined ? { headers, signal: ctl.signal } : {
       method: "POST", headers, body: JSON.stringify(body), signal: ctl.signal,
     });
+    if (!r.ok) {
+      const err = new Error(`${path} ${r.status}: ${await r.text()}`);
+      err.status = r.status;
+      throw err;
+    }
+    return await r.json();
   } catch (e) {
+    if (e.status) throw e;
     const err = new Error(`${path}: ${e.name === "AbortError" ? "timed out" : e.message}`);
     err.status = 0;
     throw err;
   } finally {
     clearTimeout(timer);
+    inflight--;
   }
-  if (!r.ok) {
-    const err = new Error(`${path} ${r.status}: ${await r.text()}`);
-    err.status = r.status;
-    throw err;
-  }
-  return r.json();
 }
+
+// "Still working": a soft tick every 3 s, but ONLY while a request is waiting and the app is
+// silent, so it can never be confused with the "your turn" tone.
+let inflight = 0;
+setInterval(() => {
+  if (inflight > 0 && !speaker.speaking && S.ready && S.state !== "finished") beep(330, 35);
+}, 3000);
 
 // ---------------------------------------------------------------- output
 // Lines are spoken in order, never cutting each other off. When the student starts talking
@@ -77,12 +86,24 @@ let sayQueued = 0;
 function say(line) {
   const gen = sayGen;
   sayQueued++;
+  clearTimeout(turnTimer);
   sayChain = sayChain.then(async () => {
     sayQueued--;
     if (gen !== sayGen) return;
-    await speakNow(line, sayQueued === 0);
+    await speakNow(line);
   });
   return sayChain;
+}
+
+// The "your turn" tone plays once, 700 ms after the app has gone quiet AND finished handling the
+// step (not busy, nothing queued). A line that follows within that time cancels it.
+let turnTimer = null;
+function scheduleTurnTone() {
+  clearTimeout(turnTimer);
+  turnTimer = setTimeout(() => {
+    if (S.input === "wispr-app" && S.ready && S.state !== "finished" && !S.busy &&
+        sayQueued === 0 && !speaker.speaking) beep(520, 110);
+  }, 700);
 }
 
 function hush() {
@@ -90,15 +111,15 @@ function hush() {
   speaker.cancel();
 }
 
-async function speakNow(line, last) {
+async function speakNow(line) {
+  clearTimeout(turnTimer);
   $("said-ta").textContent = line.ta;
   $("said-en").textContent = line.en;
   const li = document.createElement("li");
   li.textContent = line.en;
   $("log").prepend(li);
-  // remember the app's own fixed words (never read-backs of the student's answer) for echo removal
-  const echo = line.echo !== undefined ? line.echo : line.student ? null : (speaker.hasTamil ? line.ta : line.en);
-  if (echo) S.appSpeech.push(echo);
+  // remember everything the app says, for echo removal (see stripLeadingEcho)
+  S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   try {
     await speaker.speak(line);
@@ -106,9 +127,7 @@ async function speakNow(line, last) {
     recorder.held = false;
     S.lastSpeechEnd = Date.now();
   }
-  // In Wispr mode the app cannot hear the key press, so a low tone after the LAST queued line
-  // tells the student "I have finished, your turn".
-  if (last && S.input === "wispr-app" && S.ready && S.state !== "finished") beep(520, 110);
+  scheduleTurnTone();
 }
 
 function setState(st) {
@@ -286,8 +305,8 @@ function wireWisprBox() {
     if ((paste || (typing && e.key !== " ")) && !editable) box.focus();
   }, true);
   box.addEventListener("input", () => {
-    // Echo is only possible if the student's words began while the app was talking or just after.
-    if (!settleTimer && (speaker.speaking || Date.now() - (S.lastSpeechEnd || 0) < 1500)) S.echoRisk = true;
+    // Echo is only possible if the app spoke since the student's previous utterance.
+    if (!settleTimer && S.appSpeech.length) S.echoRisk = true;
     S.lastInput = Date.now();
     hush(); // the student is talking: stop the app's voice and drop queued lines
     clearTimeout(settleTimer);
@@ -332,14 +351,13 @@ async function takeUtterance() {
   beep(660, 70, 2); // received
   S.busy = true;
   $("busy").hidden = false;
-  const tick = setInterval(() => beep(400, 40), 3000); // "still working", so silence never means stuck
   try {
     S.lastAudio = await uploadCut();
     if (removed) await say(P.echoRemoved(removed));
     await handle(text);
   } finally {
-    clearInterval(tick);
     S.busy = false;
+    scheduleTurnTone();
     $("busy").hidden = true;
   }
 }
@@ -360,19 +378,21 @@ async function uploadCut() {
   }
 }
 
-// Remove a leading run of the app's own prompt words that Wispr typed before the student's.
+// If the student held the Wispr key while the app was still talking, Wispr typed the END of
+// what the app said, then the student's own words. So only a leading run of the transcript that
+// is exactly a SUFFIX of the app's speech (4+ words) is removed. A student restating the question
+// at the start of their answer is not a suffix of the app's speech, so it is kept.
 function stripLeadingEcho(text, appSpeech, minRun = 4) {
   const norm = (w) => w.replace(/[.,?!:;'"“”‘’()]/g, "");
   const said = appSpeech.split(/\s+/).map(norm).filter(Boolean);
   const words = text.split(/\s+/);
-  let best = 0;
-  for (let j = 0; j < said.length; j++) {
-    let k = 0;
-    while (k < words.length && j + k < said.length && norm(words[k]) === said[j + k]) k++;
-    best = Math.max(best, k);
+  const nw = words.map(norm);
+  for (let k = Math.min(words.length, said.length); k >= minRun; k--) {
+    let match = true;
+    for (let i = 0; i < k && match; i++) match = nw[i] === said[said.length - k + i];
+    if (match) return { kept: words.slice(k).join(" ").trim(), removed: words.slice(0, k).join(" ") };
   }
-  if (best < minRun && !(best >= 3 && best === words.length)) return { kept: text, removed: "" };
-  return { kept: words.slice(best).join(" ").trim(), removed: words.slice(0, best).join(" ") };
+  return { kept: text, removed: "" };
 }
 
 // ---------------------------------------------------------------- the brain
@@ -435,8 +455,8 @@ async function onAnswer(text, force = false) {
   const it = await intentOf(text);
   if (it) return command(it);
   if (S.lastNear && !force) {
-    // short and contains a command word: ask rather than silently writing it into the answer
-    return askConfirm({ kind: "asAnswer", text }, P.confirmAsAnswer(text));
+    // short and contains a command word: ask "did you mean <command>?" rather than guessing
+    return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text }, P.didYouMean(S.lastNear, text));
   }
   // Not a command: it is answer text. The server cleans, guards and records it.
   const c = await record(text);
@@ -585,6 +605,7 @@ async function requestUndo() {
 async function askConfirm(pending, line) {
   S.pending = pending;
   S.pendingLine = line;
+  try { localStorage.setItem(`ezhuthu:${S.sid}:pending`, JSON.stringify({ pending, line })); } catch (_) { /* off */ }
   setState("confirm");
   await say(line);
 }
@@ -598,20 +619,26 @@ async function onConfirm(text) {
   }
   const p = S.pending;
   S.pending = null;
+  clearPendingCopy();
   if (it.intent === "no") {
     setState("answer");
+    if (p.kind === "maybeCommand") return onAnswer(p.text, true); // not the command: it is answer text
     return say(P.cancelled);
   }
   if (p.kind === "finish") return finish();
-  if (p.kind === "asAnswer") {
+  if (p.kind === "maybeCommand") {
     setState("answer");
-    return onAnswer(p.text, true);
+    return command({ intent: p.intent, n: null });
   }
   apply(p);
   setState("answer");
   render();
   save();
   await say(P.applied);
+}
+
+function clearPendingCopy() {
+  try { localStorage.removeItem(`ezhuthu:${S.sid}:pending`); } catch (_) { /* off */ }
 }
 
 // Apply a confirmed change and record it in the audit log.
@@ -667,15 +694,19 @@ setInterval(async () => {
     ? `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, "0")}`
     : "0:00";
   const quiet = !S.listening && !S.busy && !$("wispr-box").value && Date.now() - (S.lastInput || 0) > 4000;
-  if (left <= 5 * 60_000 && left > 0 && !S.warned && quiet) {
+  const warnAt = Math.min(5 * 60_000, (S.minutes || 0) * 60_000 / 2); // 5 min, or half of a short exam
+  if (left <= warnAt && left > 0 && !S.warned && quiet) {
     S.warned = true; // spoken only while the student is quiet, so Wispr cannot type it
-    await say(P.timeWarn);
+    await say(P.timeWarn(Math.max(1, Math.ceil(left / 60_000))));
   }
   if (left <= 0 && !S.listening && !S.timeUpSaid) {
     if ($("wispr-box").value.trim() || S.busy) {
       // words are still arriving: let them in first (the server allows a short grace period)
-      clearTimeout(settleTimer);
-      if (!S.busy) takeUtterance();
+      if (!S.busy && !S.rescuing) {
+        S.rescuing = true;
+        clearTimeout(settleTimer);
+        takeUtterance().finally(() => { S.rescuing = false; });
+      }
       return;
     }
     S.timeUpSaid = true;
@@ -731,6 +762,17 @@ async function doBegin() {
   if (S.resumed) {
     if (S.restoredLocal) save();
     await say(P.resumed);
+    // a yes/no question that was waiting when the page reloaded is asked again, so a "yes"
+    // never lands in the answer by mistake
+    try {
+      const saved = JSON.parse(localStorage.getItem(`ezhuthu:${S.sid}:pending`) || "null");
+      if (saved && saved.pending && saved.pending.kind !== "finish") {
+        S.pending = saved.pending;
+        S.pendingLine = saved.line;
+        setState("confirm");
+        return say(saved.line);
+      }
+    } catch (_) { /* off */ }
     return askQuestion();
   }
   // If the student began by speaking through Wispr, their words are on the way: let them
@@ -795,6 +837,7 @@ async function boot() {
     S.q = Math.min(ses.q || 0, S.paper.questions.length - 1);
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) {
       S.deadline = Date.now() + ses.seconds_left * 1000;
+      if (ses.seconds_left <= 5 * 60) S.warned = true; // already warned before the reload
     }
   }
   $("mode").textContent = S.mode === "exam" ? "EXAM" : "PRACTICE";
@@ -817,6 +860,9 @@ async function boot() {
   $("intro-how").textContent = S.input === "wispr-app"
     ? "Then hold your Wispr Flow key while you speak. You can also start simply by saying “தொடங்கு” through Wispr Flow."
     : "Then hold the space bar while you speak and release it when you finish.";
+  // wire the inputs BEFORE waiting for voices, so nothing the student says early is lost
+  wireInput();
+  wireWisprBox();
   await speaker.ready;
   if (!speaker.hasTamil) {
     S.cfg.notes.push("No Tamil voice found on this device, so prompts are spoken in English. " +
@@ -832,8 +878,6 @@ async function boot() {
   $("paper-title").textContent = S.paper.title;
   $("paper-en").textContent = S.paper.title_en || "";
   render();
-  wireInput();
-  wireWisprBox();
   if (ses.finished) {
     setState("finished");
     $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
@@ -847,6 +891,7 @@ async function boot() {
   // types count, so a blind student never has to find a "start" control on screen.
   window.addEventListener("keydown", begin, true);
   window.addEventListener("pointerdown", begin, true);
+  if ($("wispr-box").value.trim()) settleTimer = setTimeout(takeUtterance, 300); // typed during boot
 
   // ?debug=1 exposes a hook that feeds text as if it had been spoken (for automated testing).
   if (new URL(location.href).searchParams.get("debug") === "1") {
@@ -857,4 +902,16 @@ async function boot() {
 boot().catch((e) => {
   console.error(e);
   $("said-en").textContent = "Could not start: " + e.message;
+  // a blind student must hear that something is wrong, not face a silent page
+  const tell = () => {
+    window.removeEventListener("keydown", tell, true);
+    window.removeEventListener("pointerdown", tell, true);
+    beep(220, 300);
+    const u = new SpeechSynthesisUtterance("தேர்வைத் தொடங்க முடியவில்லை. ஆசிரியரை அழையுங்கள். The exam could not start. Please call your teacher.");
+    u.lang = "ta-IN";
+    speechSynthesis.speak(u);
+  };
+  window.addEventListener("keydown", tell, true);
+  window.addEventListener("pointerdown", tell, true);
+  $("wispr-box").addEventListener("input", tell, { once: true });
 });

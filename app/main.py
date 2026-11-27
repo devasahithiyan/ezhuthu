@@ -277,7 +277,7 @@ def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(No
     if not (TEACHER_PIN and teacher_ok(x_teacher_pin or ezpin)):
         now, who = time.time(), request.client.host if request.client else "?"
         recent = [t for t in SETUPS.get(who, []) if now - t < 60]
-        if len(recent) >= 30:
+        if len(recent) >= 120:  # generous: a whole lab behind one NAT address must still get in
             raise HTTPException(429, "too many new sessions; try again in a minute")
         SETUPS[who] = recent + [now]
     paper_ = load_paper(body.paper_id)
@@ -392,7 +392,7 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
 @app.post("/api/intent")
 def intent(body: TextIn):
     it = parse_intent(body.text, body.state)
-    return {"intent": it, "near_command": it is None and near_command(body.text)}
+    return {"intent": it, "near_command": near_command(body.text) if it is None else None}
 
 
 @app.post("/api/command")

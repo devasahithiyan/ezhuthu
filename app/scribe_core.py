@@ -167,7 +167,7 @@ INTENT_WORDS = {
     "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
     "wait": {"நிமிஷம்", "நிமிடம்", "இருங்க", "பொறுங்க", "பொறு", "wait"},
     "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
-               "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க", "முடி",
+               "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க",
                "சப்மிட்", "finish", "submit", "done"},
     "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit"},
     "undo": {"பழையபடி", "அன்டூ", "undo"},
@@ -241,18 +241,19 @@ def parse_intent(text: str, state: str = "answer"):
     return None
 
 
-def near_command(text: str) -> bool:
+def near_command(text: str):
     """A short utterance that contains a command word but was not a clean command, e.g.
-    "நேரம் பார்க்கணும்". The app asks before writing it into the answer."""
+    "நேரம் பார்க்கணும்". Returns the command it probably meant (so the app can ask "did you
+    mean the time?"), or None."""
     toks = words(text)
     if not toks or len(toks) > 4:
-        return False
+        return None
     for w in toks:
         forms = {w} | {w[: -len(p)] for p in POLITE if w.endswith(p) and len(w) > len(p) + 1}
-        for name, ws in INTENT_WORDS.items():
-            if name not in ("yes", "no", "goto") and forms & ws:
-                return True
-    return False
+        for name in PRIORITY:
+            if name not in ("yes", "no", "goto", "start") and forms & INTENT_WORDS[name]:
+                return name
+    return None
 
 
 def sentence_number(toks):

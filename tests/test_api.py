@@ -278,7 +278,7 @@ def test_teacher_pin_cookie_works_for_sheets(client, monkeypatch):
 
 def test_session_setup_is_rate_limited_per_address(client, monkeypatch):
     c, m = client
-    m.SETUPS["testclient"] = [time.time()] * 30
+    m.SETUPS["testclient"] = [time.time()] * 120
     assert c.post("/api/setup", json={"paper_id": "class10_science"}).status_code == 429
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")  # a teacher with the PIN is never blocked
     r = c.post("/api/setup", json={"paper_id": "class10_science"}, headers={"X-Teacher-Pin": "4321"})

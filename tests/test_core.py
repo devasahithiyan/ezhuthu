@@ -232,6 +232,7 @@ def test_tamil_titles_get_distinct_ids():
 
 def test_near_command_detection():
     from app.scribe_core import near_command
-    assert near_command("நேரம் பார்க்கணும்")
+    assert near_command("நேரம் பார்க்கணும்") == "time"
     assert not near_command("நிலைமம் என்பது ஒரு பண்பு")
     assert not near_command("முதல் நிலை என்பது திடம் ஆகும் என்று படித்தோம்")
+    assert parse_intent("முடி") is None  # "hair" is a valid one-word answer

@@ -138,3 +138,32 @@ Most round 3 fixes were verified. Three majors remained.
 - An exam whose first save never reached the server has no sheet.
 
 **Tests:** from 117 to 125.
+
+## Round 5: score 79/100, not satisfied (no blockers)
+The reviewer showed the "your turn" tone still sounded after every line, and the working tick sounded during speech. These are the two most important cues for a blind student.
+
+**Fixed:**
+- **"Your turn" tone:**
+  - It is debounced: one tone, 700 ms after the app goes quiet and the whole step is handled (not busy, nothing queued).
+  - Measured in the browser: exactly one tone per turn.
+- **Working tick:**
+  - It is a different, shorter sound.
+  - It plays only while a request is in flight and the app is silent.
+- **Echo removal:**
+  - It now applies whenever the app spoke since the last utterance.
+  - It removes a leading run that exactly matches the end of the app's speech, which is what Wispr captures when the key is held early.
+  - A restated question is never a suffix of the app's speech, so it is kept. Unit-checked on all three cases.
+- **"Did you mean…?":** near-commands ask "did you mean the time?". Yes runs the command; no writes it as answer text.
+- **Robustness:**
+  - The input box is wired before TTS voices load, and text typed during boot is processed.
+  - Boot failure is spoken.
+  - A pending yes/no confirm is kept across a reload and asked again.
+  - The time warning gives the real minutes left (5, or half of a short exam) and is not repeated after a reload.
+  - The time-up rescue path is guarded.
+  - The fetch timeout covers the body.
+- **Minors:**
+  - "முடி" (hair) is no longer a command.
+  - The rate limit is 120 per minute per address, for labs behind NAT.
+  - The teacher's PIN cookie is removed when a teacher starts an exam on the student's device.
+
+**Tests:** 125, plus browser timing checks.
