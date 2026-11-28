@@ -255,3 +255,14 @@ body.teacher td, body.teacher th { white-space: nowrap; }
 body.teacher tr.done-row td { color: var(--ink); }
 body.teacher tr:not(.done-row) td { color: var(--muted); }
 body.teacher a.open { font-weight: 700; }
+/* after submitting: no input controls, a clear summary */
+body[data-state="finished"] .wispr, body[data-state="finished"] .talk, body[data-state="finished"] .your,
+body[data-state="finished"] #intro { display: none; }
+body[data-state="finished"] .status { border-color: var(--ok); }
+body[data-state="finished"] .status .dot { background: var(--ok); }
+body[data-state="finished"] .now { border-color: var(--ok); }
+body.student .done { font-size: 1.1rem; }
+body[data-state="finished"] #answer, body[data-state="finished"] #qopts { display: none; }
+body.pre-choose #chooser[hidden] { display: flex !important; }
+.chooser { justify-content: safe center; }
+@media (max-width: 600px) { .chooser .brand { font-size: 2.2rem; } .choice { padding: 18px 16px; } .choice .big { font-size: 1.6rem; } }

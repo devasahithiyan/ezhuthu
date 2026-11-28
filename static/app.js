@@ -167,6 +167,7 @@ function setState(st) {
 
 function render() {
   if (!S.paper) return;
+  if (S.state === "finished") return renderFinished();
   const q = S.paper.questions[S.q];
   const sec = (S.paper.sections || []).find((x) => x.id === q.section);
   $("qnum").textContent = S.lang === "en"
@@ -192,6 +193,21 @@ function render() {
   }
   $("progress").textContent =
     `${S.answers.filter((a) => a.length).length}/${S.answers.length} answered`;
+  renderPaper();
+}
+
+// After submitting: the card becomes a summary; the filled paper stays below.
+function renderFinished() {
+  const total = S.answers.length;
+  const answered = S.answers.filter((a) => a.length).length;
+  const words = S.answers.flat().join(" ").split(/\s+/).filter(Boolean).length;
+  $("qnum").textContent = S.lang === "en" ? "Exam submitted" : "தேர்வு சமர்ப்பிக்கப்பட்டது";
+  $("qta").textContent = S.lang === "en" ? `${answered} of ${total} questions answered · ${words} words`
+    : `${total} கேள்விகளில் ${answered} க்கு விடை · ${words} சொற்கள்`;
+  $("qen").textContent = "";
+  $("qopts").innerHTML = "";
+  $("answer").innerHTML = "";
+  $("progress").textContent = `${answered}/${total} answered`;
   renderPaper();
 }
 
@@ -978,6 +994,7 @@ async function finish(timeUp = false) {
 async function showFinished(r) {
   diag("finished", { ok: r ? r.integrity.ok : null });
   setState("finished");
+  render();
   if (r) { try { localStorage.removeItem(`ezhuthu:${S.sid}`); } catch (_) { /* ignore */ } }
   $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
   $("done").hidden = false;
@@ -1116,6 +1133,7 @@ function platformKey() {
 // The same key press then starts the exam, so nobody has to find anything on screen.
 function chooseLanguage() {
   document.body.classList.add("choosing");
+  document.body.classList.remove("pre-choose");
   $("chooser").hidden = false;
   return new Promise((resolve) => {
     let talking = false;
@@ -1296,6 +1314,7 @@ async function boot() {
   render();
   if (ses.finished) {
     setState("finished");
+    render();
     $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
     $("done").hidden = false;
     $("intro").hidden = true;

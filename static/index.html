@@ -10,6 +10,11 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-state="welcome" class="student">
+  <script>
+    // pick the right first screen before anything is drawn: the language chooser when there is
+    // no exam session yet, the exam otherwise
+    if (!new URLSearchParams(location.search).get("session")) document.body.classList.add("choosing", "pre-choose");
+  </script>
   <!-- 1. Choose the exam language (only when the page is opened without a session) -->
   <section id="chooser" class="chooser" hidden>
     <h1 class="brand">எழுத்து <span>Ezhuthu</span></h1>
