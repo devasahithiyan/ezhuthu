@@ -511,3 +511,20 @@ def test_command_first_then_term_is_asked_not_written(client):
     r = c.post("/api/intent", json={"text": "repeat question chloroplast", "state": "answer", "qtype": "blank",
                                     "terms": ["chloroplast"]}).json()
     assert r["near_command"] is not None or r["intent"] is not None  # never silently written as the answer
+
+
+@pytest.mark.parametrize("text,lead", [("நிலைமம். அடுத்த கேள்வி.", "நிலைமம்."), ("ஆ. அடுத்த கேள்வி.", "ஆ.")])
+def test_choice_then_command(client, text, lead):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "choose",
+                                    "options": ["நிலைமம்", "ஈர்ப்பு", "உராய்வு", "அழுத்தம்"]}).json()
+    assert r["intent"]["intent"] == "next" and r["lead"] == lead
+
+
+def test_demo_script_lines_without_a_key(client):
+    c, _ = client
+    ask = lambda t, **k: c.post("/api/intent", json={"text": t, "state": "answer", **k}).json()
+    assert ask("Can we move on to the next one?", lang="en")["intent"]["intent"] == "next"
+    assert ask("What was the question?", lang="en")["intent"]["intent"] == "repeat"
+    assert ask("முடிச்சாச்சு")["intent"]["intent"] == "finish"
+    assert ask("கேள்வி ஐந்து")["intent"] == {"intent": "goto", "n": 5}

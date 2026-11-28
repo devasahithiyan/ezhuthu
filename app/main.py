@@ -568,6 +568,15 @@ def intent(body: TextIn):
         if has_term(body.text) and len(toks) <= 8 and near_command(body.text) is None:
             # "ஓம்", "ஓம்தான்": the question's own expected word is an answer, never small talk
             return {"intent": None, "edit": None, "reply": None, "near_command": None, "source": "rules", "choice": None}
+    if it is None and body.state == "answer" and body.qtype == "choose" and body.options:
+        parts = re.split(r"(?<=[.,!?;।])\s+", body.text.strip())
+        for cut in range(len(parts) - 1, 0, -1):  # "நிலைமம். அடுத்த கேள்வி.": the option, then the command
+            head, tail = " ".join(parts[:cut]), " ".join(parts[cut:])
+            ti = parse_intent(tail, "answer")
+            if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and \
+                    resolve_choice(head, [o[:120] for o in body.options]) is not None:
+                return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
+                        "choice": None, "lead": head.rstrip(",")}
     choice = None
     if body.state == "answer" and body.qtype == "choose":
         choice = resolve_choice(body.text, [o[:120] for o in body.options])
