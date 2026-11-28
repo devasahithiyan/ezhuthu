@@ -717,7 +717,7 @@ def test_answer_then_command(text, lead, intent):
 
 
 @pytest.mark.parametrize("text", ["next question", "The next step is evaporation.", "Evaporation, then condensation.",
-                                  "Yes. Next question.", "Water goes up. Then it comes back again."])
+                                  "Water goes up. Then it comes back again."])
 def test_not_answer_then_command(text):
     assert split_trailing_command(text) is None
 
@@ -812,3 +812,7 @@ def test_review19_choice_not(text, want):
 def test_review19_lead_in_before_command(text, lead):
     got = split_trailing_command(text)
     assert got and got[0] == lead
+
+
+def test_small_talk_before_a_command_just_runs_it():
+    assert split_trailing_command("Yes. Next question.") == ("", {"intent": "next", "n": None})
