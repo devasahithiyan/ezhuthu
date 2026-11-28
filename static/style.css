@@ -105,3 +105,52 @@ body.sheet section { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .badge.ok { border: 2px solid var(--ok); }
 .badge.bad { border: 2px solid var(--bad); }
 .norec { font-size: .8rem; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
+.card.locked { opacity: .75; border-style: dashed; }
+.soon { font-size: .75rem; font-weight: 700; color: var(--accent); border: 1.5px solid var(--accent); border-radius: 999px; padding: 1px 10px; margin-left: 6px; vertical-align: middle; }
+
+/* ---------- question paper with handwritten answers */
+.hw { font-family: "Kavivanar", "Kalam", "Comic Sans MS", "Segoe Print", cursive; color: #1d3f9e; }
+.qp-label { margin-top: 28px; }
+.qpaper { background: #fffdf6; color: #1b1b1b; border: 1px solid #d9d2bd; border-radius: 6px; padding: 22px 26px 28px;
+  box-shadow: 0 1px 0 #e9e3d0, 0 8px 24px rgba(0,0,0,.08); font-family: "Noto Serif Tamil", "Latha", Georgia, serif; }
+.qp-head { text-align: center; border-bottom: 2px solid #1b1b1b; padding-bottom: 8px; margin-bottom: 6px; }
+.qp-title { font-weight: 700; font-size: 1.15rem; margin: 0; }
+.qp-meta { margin: 4px 0 0; font-size: .9rem; color: #444; }
+.qp-sec { font-size: 1rem; margin: 22px 0 6px; padding: 4px 0; border-bottom: 1px solid #bbb; color: #1b1b1b; }
+.qp-item { display: grid; grid-template-columns: 2.2em 1fr auto; gap: 6px; padding: 8px 6px; border-radius: 6px; }
+.qp-item.current { background: #fff3c4; outline: 2px solid #e0b100; }
+.qp-n { font-weight: 700; }
+.qp-m { color: #555; font-size: .9rem; white-space: nowrap; }
+.qp-q { margin: 0 0 4px; line-height: 1.7; }
+.gap { display: inline-block; min-width: 7em; border-bottom: 1.5px solid #333; margin: 0 4px; }
+.fill { display: inline-block; min-width: 5em; padding: 0 8px; border-bottom: 1.5px solid #333; font-size: 1.25em;
+  line-height: 1.1; text-align: center; }
+.qp-opts { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 26px; padding: 0; margin: 2px 0; }
+.qp-opts li { padding: 2px 10px; border-radius: 999px; border: 2px solid transparent; }
+.qp-opts li.chosen { border-color: #1d3f9e; transform: rotate(-1.5deg); }
+.qp-opts .let { color: #555; }
+.ans-line { margin: 4px 0 0; font-size: 1.15rem; }
+.ruled { background: repeating-linear-gradient(transparent 0 2.05em, #b8c7e6 2.05em 2.12em); padding-left: 8px;
+  border-left: 2px solid #e8a3a3; }
+.ruled .hw { margin: 0; line-height: 2.12em; min-height: 2.12em; font-size: 1.2rem; }
+
+/* ---------- teacher's answer paper */
+body.sheet { background: #ece8dc; }
+body.sheet main.sheet-paper { max-width: 860px; margin: 0 auto 40px; padding: 28px 34px; }
+body.sheet section.sheet-audit { border: 0; font-family: system-ui, sans-serif; font-size: .85rem; color: #333;
+  background: #f4f1e6; border-radius: 6px; padding: 8px 12px; margin: 10px 0 4px; }
+body.sheet .qp-item { grid-template-columns: 2.2em 1fr auto; border-bottom: 1px dashed #ddd6c2; border-radius: 0; }
+body.sheet .qp-item .qp-audio { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+body.sheet .qp-audio audio { height: 26px; margin: 0; max-width: 220px; }
+body.sheet .en { color: #777; font-size: .85rem; margin: 2px 0 0; }
+.no-print-head { max-width: 860px; margin: 0 auto; padding: 14px 4px 6px; }
+.no-print-head .tools { display: flex; gap: 16px; align-items: center; margin: 0; }
+.no-print-head button { font: inherit; padding: 8px 16px; border-radius: 10px; border: 2px solid #1d3f9e; background: #1d3f9e; color: #fff; cursor: pointer; }
+.said { color: #666; font-family: system-ui, sans-serif; font-size: .75rem; }
+.noans { color: #999; font-style: italic; margin: 4px 0; }
+@media print {
+  body.sheet { background: #fff; }
+  .no-print-head, .qp-audio, .sheet-audit a { display: none !important; }
+  body.sheet main.sheet-paper { box-shadow: none; border: 0; padding: 0; max-width: none; }
+  .qp-item { break-inside: avoid; }
+}

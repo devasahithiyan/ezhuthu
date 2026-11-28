@@ -47,7 +47,7 @@ _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (ReplayError, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -161,7 +161,7 @@ def config():
     if tts.engine() is None:
         notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
                      "which in Chrome on macOS may not speak Tamil.")
-    return {"tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
+    return {"paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
             "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
             "teacher_pin": bool(TEACHER_PIN)}
 
@@ -197,16 +197,32 @@ def q_text(q: dict, lang: str) -> str:
     return q.get(f"text_{lang}") or q.get("text_ta") or q.get("text_en", "")
 
 
+def choices_for(paper_: dict, answers: list, lang: str) -> dict:
+    """The option each 'choose' answer picks, worked out from the student's recorded words."""
+    out = {}
+    for i, q in enumerate(paper_["questions"]):
+        if q.get("type") == "choose" and i < len(answers) and answers[i]:
+            k = resolve_choice(" ".join(answers[i]), [o.get(lang) or o.get("ta", "") for o in q.get("options", [])])
+            if k is not None:
+                out[str(i)] = k
+    return out
+
+
 def load_paper(paper_id: str) -> dict:
     d = read_json(paper_path(paper_id))
     d["id"] = paper_id
     return d
 
 
+# Building papers by dictation is in development: off unless PAPER_BUILDER=1. For now the school
+# uses the one bundled paper, in Tamil or English.
+PAPER_BUILDER = os.environ.get("PAPER_BUILDER", "").strip() == "1"
+
+
 @app.get("/api/papers")
 def papers():
     out = []
-    for folder in (BUILTIN_PAPERS, USER_PAPERS):
+    for folder in (BUILTIN_PAPERS, USER_PAPERS) if PAPER_BUILDER else (BUILTIN_PAPERS,):
         for p in sorted(folder.glob("*.json")):
             d = read_json(p)
             out.append({"id": p.stem, "title": d["title"], "title_en": d.get("title_en", ""),
@@ -230,7 +246,9 @@ class PaperIn(BaseModel):
 
 @app.post("/api/papers")
 def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
-    """Teacher builds a paper from dictated text (one question per line)."""
+    """Teacher builds a paper from dictated text (one question per line). In development."""
+    if not PAPER_BUILDER:
+        raise HTTPException(403, "building papers is in development")
     require_teacher(x_teacher_pin or ezpin)
     try:
         p = build_paper(body.title, body.minutes, body.text, body.lang)
@@ -363,6 +381,8 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
     if p.exists():
         s = read_json(p)
         out.update({k: s[k] for k in ("answers", "events", "finished", "q") if k in s})
+        if "answers" in s:
+            out["choices"] = choices_for(load_paper(cfg["paper_id"]), s["answers"], cfg.get("lang", "ta"))
     return out
 
 
@@ -412,6 +432,8 @@ class TextIn(BaseModel):
     pending: str = Field("", max_length=300)  # the yes/no question being answered, if any
     action: str = Field("", max_length=20)  # what a pending yes/no question is about
     lang: Literal["ta", "en"] = "ta"  # exam language
+    qtype: Literal["blank", "choose", "short", "long"] = "short"  # the current question's type
+    options: list[str] = Field(default_factory=list, max_length=6)  # its options, for "choose"
 
 
 class CleanIn(BaseModel):
@@ -513,6 +535,12 @@ def intent(body: TextIn):
     right command for the "did you mean" question. It never writes or changes answer text, and
     it can never submit the exam."""
     it = parse_intent(body.text, body.state)
+    choice = None
+    if body.state == "answer" and body.qtype == "choose":
+        choice = resolve_choice(body.text, [o[:120] for o in body.options])
+        if it is None and choice is not None:  # "B", "option B", "ஆ", "acid": the answer, at once
+            return {"intent": None, "edit": None, "reply": None, "near_command": None, "source": "rules",
+                    "choice": choice}
     edit = direct_edit(body.text) if it is None and body.state == "answer" else None
     near = near_command(body.text) if it is None and edit is None else None
     reply = confirm_reply(body.text, body.action) if body.state == "confirm" else None
@@ -522,7 +550,8 @@ def intent(body: TextIn):
     if body.state == "answer" and it is None and edit is None and short and engines.groq_enabled():
         # Any short phrase: let the model understand it, however it is worded
         # ("இன்னொரு கேள்விக்கு போகலாமா" = next question).
-        g = engines.groq_understand(body.text, "answer", body.question, lang=body.lang)
+        g = engines.groq_understand(body.text, "answer", body.question, lang=body.lang, qtype=body.qtype,
+                                    options=body.options)
         if g:
             source = "groq"
             if g["kind"] == "answer":
@@ -540,7 +569,9 @@ def intent(body: TextIn):
         g = engines.groq_understand(body.text, "confirm", body.question, body.pending, lang=body.lang)
         if g and g["kind"] == "reply" and g["reply"] in ("yes", "no"):
             reply, source = {"reply": g["reply"], "rest": ""}, "groq"
-    return {"intent": it, "edit": edit, "reply": reply, "near_command": near, "source": source}
+    if body.qtype in ("blank", "choose") and near == "chatter" and len(body.text.split()) <= 3:
+        near = None  # one or two words are a normal answer to a blank or a choice question
+    return {"intent": it, "edit": edit, "reply": reply, "near_command": near, "source": source, "choice": choice}
 
 
 @app.post("/api/command")
@@ -690,7 +721,16 @@ def render_text(paper_: dict, s: dict, utts: dict) -> str:
     for i, q in enumerate(paper_["questions"]):
         lines.append(f"{i + 1}. {q_text(q, lang)} ({q['marks']})")
         ans = s["answers"][i]
-        lines += [f"   {j + 1}) {t}" for j, t in enumerate(ans)] or ["   (no answer)"]
+        if q.get("type") == "choose":
+            opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
+            lines.append("   " + "   ".join(f"({option_letter(j, lang)}) {o}" for j, o in enumerate(opts)))
+            k = resolve_choice(" ".join(ans), opts) if ans else None
+            lines.append(f"   Answer: ({option_letter(k, lang)}) {opts[k]}   [said: {' '.join(ans)}]" if k is not None
+                         else f"   Answer: {' '.join(ans)}" if ans else "   (no answer)")
+        elif q.get("type") == "blank":
+            lines.append(f"   Answer: {' '.join(ans).rstrip('.?!।')}" if ans else "   (no answer)")
+        else:
+            lines += [f"   {j + 1}) {t}" for j, t in enumerate(ans)] or ["   (no answer)"]
         lines.append("")
     if not s["integrity"]["ok"]:
         lines += ["Audit problems:"] + [f" - {p}" for p in s["integrity"]["problems"]]
@@ -753,23 +793,54 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
     except ReplayError:
         sources = {}
     adir = session_dir(sid) / "audio"
-    rows, total, recorded = [], 0, 0
-    for i, q in enumerate(paper_["questions"]):
-        items = []
-        for j, t in enumerate(s["answers"][i]):
-            srcs = sources.get(i, [])
-            src = srcs[j] if j < len(srcs) else None
-            total += 1
-            if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists():
-                recorded += 1
-                play = f' <audio controls preload="none" src="/api/session/{e(sid)}/audio/{e(src)}{e(qs)}"></audio>'
+    total, recorded = 0, 0
+    letters = (lambda k: option_letter(k, lang))
+    secs = paper_.get("sections") or [{"id": None, "title_ta": "", "title_en": ""}]
+
+    def audio_for(i, j):
+        nonlocal total, recorded
+        srcs = sources.get(i, [])
+        src = srcs[j] if j < len(srcs) else None
+        total += 1
+        if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists():
+            recorded += 1
+            return f'<audio controls preload="none" src="/api/session/{e(sid)}/audio/{e(src)}{e(qs)}"></audio>'
+        return '<span class="norec">no recording</span>'
+
+    rows = []
+    for sec in secs:
+        qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]
+        if not qlist:
+            continue
+        if sec.get("title_ta") or sec.get("title_en"):
+            rows.append(f'<h3 class="qp-sec">{e(sec.get("title_en" if lang == "en" else "title_ta", ""))}</h3>')
+        for i, q in qlist:
+            ans = s["answers"][i]
+            kind = q.get("type", "short")
+            other = q.get("text_en", "") if lang == "ta" else q.get("text_ta", "")
+            qtext = e(q_text(q, lang))
+            plays = "".join(audio_for(i, j) for j in range(len(ans)))
+            if kind == "blank":
+                word = " ".join(ans).rstrip(".?!।")
+                fill = f'<span class="hw fill">{e(word)}</span>' if word else '<span class="gap"></span>'
+                body = f'<p class="qp-q">{re.sub(r"_{3,}", lambda _m: fill, qtext, count=1)}</p>'
+            elif kind == "choose":
+                opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
+                k = resolve_choice(" ".join(ans), opts) if ans else None
+                lis = "".join(f'<li class="{"chosen" if k == j else ""}"><span class="let">({letters(j)})</span> {e(o)}</li>'
+                              for j, o in enumerate(opts))
+                said = f' <span class="said">(said: “{e(" ".join(ans))}”)</span>' if ans else ""
+                body = (f'<p class="qp-q">{qtext}</p><ol class="qp-opts">{lis}</ol>' +
+                        (f'<p class="hw ans-line">{"Answer" if lang == "en" else "விடை"}: ({letters(k)}) {e(opts[k])}{said}</p>'
+                         if k is not None else (f'<p class="hw ans-line">{e(" ".join(ans))}</p>' if ans else
+                                                '<p class="noans">No answer</p>')))
             else:
-                play = ' <span class="norec">no recording</span>'
-            items.append(f"<li>{e(t)}{play}</li>")
-        ans = "".join(items) or "<li><em>No answer</em></li>"
-        other = q.get("text_en", "") if lang == "ta" else q.get("text_ta", "")
-        rows.append(f"<section><h2>{i + 1}. {e(q_text(q, lang))} <small>({q['marks']})</small></h2>"
-                    f"<p class='en'>{e(other)}</p><ol>{ans}</ol></section>")
+                n_lines = max(6 if kind == "long" else 3, len(ans))
+                lines = "".join(f'<p class="hw">{e(ans[j]) if j < len(ans) else "&nbsp;"}</p>' for j in range(n_lines))
+                body = f'<p class="qp-q">{qtext}</p><div class="ruled">{lines}</div>'
+            rows.append(f'<article class="qp-item"><span class="qp-n">{i + 1}.</span><div class="qp-body">{body}'
+                        f'<p class="en">{e(other)}</p></div><span class="qp-m">({q["marks"]})</span>'
+                        f'<div class="qp-audio">{plays}</div></article>')
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
     has_audio = recorded > 0
     status = (f"Audit check passed: every word on this sheet was received by the server through the "
@@ -780,25 +851,32 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
               "Do not accept it without checking.")
     when = fmt_time(s.get("started_server"))
     extra = []
-    if s.get("student"):
-        extra.append(e(s["student"]))
     if s.get("minutes"):
         extra.append(f"{s['minutes']} min allowed")
     if s.get("auto_submitted"):
         extra.append("auto-submitted when time ran out")
-    return f"""<!doctype html><html lang="ta"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Answer sheet</title>
+    title = (paper_.get("title_en") or paper_["title"]) if lang == "en" else paper_["title"]
+    marks = sum(q.get("marks", 0) for q in paper_["questions"])
+    answered = sum(1 for a in s["answers"] if a)
+    return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Answer paper · {e(s.get('student') or sid)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap">
 <link rel="stylesheet" href="/static/style.css"></head><body class="sheet">
-<header><h1>{e(paper_['title'])}</h1><p class="en">{e(paper_.get('title_en', ''))}</p>
-<p>{e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p>
-<p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
+<header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
+<a href="/teacher">Teacher page</a></p></header>
+<main class="qpaper sheet-paper">
+<header class="qp-head"><p class="qp-title">{e(title)}</p>
+<p class="qp-meta">{'Student' if lang == 'en' else 'மாணவர்'}: <span class="hw">{e(s.get('student') or '—')}</span> ·
+{'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
+<p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>
+<section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
 <p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
     'No recordings were kept for this session (Chrome speech mode, or microphone access was refused). The words were received through the input box, so the invigilator must confirm they were spoken by the student.'}</p>
 <p><a href="/api/session/{e(sid)}/file/answer_sheet.txt{e(qs)}">Download answer sheet</a> ·
 <a href="/api/session/{e(sid)}/file/audit.jsonl{e(qs)}">Audit log</a> ·
-<a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Server's utterance record</a> ·
-<a href="/teacher">Teacher page</a></p></header>
-<main>{''.join(rows)}</main></body></html>"""
+<a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Server's utterance record</a></p></section>
+{''.join(rows)}</main></body></html>"""
 
 
 @app.get("/healthz", response_class=PlainTextResponse)

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("PAPER_BUILDER", "1")  # in development: off in the product, tested here
     monkeypatch.delenv("WISPR_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN"):
@@ -46,7 +47,7 @@ def save(c, sid, h, answers, events, finished=False):
 
 
 def blank():
-    return [[] for _ in range(6)]
+    return [[] for _ in range(10)]  # the bundled paper has 10 questions
 
 
 def test_starts_without_keys_and_says_so(client):
@@ -220,7 +221,7 @@ def test_reads_need_key_or_teacher_pin(client, monkeypatch):
     c, m = client
     sid, h = setup(c)
     u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
-    save(c, sid, h, [u["sentences"]] + [[]] * 5, [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    save(c, sid, h, [u["sentences"]] + [[]] * 9, [{"type": "dictate", "q": 0, "u": u["uid"]}])
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")
     assert c.get(f"/sheet/{sid}").status_code == 401
     assert c.get(f"/sheet/{sid}", params={"pin": "4321"}).status_code == 401  # never via the URL
@@ -272,7 +273,7 @@ def test_teacher_pin_cookie_works_for_sheets(client, monkeypatch):
     c, m = client
     sid, h = setup(c)
     u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
-    save(c, sid, h, [u["sentences"]] + [[]] * 5, [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    save(c, sid, h, [u["sentences"]] + [[]] * 9, [{"type": "dictate", "q": 0, "u": u["uid"]}])
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")
     c.cookies.set("ezpin", "4321")
     assert c.get(f"/sheet/{sid}").status_code == 200
@@ -323,7 +324,7 @@ def test_groq_understands_short_phrases(client, monkeypatch):
     }
     calls = []
 
-    def fake(text, situation, question="", pending="", lang="ta"):
+    def fake(text, situation, question="", pending="", **kw):
         calls.append(text)
         return answers.get(text)
     monkeypatch.setattr(m.engines, "groq_understand", fake)
@@ -414,3 +415,32 @@ def test_mac_voice_listing(monkeypatch):
                "Eddy (English (UK)) en_GB    # Hello! My name is Eddy.\n")
     monkeypatch.setattr(tts, "_mac_voices", lambda: listing)
     assert tts.mac_voice("ta") == "Vani" and tts.mac_voice("en") == "Aman"
+
+
+def test_paper_builder_is_locked_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("PAPER_BUILDER", "")
+    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN"):
+        monkeypatch.setenv(k, "")
+    import importlib
+    import app.main as m
+    importlib.reload(m)
+    c = TestClient(m.app)
+    assert c.post("/api/papers", json={"title": "T", "text": "q"}).status_code == 403
+    assert [p["id"] for p in c.get("/api/papers").json()] == ["class10_science"]
+    assert c.get("/api/config").json()["paper_builder"] is False
+
+
+def test_choice_answers(client):
+    c, _ = client
+    opts = ["acid", "base", "salt", "water"]
+    ask = lambda t, **k: c.post("/api/intent", json={"text": t, "state": "answer", "qtype": "choose",
+                                                     "options": opts, "lang": "en", **k}).json()
+    assert ask("B")["choice"] == 1 and ask("B")["intent"] is None
+    assert ask("option C")["choice"] == 2
+    assert ask("acid")["choice"] == 0
+    assert ask("next question")["intent"]["intent"] == "next"  # commands still work
+    assert ask("I am not sure")["choice"] is None
+    ta = c.post("/api/intent", json={"text": "ஆ", "state": "answer", "qtype": "choose",
+                                     "options": ["அமிலம்", "காரம்", "உப்பு", "நீர்"]}).json()
+    assert ta["choice"] == 1

@@ -551,6 +551,56 @@ def parse_command(text: str):
     return {"op": op, "target": target} if target else None
 
 
+# ---------------------------------------------------------------- choose-the-answer questions
+LETTERS_EN = ["a", "b", "c", "d", "e"]
+LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ"]  # the letters Tamil Nadu papers use for options
+LETTER_SOUNDS = {"ay": 0, "bee": 1, "be": 1, "see": 2, "sea": 2, "cee": 2, "dee": 3, "di": 3, "ee": 4,
+                 "ஏ": 0, "பி": 1, "சி": 2, "டி": 3}
+CHOICE_FILLERS = {"option", "options", "answer", "is", "the", "my", "it", "its", "it's", "choice", "letter",
+                  "i", "choose", "pick", "select", "think", "one", "விடை", "என்", "பதில்", "ஆப்ஷன்",
+                  "தேர்வு", "சரியான", "எழுத்து", "சொல்கிறேன்", "is", "number", "எண்", "correct", "that"}
+
+
+CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", "change", "to", "make", "instead",
+                     "இல்லை", "இல்ல", "மாத்து", "மாற்று", "மாத்துங்க", "சாரி", "ஸாரி"}
+
+
+def option_letter(i: int, lang: str = "ta") -> str:
+    return (LETTERS_EN[i].upper() if lang == "en" else LETTERS_TA[i]) if i < 5 else str(i + 1)
+
+
+def resolve_choice(text: str, options: list):
+    """Which option a spoken answer picks, or None. Tries, in order: the option's own words
+    ("acid", "நிலைமம்"), a letter said alone ("B", "option B", "ஆ", "பி"), then an ordinal
+    ("the second one", "இரண்டாவது"). The option's words win, so "4" picks the option "4"."""
+    as_digit = lambda w: str(CARD[w]) if w in CARD else w  # "four" matches the option "4"
+    toks = [w for w in words(text) if w not in FILLER_TOKENS]
+    if not toks or not options:
+        return None
+    dtoks = [as_digit(w) for w in toks]
+    opts = [[as_digit(w) for w in words(o)] for o in options]
+    exact = [i for i, o in enumerate(opts) if o and o == [w for w in dtoks if w not in CHOICE_FILLERS]]
+    if len(exact) == 1:
+        return exact[0]
+    inside = [i for i, o in enumerate(opts) if o and all(w in dtoks for w in o)]
+    if len(inside) == 1 and len(toks) <= 8:
+        return inside[0]
+    core = [w for w in toks if w not in CHOICE_FILLERS]
+    if len(core) > 1 and set(core[:-1]) <= CHOICE_CORRECTION | set(LETTERS_EN) | set(LETTERS_TA):
+        core = core[-1:]  # "no, I mean option A", "B இல்ல அ": the last letter said is the answer
+    if len(core) == 1:
+        w = core[0].strip("()")
+        for table in (LETTERS_EN, LETTERS_TA):
+            if w in table and table.index(w) < len(options):
+                return table.index(w)
+        if w in LETTER_SOUNDS and LETTER_SOUNDS[w] < len(options):
+            return LETTER_SOUNDS[w]
+        n = ordinal(w) if not re.match(r"^\d", w) else None
+        if n is not None and 1 <= n <= len(options):
+            return n - 1
+    return None
+
+
 # ---------------------------------------------------------------- audit log integrity
 class ReplayError(ValueError):
     pass

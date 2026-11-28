@@ -2,6 +2,8 @@
 // Keep all spoken wording here so a Tamil speaker can review it in one place.
 
 const bare = (s) => s.replace(/[.?!।]+$/, "");
+export const LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ"];
+export const LETTERS_EN = ["A", "B", "C", "D", "E"];
 const numbered = (sents, from = 1) =>
   sents.map((s, i) => `வாக்கியம் ${from + i}: ${s}`).join(" ");
 const numberedEn = (sents, from = 1) =>
@@ -52,16 +54,49 @@ export const P = {
       en: `Sentence ${n}, spelled out. ` + ws.map((w, i) => `Word ${i + 1}: ${w} (${letters(w)})`).join(" "),
     };
   },
-  question: (i, q, input) => ({
-    // The question itself is NOT used for echo removal: students often restate the question.
-    echo: input === "wispr-app" ? "தயாரானதும் விஸ்பர் விசையை அழுத்திப் பேசுங்கள்." : null,
-    ta: `கேள்வி ${i}. ${q.text_ta} ${q.marks} மதிப்பெண்கள். ` + (input === "wispr-app"
-      ? "தயாரானதும் விஸ்பர் விசையை அழுத்திப் பேசுங்கள்."
-      : "பதில் சொல்லத் தயாரானதும் பட்டனை அழுத்திப் பேசுங்கள்."),
-    en: `Question ${i}. ${q.text_en || ""} ${q.marks} marks. ` + (input === "wispr-app"
-      ? "Hold the Wispr key and speak when you are ready."
-      : "Hold the button and speak when you are ready."),
+  question: (i, q, input) => {
+    const type = q.type || "short";
+    const blankTa = (t) => (t || "").replace(/\s*_{3,}\s*/g, " கோடிட்ட இடம் ");
+    const blankEn = (t) => (t || "").replace(/\s*_{3,}\s*/g, " blank ");
+    const opts = q.options || [];
+    const optsTa = opts.map((o, k) => `${LETTERS_TA[k]}, ${o.ta}.`).join(" ");
+    const optsEn = opts.map((o, k) => `${LETTERS_EN[k]}, ${o.en}.`).join(" ");
+    const marksTa = q.marks === 1 ? "1 மதிப்பெண்." : `${q.marks} மதிப்பெண்கள்.`;
+    const marksEn = q.marks === 1 ? "1 mark." : `${q.marks} marks.`;
+    const howTa = type === "choose" ? "சரியான விடையின் எழுத்தைச் சொல்லுங்கள், உதாரணம் ஆ."
+      : type === "blank" ? "கோடிட்ட இடத்திற்கான சொல்லைச் சொல்லுங்கள்."
+      : input === "wispr-app" ? "தயாரானதும் விஸ்பர் விசையை அழுத்திப் பேசுங்கள்."
+      : "பதில் சொல்லத் தயாரானதும் பட்டனை அழுத்திப் பேசுங்கள்.";
+    const howEn = type === "choose" ? "Say the letter of the right answer, for example B."
+      : type === "blank" ? "Say the word that fills the blank."
+      : input === "wispr-app" ? "Hold the Wispr key and speak when you are ready."
+      : "Hold the button and speak when you are ready.";
+    return {
+      // The question itself is NOT used for echo removal: students often restate the question.
+      echo: input === "wispr-app" ? howTa : null,
+      ta: `கேள்வி ${i}. ${blankTa(q.text_ta)}` + (opts.length ? ` விடைகள்: ${optsTa}` : "") + ` ${marksTa} ${howTa}`,
+      en: `Question ${i}. ${blankEn(q.text_en)}` + (opts.length ? ` Options: ${optsEn}` : "") + ` ${marksEn} ${howEn}`,
+    };
+  },
+  section: (sec, count, marks) => ({
+    ta: `${sec.title_ta}. ${count} கேள்விகள், ஒவ்வொன்றுக்கும் ${marks} மதிப்பெண்.`,
+    en: `${sec.title_en}. ${count} questions, ${marks} ${marks === 1 ? "mark" : "marks"} each.`,
   }),
+  chose: (k, o) => ({
+    student: true,
+    ta: `நீங்கள் தேர்ந்தெடுத்தது ${LETTERS_TA[k]}: ${o.ta}. மாற்ற வேறு எழுத்தைச் சொல்லுங்கள்.`,
+    en: `You chose ${LETTERS_EN[k]}: ${o.en}. Say another letter to change it.`,
+  }),
+  whichOption: (n) => ({
+    ta: `எந்த விடை என்று புரியவில்லை. ${LETTERS_TA.slice(0, n).join(", ")} என்று ஒரு எழுத்தைச் சொல்லுங்கள்.`,
+    en: `I did not catch which option. Say one letter: ${LETTERS_EN.slice(0, n).join(", ")}.`,
+  }),
+  filled: (w) => ({
+    student: true,
+    ta: `கோடிட்ட இடத்தில் எழுதியது: ${bare(w)}. மாற்ற வேறு சொல்லைச் சொல்லுங்கள்.`,
+    en: `Blank filled with: ${bare(w)}. Say another word to change it.`,
+  }),
+  noChoiceYet: { ta: "இந்தக் கேள்விக்கு இன்னும் விடை தேர்ந்தெடுக்கவில்லை.", en: "You have not chosen an answer for this question yet." },
   heard: (sents, from) => ({
     student: true,
     ta: `நான் கேட்டது. ${numbered(sents, from)}`,

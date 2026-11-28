@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ezhuthu · எழுத்து</title>
   <meta name="description" content="Write your exam by voice, in Tamil or English, without a scribe.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-state="welcome">
@@ -35,7 +37,9 @@
       <h2 id="qta" lang="ta"></h2>
       <p id="qen" class="en"></p>
       <h3>Answer <small>(every sentence below was spoken by the student)</small></h3>
-      <ol id="answer" lang="ta" class="answer"></ol>
+      <ol id="answer" lang="ta" class="answer hw"></ol>
+      <h3 class="qp-label">Question paper <small>(answers as written by voice)</small></h3>
+      <div id="paper-view" class="qpaper" aria-hidden="true"></div>
     </section>
 
     <section class="voice">

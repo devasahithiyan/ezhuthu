@@ -10,7 +10,7 @@
   <header class="top">
     <div>
       <h1>எழுத்து <span>Teacher / invigilator</span></h1>
-      <p class="tag">Set up a scribe-free exam in Tamil or English, build a paper by dictation, and check answer sheets.</p>
+      <p class="tag">Set up a scribe-free exam in Tamil or English, then read each student's answer paper.</p>
     </div>
     <div class="meta"><a href="/">Student screen</a></div>
   </header>
@@ -50,26 +50,15 @@
       <p class="hint">The student's screen opens. Hand the device over: the student presses space once and does everything else by voice.</p>
     </section>
 
-    <section class="card">
-      <h2>2 · Build a paper by dictation</h2>
-      <p class="hint">Click in the box and dictate with Wispr Flow, one question per line:
-        <code>question | marks | key terms, comma separated</code>. Key terms help speech recognition.</p>
-      <label>Paper language
-        <select id="plang">
-          <option value="ta">தமிழ் · Tamil</option>
-          <option value="en">English</option>
-        </select>
-      </label>
-      <label>Title <input id="ptitle" maxlength="200" placeholder="பத்தாம் வகுப்பு அறிவியல் — அலகுத் தேர்வு"></label>
-      <label>Minutes <input id="pminutes" type="number" min="1" max="300" value="20"></label>
-      <textarea id="ptext" rows="8" lang="ta" placeholder="ஒளிச்சேர்க்கை என்றால் என்ன? | 2 | ஒளிச்சேர்க்கை, பச்சையம்
-ஓம் விதியைக் கூறுக. | 2 | மின்னோட்டம், மின்னழுத்தம்"></textarea>
-      <button id="psave">Save paper</button>
-      <p id="pmsg" class="hint" role="status"></p>
+    <section class="card locked" aria-disabled="true">
+      <h2>2 · Build your own question paper <span class="soon">In development</span></h2>
+      <p class="hint">Soon teachers will dictate their own papers with Wispr Flow: fill in the blanks, choose the
+        answer, short and long answers. For now every exam uses the bundled Class 10 Science paper, in Tamil
+        or English (10 questions in 4 sections: fill in the blanks, choose the answer, 2-mark and 5-mark answers; 20 marks).</p>
     </section>
 
     <section class="card wide">
-      <h2>3 · Answer sheets</h2>
+      <h2>3 · Answer papers <small class="hint">submitted papers appear here; open one to read, replay or print it</small></h2>
       <table>
         <thead><tr><th>Started</th><th>Student</th><th>Paper</th><th>Mode</th><th>Answered</th><th>Integrity</th><th></th></tr></thead>
         <tbody id="rows"><tr><td colspan="7">Loading…</td></tr></tbody>

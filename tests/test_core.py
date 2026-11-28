@@ -497,3 +497,32 @@ def test_clear_confirm_replies():
     assert confirm_reply("no keep it", "clear")["reply"] == "no"
     assert confirm_reply("ஆமா நீக்குங்க", "clear")["reply"] == "yes"
     assert confirm_reply("வேண்டாம்", "clear")["reply"] == "no"
+
+
+# ---------------------------------------------------------------- choose-the-answer questions
+from app.scribe_core import resolve_choice  # noqa: E402
+
+EN_OPTS, TA_OPTS, NUM_OPTS = ["acid", "base", "salt", "water"], ["அமிலம்", "காரம்", "உப்பு", "நீர்"], ["2", "3", "4", "5"]
+
+
+@pytest.mark.parametrize("text,opts,want", [
+    ("B", EN_OPTS, 1), ("option B.", EN_OPTS, 1), ("b)", EN_OPTS, 1), ("Bee", EN_OPTS, 1), ("acid", EN_OPTS, 0),
+    ("It is acid.", EN_OPTS, 0), ("the second one", EN_OPTS, 1), ("no I mean option A", EN_OPTS, 0),
+    ("change it to C", EN_OPTS, 2), ("sorry, D", EN_OPTS, 3), ("ஆ", TA_OPTS, 1), ("பி", TA_OPTS, 1),
+    ("இரண்டாவது", TA_OPTS, 1), ("காரம்", TA_OPTS, 1), ("விடை அமிலம்", TA_OPTS, 0), ("B இல்ல அ", TA_OPTS, 0),
+    ("4", NUM_OPTS, 2), ("four", NUM_OPTS, 2), ("C", NUM_OPTS, 2),
+    ("I am not sure", EN_OPTS, None), ("acid and base", EN_OPTS, None), ("next question", EN_OPTS, None), ("no", EN_OPTS, None),
+])
+def test_resolve_choice(text, opts, want):
+    assert resolve_choice(text, opts) == want
+
+
+def test_bundled_paper_has_sections_and_types():
+    secs = {s["id"]: s["type"] for s in PAPER["sections"]}
+    assert secs == {"A": "blank", "B": "choose", "C": "short", "D": "long"}
+    for q in PAPER["questions"]:
+        assert q["section"] in secs and q["type"] == secs[q["section"]] and q["text_ta"] and q["text_en"]
+        if q["type"] == "blank":
+            assert "____" in q["text_ta"] and "____" in q["text_en"]
+        if q["type"] == "choose":
+            assert len(q["options"]) == 4 and all(o["ta"] and o["en"] for o in q["options"])

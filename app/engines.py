@@ -131,6 +131,9 @@ Situations:
   running ("தொடங்கு", "start pannalaama"), thinking aloud ("ம்ம்", "ஒரு நிமிஷம் யோசிக்கிறேன்"),
   talking to someone else, remarks about what they will do ("I will repeat the answer again",
   "let me think"). Use "chatter" for these; never "answer".
+  question_type: "blank" (fill in the blank), "choose" (pick one option), "short" or "long".
+  In blank and choose questions a single word, a number, a letter (A-D, அ ஆ இ ஈ) or one of the
+  options IS the answer ("answer"), never chatter.
   Questions or requests TO THE APP are commands: "can you summarize my answer so far" = readback.
 - "edit": the student is giving an edit command. op: delete | replace | append | undo;
   target: a sentence number, "last", "current" (this/that sentence) or "end".
@@ -151,13 +154,15 @@ def groq_enabled() -> bool:
     return bool(os.environ.get("GROQ_API_KEY", "").strip())
 
 
-def groq_understand(text: str, situation: str, question: str = "", pending: str = "", lang: str = "ta"):
+def groq_understand(text: str, situation: str, question: str = "", pending: str = "", lang: str = "ta",
+                    qtype: str = "short", options=None):
     """Ask a Groq-hosted model what an unsure phrase meant. Returns a dict (see GROQ_SYSTEM) or
     None on any failure, so the app simply keeps using its rules."""
     key = os.environ.get("GROQ_API_KEY", "").strip()
     if not key:
         return None
     user = json.dumps({"situation": situation, "exam_language": "English" if lang == "en" else "Tamil",
+                       "question_type": qtype, "options": [o[:80] for o in (options or [])][:6],
                        "said": text[:400], "exam_question": question[:300],
                        "pending_question": pending[:200]}, ensure_ascii=False)
     body = {"model": os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b"),

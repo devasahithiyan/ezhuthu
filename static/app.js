@@ -40,10 +40,14 @@ const S = {
   welcomed: false,
   appSpeech: [],
   lang: "ta", // exam language: "ta" or "en" (set by the teacher)
+  choices: {}, // question index -> chosen option (for "choose" questions)
 };
 
 // The question in the exam's language, and the line as it is spoken in that language.
 const qText = (q) => (S.lang === "en" ? q.text_en || q.text_ta : q.text_ta || q.text_en) || "";
+const qType = (q) => (q && q.type) || "short";
+const optTexts = (q) => ((q && q.options) || []).map((o) => (S.lang === "en" ? o.en : o.ta));
+const oneAnswer = (q) => ["choose", "blank"].includes(qType(q)); // a new answer replaces the old one
 const spoken = (line) => (S.lang === "en" ? line.en : line.ta) || line.en || line.ta || "";
 
 // ---------------------------------------------------------------- api
@@ -168,6 +172,52 @@ function render() {
   }
   $("progress").textContent =
     `${S.answers.filter((a) => a.length).length}/${S.answers.length} answered`;
+  renderPaper();
+}
+
+// The whole question paper, as printed, with the student's answers in handwriting: words inside
+// the blanks, the chosen option circled, sentences on ruled lines. Read by sighted invigilators;
+// the student hears everything.
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const LET = (k) => (S.lang === "en" ? ["A", "B", "C", "D", "E"] : ["அ", "ஆ", "இ", "ஈ", "உ"])[k];
+
+function renderPaper() {
+  const box = $("paper-view");
+  if (!box || !S.paper) return;
+  const secs = S.paper.sections && S.paper.sections.length ? S.paper.sections : [{ id: undefined, title_ta: "", title_en: "" }];
+  const total = S.paper.questions.reduce((a, q) => a + (q.marks || 0), 0);
+  let html = `<header class="qp-head"><p class="qp-title">${esc(S.lang === "en" ? S.paper.title_en || S.paper.title : S.paper.title)}</p>` +
+    `<p class="qp-meta">${S.minutes ? `${S.lang === "en" ? "Time" : "நேரம்"}: ${S.minutes} ${S.lang === "en" ? "min" : "நிமிடம்"} · ` : ""}` +
+    `${S.lang === "en" ? "Total marks" : "மொத்த மதிப்பெண்கள்"}: ${total}</p></header>`;
+  for (const sec of secs) {
+    const qs = S.paper.questions.map((q, i) => [q, i]).filter(([q]) => q.section === sec.id);
+    if (!qs.length) continue;
+    if (sec.title_ta || sec.title_en) html += `<h3 class="qp-sec">${esc(S.lang === "en" ? sec.title_en : sec.title_ta)}</h3>`;
+    for (const [q, i] of qs) {
+      const ans = S.answers[i] || [];
+      const type = qType(q);
+      let body;
+      if (type === "blank") {
+        const word = ans.join(" ").replace(/[.?!।]+$/, "");
+        const filled = word ? `<span class="hw fill">${esc(word)}</span>` : `<span class="gap"></span>`;
+        body = `<p class="qp-q">${esc(qText(q)).replace(/_{3,}/, filled)}</p>`;
+      } else if (type === "choose") {
+        const k = S.choices[i];
+        body = `<p class="qp-q">${esc(qText(q))}</p><ol class="qp-opts">` + optTexts(q).map((o, j) =>
+          `<li class="${ans.length && k === j ? "chosen" : ""}"><span class="let">(${LET(j)})</span> ${esc(o)}</li>`).join("") + "</ol>" +
+          (ans.length && k !== undefined ? `<p class="hw ans-line">${S.lang === "en" ? "Answer" : "விடை"}: (${LET(k)}) ${esc(optTexts(q)[k])}</p>` : "");
+      } else {
+        const lines = Math.max(type === "long" ? 6 : 3, ans.length);
+        body = `<p class="qp-q">${esc(qText(q))}</p><div class="ruled">` +
+          Array.from({ length: lines }, (_, j) => `<p class="hw">${ans[j] ? esc(ans[j]) : "&nbsp;"}</p>`).join("") + "</div>";
+      }
+      html += `<article class="qp-item${i === S.q ? " current" : ""}"><span class="qp-n">${i + 1}.</span>` +
+        `<div class="qp-body">${body}</div><span class="qp-m">(${q.marks})</span></article>`;
+    }
+  }
+  box.innerHTML = html;
+  const cur = box.querySelector(".current");
+  if (cur && S.ready) cur.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 // ---------------------------------------------------------------- audit + save
@@ -448,11 +498,13 @@ async function intentOf(text) {
   const q = S.paper ? S.paper.questions[S.q] : null;
   const r = await api("/api/intent", {
     text, state: S.state, action, question: q ? qText(q) : "", lang: S.lang,
+    qtype: qType(q), options: optTexts(q),
     pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
   });
   S.lastNear = r.near_command;
   S.lastEdit = r.edit;
   S.lastReply = r.reply;
+  S.lastChoice = r.choice === undefined ? null : r.choice;
   diag("classified", { state: S.state, intent: r.intent ? r.intent.intent : null, edit: r.edit ? r.edit.op : null,
     near: r.near_command, reply: r.reply ? r.reply.reply : null, source: r.source });
   return r.intent;
@@ -490,12 +542,34 @@ async function startExam() {
 
 async function askQuestion() {
   render();
-  await say(P.question(S.q + 1, S.paper.questions[S.q], S.input));
+  const i = S.q; // fixed now: the line must name this question even if speaking takes a while
+  const q = S.paper.questions[i];
+  const sec = (S.paper.sections || []).find((x) => x.id === q.section);
+  if (sec && S.lastSection !== sec.id) {
+    // entering a new section: say its heading once ("Section B — Choose the correct answer")
+    const inSec = S.paper.questions.filter((x) => x.section === sec.id);
+    await say(P.section(sec, inSec.length, q.marks));
+  }
+  S.lastSection = sec ? sec.id : null;
+  await say(P.question(i + 1, q, S.input));
 }
 
 async function onAnswer(text, force = false) {
   const it = await intentOf(text);
   if (it) return command(it);
+  const q = S.paper.questions[S.q];
+  if (qType(q) === "choose") {
+    // "B", "option B", "ஆ", "the second one", "acid": anything else is asked again, never written
+    if (S.lastChoice === null) return say(P.whichOption(q.options.length));
+    const k = S.lastChoice;
+    const c = await record(text);
+    if (!c.sentences.length || !c.uid) return say(P.notHeard);
+    writeOne(c);
+    S.choices[S.q] = k;
+    render();
+    save();
+    return say(P.chose(k, q.options[k]));
+  }
   if (S.lastEdit && !force) return runEdit(S.lastEdit); // "கடைசி வாக்கியத்தை நீக்கு" said straight away
   if (S.lastNear === "chatter" && !force) {
     // "வணக்கம்", "ஆமாம் சரி": not answer content, so it is only written if the student says yes
@@ -510,6 +584,12 @@ async function onAnswer(text, force = false) {
   // Not a command: it is answer text. The server cleans, guards and records it.
   const c = await record(text);
   if (!c.sentences.length || !c.uid) return say(P.notHeard);
+  if (oneAnswer(q)) {
+    writeOne(c);
+    render();
+    save();
+    return say(P.filled(c.sentences.join(" ")));
+  }
   snapshot(P.descAdded(c.sentences.join(" ")));
   const from = S.answers[S.q].length + 1;
   S.answers[S.q].push(...c.sentences);
@@ -522,14 +602,48 @@ async function onAnswer(text, force = false) {
   await say(S.readback === "brief" ? P.added(from, c.sentences.length) : P.heard(c.sentences, from));
 }
 
+// After an undo or a clear, work out again which option a choice answer now picks.
+async function refreshChoice() {
+  const q = S.paper.questions[S.q];
+  if (qType(q) !== "choose") return;
+  delete S.choices[S.q];
+  if (!S.answers[S.q].length) return;
+  try {
+    const r = await api("/api/intent", { text: S.answers[S.q].join(" "), state: "answer", qtype: "choose",
+      options: optTexts(q), lang: S.lang });
+    if (r.choice !== null && r.choice !== undefined) S.choices[S.q] = r.choice;
+  } catch (_) { /* the sheet works it out on the server anyway */ }
+}
+
+// A blank or a choice holds one answer: a new one replaces the old (recorded as clear + dictate,
+// so the audit replay and undo work exactly as for any other change).
+function writeOne(c) {
+  if (S.answers[S.q].length) {
+    snapshot(P.descCleared(S.answers[S.q].length));
+    log("clear", { n: S.answers[S.q].length });
+    S.answers[S.q] = [];
+  }
+  snapshot(P.descAdded(c.sentences.join(" ")));
+  S.answers[S.q].push(...c.sentences);
+  S.cursor[S.q] = S.answers[S.q].length;
+  log("dictate", { u: c.uid, text: c.sentences.join(" ") });
+}
+
 async function command(it) {
   const n = S.paper.questions.length;
   const sents = S.answers[S.q];
   switch (it.intent) {
     case "repeat":
       return askQuestion();
-    case "readback":
+    case "readback": {
+      const q = S.paper.questions[S.q];
+      if (qType(q) === "choose") {
+        return S.choices[S.q] !== undefined && sents.length ? say(P.chose(S.choices[S.q], q.options[S.choices[S.q]]))
+          : say(P.noChoiceYet);
+      }
+      if (qType(q) === "blank") return sents.length ? say(P.filled(sents.join(" "))) : say(P.emptyAnswer);
       return say(P.readAnswer(S.q + 1, sents));
+    }
     case "edit":
       if (!sents.length) return say(P.emptyAnswer);
       S.fails = 0;
@@ -741,6 +855,7 @@ async function onConfirm(text) {
     return runAfterConfirm();
   }
   apply(p);
+  await refreshChoice();
   setState("answer");
   render();
   save();
@@ -997,6 +1112,7 @@ async function boot() {
 
   S.input = ses.input === "voice" ? "voice" : "wispr-app";
   S.lang = ses.lang === "en" ? "en" : "ta";
+  S.choices = ses.choices || {};
   speaker.lang = S.lang;
   document.documentElement.lang = S.lang;
   document.body.dataset.lang = S.lang;

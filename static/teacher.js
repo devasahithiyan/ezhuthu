@@ -122,5 +122,5 @@ $("lang").addEventListener("change", () => loadPapers());
 $("mode").addEventListener("change", updateHint);
 $("extra").addEventListener("input", updateHint);
 $("start").addEventListener("click", startExam);
-$("psave").addEventListener("click", savePaper);
+if ($("psave")) $("psave").addEventListener("click", savePaper); // paper builder: in development
 loadPapers().then(loadSessions).catch((e) => alert(e.message));
