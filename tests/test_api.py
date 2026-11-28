@@ -12,7 +12,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv("WISPR_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN"):
+        monkeypatch.setenv(k, "")  # set-but-empty: the app's .env loader must not fill them in tests
     import importlib
     import app.main as m
     importlib.reload(m)
