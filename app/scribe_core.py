@@ -285,7 +285,8 @@ CHATTER_WORDS = {"hello", "hi", "hey", "okay", "ok", "yes", "yeah", "yep", "no",
                  "i", "see", "got", "it", "sure", "so", "well", "oh", "ah", "start", "begin", "ready", "am",
                  "வணக்கம்", "ஆமாம்", "ஆமா", "சரி", "ஓகே", "இல்லை", "இல்ல", "சாரி", "நன்றி", "யோசிக்கிறேன்",
                  "தொடங்கு", "ரெடி", "சரிங்க", "ஆமாங்க", "ம்", "ம்ம்", "ஹலோ", "போதும்", "sir", "madam", "ma'am",
-                 "miss", "teacher", "சார்", "மேடம்", "மிஸ்", "டீச்சர்", "good", "morning", "காலை"}
+                 "miss", "teacher", "சார்", "மேடம்", "மிஸ்", "டீச்சர்", "good", "morning", "காலை",
+                 "don", "t", "dont", "know", "not", "sure", "தெரியல", "தெரியாது", "எனக்கு"}
 
 
 APP_TALK = {"last", "final", "many", "are", "did", "does", "hear", "understand", "say", "said", "more", "times",
@@ -564,6 +565,11 @@ def confirm_reply(text: str, action: str = ""):
         return {"reply": "no", "rest": rest if dictation_follows else ""}
     if is_yes and pairs[i:] and pairs[i][1] in ("ஆனா", "ஆனால்", "but"):
         return {"reply": "unclear", "rest": ""}  # "சரி ஆனா அடுத்ததை நீக்குங்க": ask again
+    if is_yes and rest and dictation_follows and (
+            (action == "maybeCommand" and parse_intent(rest, "answer") is not None)
+            or (action in ("delete", "replace", "insert", "undo", "clear") and (
+                direct_edit(rest) is not None or (parse_intent(rest, "answer") or {}).get("intent") in ("undo", "edit", "clear")))):
+        rest = ""  # "Yes, next question" to "did you mean next?", "Yes, delete it": just yes
     if is_yes:
         if action == "finish" and rest:
             return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes
@@ -708,10 +714,10 @@ CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", 
                      "இல்லை", "இல்ல", "மாத்து", "மாற்று", "மாத்துங்க", "சாரி", "ஸாரி"}
 
 
-BLANK_CUES = {"no", "not", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க",
+BLANK_CUES = {"no", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க",
               "இருங்க", "இரு"}
 BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "i", "think", "maybe", "um", "uh", "so", "a", "an", "okay",
-              "ok", "and", "mean", "says", "would", "be", "should", "விடை", "பதில்", "அது", "நினைக்கிறேன்", "என்னன்னா"}
+              "ok", "and", "says", "would", "be", "should", "விடை", "பதில்", "அது", "நினைக்கிறேன்", "என்னன்னா"}
 # words that never make a blank's answer on their own: hedges, remarks, and talk to the app
 BLANK_NOISE = {"i", "am", "im", "not", "sure", "dont", "don", "t", "know", "think", "maybe", "hmm", "um", "uh",
                "what", "was", "the", "question", "is", "it", "that", "right", "correct", "wrong", "said", "say",
@@ -724,6 +730,42 @@ BLANK_NOISE = {"i", "am", "im", "not", "sure", "dont", "don", "t", "know", "thin
 
 BLANK_CLOSING = {"that", "s", "thats", "the", "answer", "is", "my", "final", "it", "right", "correct", "yes",
                  "okay", "ok", "அதுதான்", "பதில்", "தான்", "என்", "அது", "விடை", "சரி", "சரியா"}
+
+
+TA_NEG = {"இல்ல", "இல்லை", "அல்ல", "இல்லீங்க"}
+
+
+def _drop_negated(toks):
+    """Students stress an answer by saying what it is NOT: "Chloroplast, not mitochondria",
+    "hundred, not ninety", "nitrogen not oxygen", "பசுங்கணிகம், மைட்டோகாண்ட்ரியா இல்ல". The "not …"
+    part is dropped, if something else is left ("Not applicable" alone stays as it is)."""
+    clauses, cur = [], []
+    for i, t in enumerate(toks):
+        w = norm(t).replace(" ", "")
+        if w == "not" and cur and not (len(cur) >= 1 and norm(toks[cur[-1]]).replace(" ", "") in ("is", "s", "was", "are")):
+            clauses.append(cur)  # "nitrogen not oxygen": a new clause starts at "not"
+            cur = []
+        cur.append(i)
+        if t[-1] in ".,?!;।":
+            clauses.append(cur)
+            cur = []
+    if cur:
+        clauses.append(cur)
+
+    def negated(cl):
+        ws = [norm(toks[i]).replace(" ", "") for i in cl]
+        k = 0
+        while k < len(ws) - 1 and ws[k] in BLANK_LEAD:  # "It is not volt", "The answer is not volt"
+            k += 1
+        first = ws[k]
+        last = norm(toks[cl[-1]]).replace(" ", "")
+        return first == "not" or (len(cl) >= 2 and last in TA_NEG)
+
+    keep = [i for cl in clauses if not negated(cl) for i in cl]
+    has_content = any(norm(toks[i]).replace(" ", "") not in BLANK_LEAD | BLANK_NOISE for i in keep)
+    if keep and has_content and len(keep) < len(toks):
+        return [toks[i] for i in keep]
+    return toks
 
 
 def blank_answer(raw: str) -> str:
@@ -744,10 +786,11 @@ def blank_answer(raw: str) -> str:
             break
     if not toks:
         return (raw or "").strip()
+    toks = _drop_negated(toks)
     normed = [norm(t).replace(" ", "") for t in toks]
     segs, cur, cue_at = [], [], -1
     for i, t in enumerate(toks):
-        if normed[i] in BLANK_CUES:
+        if normed[i] in BLANK_CUES and not (normed[i] == "mean" and (i == 0 or normed[i - 1] != "i")):
             if cur:
                 segs.append(cur)
             cur = []
@@ -796,7 +839,8 @@ def _answer_head(head: str) -> bool:
     if not head or parse_intent(head, "answer") is not None or is_chatter(head):
         return False
     ws = words(head)
-    return has_content_words(head) or (0 < len(ws) <= 3 and any(token_number(w) is not None for w in ws))
+    letter = 0 < len(ws) <= 2 and ws[-1] in set(LETTERS_EN) | set(LETTERS_TA)  # "A. Next question."
+    return has_content_words(head) or letter or (0 < len(ws) <= 3 and any(token_number(w) is not None for w in ws))
 
 
 def split_trailing_command(text: str):

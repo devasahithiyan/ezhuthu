@@ -356,3 +356,11 @@ Verified from round 16: closing remarks no longer replace blanks; commas keep an
 - **Fixed:** "It is repeated, again." / "…evaporation, slower." lost words: a one-word command only splits after a full stop, never after a comma; "Undo" is never split off.
 - **Fixed:** "அது வந்து பசுங்கணிகம்" kept "வந்து"; trailing trimming cut real answers ("Metre per second", "Switched on", "Group one") — only closing-remark words are trimmed now; "The right answer is…", "It is not volt. It is ohm.", "not volt, it's ohm", "Ohm. No problem." read correctly.
 - **Fixed:** "Yes. Next question." / "No. Next question." in a yes/no dropped the command; it now runs after the reply.
+
+## Round 18 — 79/100, no blockers, no majors (not satisfied: score < 85)
+Verified from round 17: number answers before commands, unpunctuated answer + command, one-word commands only after a full stop, no lost words, blank read-backs, commands after yes/no.
+- **Fixed (regression from 17):** "not" as a correction word turned emphasis into the wrong answer ("Chloroplast. Not mitochondria." → mitochondria; "hundred, not ninety" → ninety). Now a "not …" clause is dropped when something else is left; "It is not volt. It is ohm." → ohm; "Not applicable" stays.
+- **Fixed:** Tamil "பசுங்கணிகம், மைட்டோகாண்ட்ரியா இல்ல" (X, not Y) wrote both; now X.
+- **Fixed:** "A. Next question." lost the choice A ("A" read as the article).
+- **Fixed:** "Yes, next question" to "did you mean next?" moved twice; "Yes, delete it" / "Yes, undo it" started a second confirmation. A yes that repeats the command is just a yes (a different command after yes still runs).
+- **Fixed:** "I don't know. Next question." wrote "I don't know" without asking; it is now small talk (asked first). "Mean free path" kept whole.

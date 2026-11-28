@@ -754,3 +754,36 @@ def test_review17_not_split(text):
 def test_command_after_yes_no_is_kept(text, reply):
     r = confirm_reply(text, "delete")
     assert r["reply"] == reply and r["rest"] == "Next question."
+
+
+# ---------------------------------------------------------------- review 18 fixes
+@pytest.mark.parametrize("raw,want", [
+    ("Chloroplast. Not mitochondria.", "Chloroplast."), ("hundred, not ninety", "hundred"),
+    ("Potential energy, not kinetic energy", "Potential energy"), ("nitrogen not oxygen", "nitrogen"),
+    ("Not applicable", "Not applicable"), ("Mean free path", "Mean free path"),
+    ("பசுங்கணிகம், மைட்டோகாண்ட்ரியா இல்ல", "பசுங்கணிகம்"), ("It is not volt. It is ohm.", "ohm."),
+    ("The answer is not volt, it's ohm.", "ohm."),
+])
+def test_review18_blanks(raw, want):
+    assert blank_answer(raw) == want
+    assert trace_check(raw, blank_answer(raw))[0]
+
+
+@pytest.mark.parametrize("text,lead", [("A. Next question.", "A."), ("A next question", "A")])
+def test_letter_a_before_a_command(text, lead):
+    got = split_trailing_command(text)
+    assert got and got[0] == lead and got[1]["intent"] == "next"
+
+
+def test_i_dont_know_is_asked_about():
+    assert is_chatter("I don't know") and split_trailing_command("I don't know. Next question.") is None
+
+
+@pytest.mark.parametrize("text,action,rest", [
+    ("Yes, next question", "maybeCommand", ""), ("ஆமா, அடுத்த கேள்வி", "maybeCommand", ""),
+    ("Yes, delete sentence three", "delete", ""), ("Yes, undo it", "undo", ""),
+    ("Yes. Next question.", "delete", "Next question."),
+])
+def test_yes_repeating_the_command_is_just_yes(text, action, rest):
+    r = confirm_reply(text, action)
+    assert r["reply"] == "yes" and r["rest"] == rest
