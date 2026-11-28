@@ -283,3 +283,12 @@ def test_session_setup_is_rate_limited_per_address(client, monkeypatch):
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")  # a teacher with the PIN is never blocked
     r = c.post("/api/setup", json={"paper_id": "class10_science"}, headers={"X-Teacher-Pin": "4321"})
     assert r.status_code == 200
+
+
+def test_client_log_is_written(client):
+    c, m = client
+    r = c.post("/api/log", json={"session_id": "none", "page": "/", "events": [{"t": 1, "e": "boot", "d": {"x": 1}}]})
+    assert r.status_code == 200 and r.json()["logged"] == 1
+    files = list((m.SESSIONS / "_logs").glob("*.jsonl"))
+    assert files and '"e": "boot"' in files[0].read_text(encoding="utf-8")
+    assert c.post("/api/log", json={"events": [{}] * 201}).status_code == 422

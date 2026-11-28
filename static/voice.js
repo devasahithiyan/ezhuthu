@@ -1,4 +1,5 @@
 // Speaking (text-to-speech) and the browser speech-recognition fallback.
+import { diag } from "./diag.js";
 
 export class Speaker {
   constructor() {
@@ -13,6 +14,7 @@ export class Speaker {
       const pick = () => {
         const vs = speechSynthesis.getVoices();
         this.voice = vs.find((v) => v.lang && v.lang.toLowerCase().startsWith("ta")) || null;
+        diag("voices", { count: vs.length, tamil: this.voice ? `${this.voice.name} (${this.voice.lang})` : "none" });
         resolve(this.voice);
       };
       if (speechSynthesis.getVoices().length) pick();
@@ -52,8 +54,15 @@ export class Speaker {
         clearTimeout(watchdog);
         resolve();
       };
-      const watchdog = setTimeout(finish, 4000 + (text.length * 150) / this.rate);
-      u.onend = u.onerror = finish;
+      const started = performance.now();
+      const watchdog = setTimeout(() => {
+        diag("tts_watchdog", { text_len: text.length, speaking: speechSynthesis.speaking, pending: speechSynthesis.pending });
+        finish();
+      }, 4000 + (text.length * 150) / this.rate);
+      u.onstart = () => diag("tts_start", { voice: u.voice ? u.voice.name : u.lang, after_ms: Math.round(performance.now() - started) });
+      u.onend = () => { diag("tts_end", { ms: Math.round(performance.now() - started) }); finish(); };
+      u.onerror = (e) => { diag("tts_error", { error: e.error }); finish(); };
+      diag("tts_queue", { voice: u.voice ? u.voice.name : u.lang, text_len: text.length, paused: speechSynthesis.paused });
       this._finish = finish;
       speechSynthesis.speak(u);
     });
@@ -98,6 +107,7 @@ export class BrowserSTT {
       this.rec.onend = () => resolve(this.parts.join(" ").trim());
       this.rec.onerror = (e) => {
         this.error = e.error;
+        diag("stt_error", { error: e.error });
       };
     });
     this.error = null;

@@ -390,6 +390,32 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
     return {**c, "uid": rec["uid"]}
 
 
+class LogIn(BaseModel):
+    session_id: str = Field("none", max_length=40)
+    page: str = Field("", max_length=60)
+    events: list[dict] = Field(..., max_length=200)
+
+
+@app.post("/api/log")
+def client_log(body: LogIn, request: Request):
+    """Diagnostic events from the browser (no answer text), appended to
+    DATA_DIR/_logs/<date>.jsonl so a real session can be analysed afterwards."""
+    sid = body.session_id if SID.fullmatch(body.session_id or "") else "none"
+    d = SESSIONS / "_logs"
+    d.mkdir(exist_ok=True)
+    now = time.time()
+    who = request.client.host if request.client else "?"
+    lines = []
+    for e in body.events:
+        line = json.dumps({"ts": round(now, 3), "sid": sid, "ip": who, "page": body.page[:60], **e},
+                          ensure_ascii=False)
+        if len(line) <= 4000:
+            lines.append(line)
+    with LOCK, open(d / f"{time.strftime('%Y-%m-%d')}.jsonl", "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + ("\n" if lines else ""))
+    return {"ok": True, "logged": len(lines)}
+
+
 @app.post("/api/intent")
 def intent(body: TextIn):
     it = parse_intent(body.text, body.state)

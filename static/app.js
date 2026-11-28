@@ -7,6 +7,7 @@
 import { P, COMMAND_WORDS } from "./prompts_ta.js";
 import { Speaker, BrowserSTT } from "./voice.js";
 import { WavRecorder, beep } from "./recorder.js";
+import { diag, setSession } from "./diag.js";
 
 const $ = (id) => document.getElementById(id);
 const speaker = new Speaker();
@@ -59,6 +60,7 @@ async function api(path, body, timeoutMs = 15000, background = false) {
     }
     return await r.json();
   } catch (e) {
+    diag("api_error", { path, status: e.status || 0, message: String(e.message).slice(0, 120) });
     if (e.status) throw e;
     const err = new Error(`${path}: ${e.name === "AbortError" ? "timed out" : e.message}`);
     err.status = 0;
@@ -136,6 +138,7 @@ async function speakNow(line) {
 }
 
 function setState(st) {
+  if (S.state !== st) diag("state", { from: S.state, to: st, q: S.q + 1 });
   S.state = st;
   const labels = {
     welcome: "Say 'start' / தொடங்கு", answer: "Answering", edit: "Edit: say a command",
@@ -309,7 +312,10 @@ function wireWisprBox() {
     const editable = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     if ((paste || (typing && e.key !== " ")) && !editable) box.focus();
   }, true);
+  box.addEventListener("focus", () => diag("box_focus", {}));
+  box.addEventListener("blur", () => diag("box_blur", { now: document.activeElement ? document.activeElement.tagName : "none" }));
   box.addEventListener("input", () => {
+    if (!settleTimer) diag("box_input_start", { ready: S.ready, begun: S.begun, busy: S.busy, speaking: speaker.speaking });
     // Echo is only possible if the app spoke since the student's previous utterance.
     if (!settleTimer && S.appSpeech.length) S.echoRisk = true;
     S.lastInput = Date.now();
@@ -338,6 +344,7 @@ async function takeUtterance() {
   }
   settleTimer = null;
   let text = box.value.replace(/\s+/g, " ").trim();
+  diag("utterance", { text, words: text ? text.split(" ").length : 0, state: S.state, q: S.q + 1 });
   box.value = "";
   if (!text) return;
   if (S.state === "finished") {
@@ -437,6 +444,8 @@ async function intentOf(text) {
   S.lastNear = r.near_command;
   S.lastEdit = r.edit;
   S.lastReply = r.reply;
+  diag("classified", { state: S.state, intent: r.intent ? r.intent.intent : null, edit: r.edit ? r.edit.op : null,
+    near: r.near_command, reply: r.reply ? r.reply.reply : null });
   return r.intent;
 }
 
@@ -765,6 +774,7 @@ async function finish(timeUp = false) {
 }
 
 async function showFinished(r) {
+  diag("finished", { ok: r ? r.integrity.ok : null });
   setState("finished");
   if (r) { try { localStorage.removeItem(`ezhuthu:${S.sid}`); } catch (_) { /* ignore */ } }
   $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
@@ -832,14 +842,16 @@ function begin() {
 
 async function doBegin() {
   S.begun = true;
+  diag("begin", { input: S.input, mode: S.mode, resumed: !!S.resumed, audio_ctx: typeof AudioContext !== "undefined" });
   window.removeEventListener("keydown", begin, true);
   window.removeEventListener("pointerdown", begin, true);
   $("intro").hidden = true;
   if (S.input === "wispr-app") {
     // Recordings are a bonus: never let a missed microphone prompt block the exam.
     recorder.startRolling()
-      .then(() => { S.rolling = true; })
+      .then(() => { S.rolling = true; diag("mic_ok", {}); })
       .catch((e) => {
+        diag("mic_denied", { name: e && e.name });
         console.warn("no microphone access: recordings will not be kept", e);
         S.rolling = false;
         S.noticeRecOff = true; // told to the student once the welcome has been spoken
@@ -905,9 +917,12 @@ async function loadSession() {
 }
 
 async function boot() {
+  diag("boot", { ua: navigator.userAgent.slice(0, 120), platform: navigator.platform, url_has_session: location.search.includes("session=") });
   S.cfg = await api("/api/config");
   const ses = await loadSession();
   S.sid = ses.id;
+  setSession(ses.id);
+  diag("session", { mode: ses.mode, input: ses.input, minutes: ses.minutes, resumed_events: (ses.events || []).length });
   S.mode = ses.mode;
   S.minutes = ses.minutes;
   S.paper = await api(`/api/papers/${ses.paper_id}`);
@@ -996,6 +1011,7 @@ async function boot() {
 }
 
 boot().catch((e) => {
+  diag("boot_failed", { message: String(e.message).slice(0, 160) });
   console.error(e);
   $("said-en").textContent = "Could not start: " + e.message;
   // a blind student must hear that something is wrong, not face a silent page
