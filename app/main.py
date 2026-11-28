@@ -402,7 +402,8 @@ def sessions(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cooki
         if (d / "session.json").exists():
             s = read_json(d / "session.json")
             row.update({"finished": s.get("finished"), "integrity": s["integrity"]["ok"],
-                        "answered": sum(1 for a in s["answers"] if a), "lang": cfg.get("lang", "ta")})
+                        "answered": sum(1 for a in s["answers"] if a), "total": len(s["answers"]),
+                        "lang": cfg.get("lang", "ta")})
             try:
                 mk = mark_objective(load_paper(cfg["paper_id"]), s["answers"], cfg.get("lang", "ta"))
                 if mk["possible"]:

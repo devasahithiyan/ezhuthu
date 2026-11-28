@@ -47,22 +47,18 @@
       <p class="hint" id="time-hint"></p>
       <label>Student name or roll number (optional) <input id="student" maxlength="80"></label>
       <button id="start" class="primary">Start exam on this device</button>
-      <p class="hint">The student's screen opens. Hand the device over: the student presses space once and does everything else by voice.</p>
+      <p class="hint">The student's screen opens. Hand the device over: the student presses any key once and does everything else by voice. The exam starts by itself.</p>
+      <p class="hint soon-line"><span class="soon">In development</span> Teachers dictating their own papers. For now every exam uses the bundled Class 10 Science paper (Tamil or English · 10 questions · 4 sections · 20 marks).</p>
     </section>
 
-    <section class="card locked" aria-disabled="true">
-      <h2>2 · Build your own question paper <span class="soon">In development</span></h2>
-      <p class="hint">Soon teachers will dictate their own papers with Wispr Flow: fill in the blanks, choose the
-        answer, short and long answers. For now every exam uses the bundled Class 10 Science paper, in Tamil
-        or English (10 questions in 4 sections: fill in the blanks, choose the answer, 2-mark and 5-mark answers; 20 marks).</p>
-    </section>
 
-    <section class="card wide">
-      <h2>3 · Answer papers <small class="hint">submitted papers appear here; open one to read, replay or print it</small></h2>
+    <section class="card answers">
+      <h2>2 · Answer papers <small class="hint">submitted papers appear here; open one to read, replay or print it</small></h2>
       <table>
-        <thead><tr><th>Started</th><th>Student</th><th>Language</th><th>Mode</th><th>Answered</th><th>Objective <small>(provisional)</small></th><th>Integrity</th><th></th></tr></thead>
-        <tbody id="rows"><tr><td colspan="8">Loading…</td></tr></tbody>
+        <thead><tr><th>Started</th><th>Student</th><th>Exam</th><th>Answered</th><th>Objective*</th><th>Status</th><th></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="7">Loading…</td></tr></tbody>
       </table>
+      <p class="hint">* Blanks and choices, marked automatically and provisionally; the teacher confirms. Written answers are marked by the teacher.</p>
     </section>
   </main>
   <script type="module" src="/static/teacher.js"></script>

@@ -245,3 +245,13 @@ body.student .talk { width: 100%; min-height: 64px; font-size: 1rem; }
 .qp-meta.objective { color: #1b1b1b; background: #fff3c4; display: inline-block; padding: 2px 10px; border-radius: 6px; }
 body.sheet a, .no-print-head a { color: #1d3f9e; }
 body.sheet .qp-audio:empty { display: none; }
+/* teacher page: setup on the left, answer papers on the right */
+body.teacher .tgrid { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; }
+@media (max-width: 900px) { body.teacher .tgrid { grid-template-columns: 1fr; } }
+body.teacher .card.answers { overflow-x: auto; }
+.soon-line { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.soon-line .soon { margin: 0 6px 0 0; }
+body.teacher td, body.teacher th { white-space: nowrap; }
+body.teacher tr.done-row td { color: var(--ink); }
+body.teacher tr:not(.done-row) td { color: var(--muted); }
+body.teacher a.open { font-weight: 700; }

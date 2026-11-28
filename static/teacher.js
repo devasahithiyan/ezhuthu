@@ -90,17 +90,19 @@ async function loadSessions() {
   const tb = $("rows");
   tb.innerHTML = "";
   if (!rows.length) {
-    tb.innerHTML = "<tr><td colspan='7'>No sessions yet.</td></tr>";
+    tb.innerHTML = "<tr><td colspan='6'>No answer papers yet. Start an exam on the left.</td></tr>";
     return;
   }
+  // submitted papers first, newest first
+  rows.sort((a, b) => (b.finished ? 1 : 0) - (a.finished ? 1 : 0) || b.created - a.created);
+  const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   for (const r of rows) {
     const tr = document.createElement("tr");
-    const when = new Date(r.created * 1000).toLocaleString();
-    const integ = r.integrity === undefined ? "not started"
-      : r.integrity ? "✔ verified" : "✖ problems";
-    const status = r.finished ? "submitted" : r.integrity === undefined ? "" : "in progress";
-    const cells = [when, r.student || "—", r.lang === "en" ? "English" : "தமிழ்", r.mode, r.answered ?? 0,
-      r.objective || "—", `${integ} ${status}`];
+    if (r.finished) tr.className = "done-row";
+    const status = r.integrity === undefined ? "not started"
+      : !r.integrity ? "✖ check failed" : r.finished ? "✔ submitted" : "… in progress";
+    const cells = [fmt.format(new Date(r.created * 1000)), r.student || "—",
+      `${r.lang === "en" ? "English" : "தமிழ்"} · ${r.mode}`, r.total ? `${r.answered ?? 0}/${r.total}` : "—", r.objective || "—", status];
     for (const c of cells) {
       const td = document.createElement("td");
       td.textContent = c;
@@ -110,7 +112,8 @@ async function loadSessions() {
     if (r.integrity !== undefined) {
       const a = document.createElement("a");
       a.href = `/sheet/${r.id}`;
-      a.textContent = "Answer sheet";
+      a.textContent = "Open paper";
+      a.className = "open";
       td.appendChild(a);
     }
     tr.appendChild(td);
