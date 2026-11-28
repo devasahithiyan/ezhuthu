@@ -908,8 +908,20 @@ def resolve_choice(text: str, options: list):
     ("the second one", "இரண்டாவது"). The option's words win, so "4" picks the option "4"."""
     as_digit = lambda w: str(CARD[w]) if w in CARD else w  # "four" matches the option "4"
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
+    toks = [w[: -len("தான்")] if w.endswith("தான்") and len(w) > len("தான்") + 1 else w for w in toks]  # அமிலம்தான்
     if not toks or not options:
         return None
+    exact_opt = [i for i, o in enumerate(options) if words(o) and words(o) == [w for w in toks if w not in CHOICE_FILLERS]]
+    if len(exact_opt) == 1:
+        return exact_opt[0]  # the option's own words, even "இவை எதுவும் இல்லை"
+    if "not" in toks:  # "Option B is not correct, A is correct": X is the wrong one
+        k = toks.index("not")
+        if k > 0 and toks[k - 1] in ("is", "was", "s") and set(toks[k + 1:k + 3]) & {"correct", "right", "answer", "the"}:
+            j = k + 1
+            while j < len(toks) and toks[j] in ("correct", "right", "the", "answer"):
+                j += 1
+            later = toks[j:]
+            return resolve_choice(" ".join(later), options) if later else None
     if "not" in toks:  # "B, not C" / "It is B, not A": what follows "not" is what it is NOT
         k = toks.index("not")
         before = [w for w in toks[:k] if w not in CHOICE_FILLERS]
@@ -937,6 +949,9 @@ def resolve_choice(text: str, options: list):
     if len(inside) == 1 and len(toks) <= 8:
         return inside[0]
     core = [w for w in toks if w not in CHOICE_FILLERS]
+    if not core and len(toks) >= 2 and toks[-1] == "one" and toks[-2] in ("option", "number", "choice"):
+        if not any(token_number(x) is not None for o in options for x in words(o)):
+            return 0  # "option one" (when no option is itself a number)
     if core in (["last"], ["last", "one"], ["final", "one"], ["கடைசி"], ["கடைசியது"]):
         return len(options) - 1
     if len(core) >= 3 and core[1] in ("for", "as") and core[0] in LETTERS_EN:
@@ -953,14 +968,18 @@ def resolve_choice(text: str, options: list):
         n = ordinal(w) if not re.match(r"^\d", w) else None
         if n is not None and 1 <= n <= len(options):
             return n - 1
+        numeric_opts = any(token_number(x) is not None for o in options for x in words(o))
+        n = token_number(w)
+        if not numeric_opts and n is not None and 1 <= n <= len(options):
+            return n - 1  # "option one", "number two", "ஒன்று" when no option is itself a number
     return None
 
 
 # ---------------------------------------------------------------- provisional marking
-MARK_NEG = {"not", "no", "isn", "never", "அல்ல", "இல்ல", "இல்லை", "கிடையாது", "இல்லாத"}
+MARK_NEG = {"not", "no", "isn", "never", "அல்ல", "இல்ல", "இல்லை", "கிடையாது", "இல்லாத", "இல்லீங்க"}
 MARK_IGNORE = {"the", "a", "an", "in", "inside", "of", "is", "it", "its", "s", "called", "answer", "my", "i", "think",
                "degrees", "degree", "celsius", "c", "per", "unit", "units", "டிகிரி", "செல்சியஸ்", "விடை", "பதில்",
-               "அது", "தான்"}
+               "அது", "தான்", "centigrade", "சென்டிகிரேட்", "ஆகும்", "at", "are", "was"}
 
 
 def _mark_blank(ans: str, accept: list):
@@ -980,7 +999,19 @@ def _mark_blank(ans: str, accept: list):
                   for a in accept for w in words(a))
     core = [w for w in ws if w not in MARK_IGNORE]
     if numeric:
-        return any(core == words(a) for a in accept)
+        if any(core == words(a) for a in accept):
+            return True
+        said = {token_number(w) for w in ws if token_number(w) is not None}
+        if "hundred" in ws or "நூறு" in ws:
+            said = (said - {1}) | {100}  # "one hundred" / "hundred" / "நூறு"
+        want = set()
+        for a in accept:
+            for w in words(a):
+                want.add(100 if w in ("hundred", "நூறு") else token_number(w))
+        want.discard(None)
+        if not said or said - want or {"and", "மற்றும்"} & set(ws):
+            return False  # a different number ("two hundred", "110", "hundred and ten")
+        return None  # the right number with other words ("100 degrees centigrade"): the teacher checks
     covered = set()
     for a in hits:
         aw = words(a)

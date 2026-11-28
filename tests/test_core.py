@@ -868,3 +868,27 @@ def test_choice_negations(text, opts, want):
 @pytest.mark.parametrize("raw,want", [("பசுங்கணிகம் இல்ல", "பசுங்கணிகம் இல்ல"), ("hmm, let me think, chloroplast", "chloroplast")])
 def test_review20_blanks(raw, want):
     assert blank_answer(raw) == want
+
+
+# ---------------------------------------------------------------- review 21 fixes
+@pytest.mark.parametrize("ans,want", [
+    ("100 degrees centigrade", True), ("hundred degree centigrade", True), ("நூறு டிகிரி செல்சியஸ் ஆகும்", True),
+    ("நூறு டிகிரி சென்டிகிரேட்", True), ("water boils at hundred degrees Celsius", None),
+    ("100 degree Celsius at sea level", None), ("two hundred", False), ("hundred and ten", False), ("1000", False),
+])
+def test_number_marking(ans, want):
+    assert _mark_blank(ans, HUNDRED) is want
+
+
+@pytest.mark.parametrize("text,opts,want", [
+    ("Option B is not correct, A is correct", EN_OPTS, 0), ("B is not the answer, A", EN_OPTS, 0),
+    ("Option one", EN_OPTS, 0), ("option number two", EN_OPTS, 1), ("Number two", EN_OPTS, 1), ("ஒன்று", TA_OPTS, 0),
+    ("அமிலம்தான்", TA_OPTS, 0), ("four", NUM_OPTS, 2), ("the fourth one", NUM_OPTS, 3),
+    ("இவை எதுவும் இல்லை", ["ஒன்று", "இரண்டு", "மூன்று", "இவை எதுவும் இல்லை"], 3),
+])
+def test_review21_choices(text, opts, want):
+    assert resolve_choice(text, opts) == want
+
+
+def test_polite_tamil_negation_marks_wrong():
+    assert _mark_blank("பசுங்கணிகம் இல்லீங்க", CHLORO) is False
