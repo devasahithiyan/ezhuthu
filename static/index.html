@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ezhuthu · எழுத்து</title>
-  <meta name="description" content="Write your exam by voice, in Tamil, without a scribe.">
+  <meta name="description" content="Write your exam by voice, in Tamil or English, without a scribe.">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-state="welcome">
   <header class="top">
     <div>
       <h1>எழுத்து <span>Ezhuthu</span></h1>
-      <p class="tag">Write your exam by voice, in Tamil, without a scribe.</p>
+      <p class="tag">Write your exam by voice, in Tamil or English, without a scribe. More Indian languages next.</p>
     </div>
     <div class="meta">
       <span id="mode" class="mode"></span>
@@ -42,7 +42,7 @@
       <p class="state">State: <strong id="state"></strong></p>
       <div id="wispr-panel" class="wispr" hidden>
         <label for="wispr-box">Wispr Flow writes here
-          <small>Hold your Wispr Flow key (fn on Mac) and speak Tamil. In Wispr Flow settings: language Tamil, auto-detect off, styles and auto-edits off.</small>
+          <small id="wispr-how">Hold your Wispr Flow key (fn on Mac) and speak Tamil. In Wispr Flow settings: language Tamil, auto-detect off, styles and auto-edits off.</small>
         </label>
         <textarea id="wispr-box" rows="3" lang="ta" autocomplete="off" spellcheck="false"
           aria-label="Wispr Flow dictation box"></textarea>

@@ -301,9 +301,13 @@ def test_tts_endpoint(client, monkeypatch):
     monkeypatch.setattr(m.tts, "engine", lambda: None)
     assert c.post("/api/tts", json={"text": "வணக்கம்"}).status_code == 204  # browser fallback
     monkeypatch.setattr(m.tts, "engine", lambda: "fake")
-    monkeypatch.setattr(m.tts, "synth", lambda text, rate, d: b"RIFF....WAVEfake")
+    langs = []
+    monkeypatch.setattr(m.tts, "synth", lambda text, rate, d, lang="ta": langs.append(lang) or b"RIFF....WAVEfake")
     r = c.post("/api/tts", json={"text": "வணக்கம்", "rate": 1.2})
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content.startswith(b"RIFF")
+    assert c.post("/api/tts", json={"text": "Hello", "lang": "en"}).status_code == 200
+    assert langs == ["ta", "en"]
+    assert c.post("/api/tts", json={"text": "Hello", "lang": "fr"}).status_code == 422
     assert c.post("/api/tts", json={"text": "அ" * 3000}).status_code == 422
 
 
@@ -319,7 +323,7 @@ def test_groq_understands_short_phrases(client, monkeypatch):
     }
     calls = []
 
-    def fake(text, situation, question="", pending=""):
+    def fake(text, situation, question="", pending="", lang="ta"):
         calls.append(text)
         return answers.get(text)
     monkeypatch.setattr(m.engines, "groq_understand", fake)
@@ -378,3 +382,35 @@ def test_groq_failure_falls_back_to_rules(client, monkeypatch):
     monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: None)
     r = c.post("/api/intent", json={"text": "நேரம் பார்க்கணும்", "state": "answer"}).json()
     assert r["near_command"] == "time" and r["source"] == "rules"
+
+
+def test_english_exam_setup(client):
+    c, _ = client
+    papers = {p["id"]: p for p in c.get("/api/papers").json()}
+    assert papers["class10_science"]["langs"] == ["ta", "en"]
+    r = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en"}).json()
+    assert r["lang"] == "en"
+    ses = c.get(f"/api/session/{r['id']}", headers={"X-Session-Token": r["token"]}).json()
+    assert ses["lang"] == "en"
+    assert c.post("/api/setup", json={"paper_id": "class10_science", "lang": "fr"}).status_code == 422
+
+
+def test_english_paper_builder(client):
+    c, _ = client
+    r = c.post("/api/papers", json={"title": "Class 10 English test", "lang": "en", "minutes": 10,
+                                    "text": "What is photosynthesis? | 2\nState Ohm's law. | 2"}).json()
+    p = c.get(f"/api/papers/{r['id']}").json()
+    assert p["questions"][0]["text_en"] == "What is photosynthesis?" and p["title_en"] == "Class 10 English test"
+    listed = next(x for x in c.get("/api/papers").json() if x["id"] == r["id"])
+    assert listed["langs"] == ["en"]
+    bad = c.post("/api/setup", json={"paper_id": r["id"], "lang": "ta"})
+    assert bad.status_code == 400  # no Tamil text: cannot be taken in Tamil
+
+
+def test_mac_voice_listing(monkeypatch):
+    from app import tts
+    listing = ("Aman                en_IN    # Hello! My name is Aman.\n"
+               "Vani (Tamil (India)) ta_IN    # Hello! My name is Vani.\n"
+               "Eddy (English (UK)) en_GB    # Hello! My name is Eddy.\n")
+    monkeypatch.setattr(tts, "_mac_voices", lambda: listing)
+    assert tts.mac_voice("ta") == "Vani" and tts.mac_voice("en") == "Aman"

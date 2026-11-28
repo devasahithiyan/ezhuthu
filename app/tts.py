@@ -1,4 +1,4 @@
-"""Server-side Tamil text-to-speech.
+"""Server-side text-to-speech for the exam languages (Tamil and English).
 
 Chrome on macOS cannot speak Tamil script with the system's Tamil voice (it stays silent or reads
 only the punctuation, e.g. "comma"), so the app makes the audio on the server and the browser
@@ -9,6 +9,7 @@ If neither is available the browser's own speech is used, as before.
 """
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,30 +19,51 @@ from pathlib import Path
 MAX_CHARS = 2000
 
 
+# macOS voices per exam language, best first (Indian voices preferred for English)
+MAC_VOICES = {"ta": ["Vani"], "en": ["Rishi", "Veena", "Aman", "Isha", "Samantha", "Daniel"]}
+ESPEAK_VOICES = {"ta": "ta", "en": "en-us"}
+
+
+@lru_cache(maxsize=1)
+def _mac_voices() -> str:
+    try:
+        return subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def mac_voice(lang: str):
+    """First preferred voice that is installed. `say -v ?` lists e.g. "Vani (Tamil (India)) ta_IN # …"
+    or "Aman                en_IN    # …"; the bare name ("Vani") is what `say -v` takes."""
+    listed = set()
+    for line in _mac_voices().splitlines():
+        m = re.match(r"^(.*?)\s+[a-z]{2,3}_[A-Z0-9]{2,3}\s+#", line)
+        if m:
+            name = m.group(1).strip()
+            listed |= {name, name.split(" (")[0]}
+    return next((v for v in MAC_VOICES.get(lang, []) if v in listed), None)
+
+
 @lru_cache(maxsize=1)
 def engine():
     if os.environ.get("TTS_ENGINE") == "browser":
         return None
-    if shutil.which("say"):
-        try:
-            voices = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout
-            if "Vani" in voices:
-                return "macos"
-        except (OSError, subprocess.SubprocessError):
-            pass
+    if shutil.which("say") and mac_voice("ta"):
+        return "macos"
     if shutil.which("espeak-ng"):
         return "espeak"
     return None
 
 
-def synth(text: str, rate: float, cache_dir: Path) -> bytes:
-    """WAV audio for `text`. Cached by engine, rate and text, so repeated prompts cost nothing."""
+def synth(text: str, rate: float, cache_dir: Path, lang: str = "ta") -> bytes:
+    """WAV audio for `text`. Cached by engine, voice, rate and text, so repeated prompts cost nothing."""
     eng = engine()
     if eng is None:
         raise RuntimeError("no server text-to-speech engine")
     text = text.strip()[:MAX_CHARS]
     rate = min(1.4, max(0.6, float(rate)))
-    key = hashlib.sha1(f"{eng}|{rate:.1f}|{text}".encode("utf-8")).hexdigest()
+    voice = (mac_voice(lang) or mac_voice("ta")) if eng == "macos" else ESPEAK_VOICES.get(lang, "ta")
+    key = hashlib.sha1(f"{eng}|{voice}|{rate:.1f}|{text}".encode("utf-8")).hexdigest()
     cache_dir.mkdir(parents=True, exist_ok=True)
     out = cache_dir / f"{key}.wav"
     if out.exists():
@@ -51,10 +73,10 @@ def synth(text: str, rate: float, cache_dir: Path) -> bytes:
         dst = Path(tmp) / "out.wav"
         src.write_text(text, encoding="utf-8")  # passed as a file, never as a command-line argument
         if eng == "macos":
-            cmd = ["say", "-v", "Vani", "-r", str(int(170 * rate)), "-f", str(src), "-o", str(dst),
+            cmd = ["say", "-v", voice, "-r", str(int((170 if lang == "ta" else 185) * rate)), "-f", str(src), "-o", str(dst),
                    "--file-format=WAVE", "--data-format=LEI16@22050"]
         else:
-            cmd = ["espeak-ng", "-v", "ta", "-s", str(int(140 * rate)), "-f", str(src), "-w", str(dst)]
+            cmd = ["espeak-ng", "-v", voice, "-s", str(int(140 * rate)), "-f", str(src), "-w", str(dst)]
         subprocess.run(cmd, check=True, capture_output=True, timeout=60)
         data = dst.read_bytes()
     out.write_bytes(data)

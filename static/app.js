@@ -39,7 +39,12 @@ const S = {
   begun: false,
   welcomed: false,
   appSpeech: [],
+  lang: "ta", // exam language: "ta" or "en" (set by the teacher)
 };
+
+// The question in the exam's language, and the line as it is spoken in that language.
+const qText = (q) => (S.lang === "en" ? q.text_en || q.text_ta : q.text_ta || q.text_en) || "";
+const spoken = (line) => (S.lang === "en" ? line.en : line.ta) || line.en || line.ta || "";
 
 // ---------------------------------------------------------------- api
 async function api(path, body, timeoutMs = 15000, background = false) {
@@ -118,14 +123,14 @@ function hush() {
 
 async function speakNow(line) {
   clearTimeout(turnTimer);
-  $("said-ta").textContent = line.ta;
-  $("said-en").textContent = line.en;
+  $("said-ta").textContent = S.lang === "en" ? line.en : line.ta;
+  $("said-en").textContent = S.lang === "en" ? "" : line.en;
   const li = document.createElement("li");
   li.textContent = line.en;
   $("log").prepend(li);
   // remember what the app says for echo removal (see stripLeadingEcho), but never read-backs of
   // the student's own words: repeating your own sentence must not be mistaken for an echo
-  S.appSpeech.push(speaker.hasTamil ? line.ta : line.en);
+  S.appSpeech.push(S.lang === "en" || !speaker.hasTamil ? line.en : line.ta);
   S.lastLineStudent = !!line.student;
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   try {
@@ -152,8 +157,8 @@ function render() {
   if (!S.paper) return;
   const q = S.paper.questions[S.q];
   $("qnum").textContent = `Question ${S.q + 1} of ${S.paper.questions.length} · ${q.marks} marks`;
-  $("qta").textContent = q.text_ta;
-  $("qen").textContent = q.text_en || "";
+  $("qta").textContent = qText(q);
+  $("qen").textContent = S.lang === "en" ? "" : q.text_en || "";
   const ol = $("answer");
   ol.innerHTML = "";
   for (const s of S.answers[S.q]) {
@@ -278,7 +283,7 @@ async function transcribe() {
   }
   if (BrowserSTT.available()) {
     S.sttMode = "browser";
-    S.browserStt = S.browserStt || new BrowserSTT("ta-IN");
+    S.browserStt = S.browserStt || new BrowserSTT(S.lang === "en" ? "en-IN" : "ta-IN");
     $("engine").textContent = "Voice: Chrome speech (fallback)";
     await say(P.switchedToBrowser);
   } else await say(P.netError);
@@ -442,8 +447,8 @@ async function intentOf(text) {
   const action = S.state === "confirm" && S.pending ? S.pending.kind : "";
   const q = S.paper ? S.paper.questions[S.q] : null;
   const r = await api("/api/intent", {
-    text, state: S.state, action, question: q ? q.text_ta : "",
-    pending: S.state === "confirm" && S.pendingLine ? S.pendingLine.ta : "",
+    text, state: S.state, action, question: q ? qText(q) : "", lang: S.lang,
+    pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
   });
   S.lastNear = r.near_command;
   S.lastEdit = r.edit;
@@ -477,7 +482,8 @@ async function startExam() {
     const ses = await api(`/api/session/${S.sid}`);
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) S.deadline = Date.now() + ses.seconds_left * 1000;
   } catch (_) { /* keep the local estimate */ }
-  await say(P.examIntro(S.paper.title, S.paper.questions.length, S.minutes, S.mode));
+  await say(P.examIntro(S.lang === "en" ? S.paper.title_en || S.paper.title : S.paper.title,
+    S.paper.questions.length, S.minutes, S.mode));
   if (!S.welcomed) { S.welcomed = true; await say(P.quickHelp(S.input, platformKey())); }
   await askQuestion();
 }
@@ -600,7 +606,7 @@ async function onEdit(text) {
     return command(it);
   }
   const r = await api("/api/command", { text, n_sentences: S.answers[S.q].length,
-    question: S.paper.questions[S.q].text_ta });
+    question: qText(S.paper.questions[S.q]), lang: S.lang });
   diag("edit_command", { source: r.source, op: r.command ? r.command.op : null });
   const cmd = r.command;
   if (!cmd) {
@@ -979,11 +985,19 @@ async function boot() {
   document.body.dataset.mode = S.mode;
 
   S.input = ses.input === "voice" ? "voice" : "wispr-app";
+  S.lang = ses.lang === "en" ? "en" : "ta";
+  speaker.lang = S.lang;
+  document.documentElement.lang = S.lang;
+  document.body.dataset.lang = S.lang;
+  $("wispr-box").lang = S.lang;
+  if (S.lang === "en") {
+    $("wispr-how").textContent = "Hold your Wispr Flow key (fn on Mac) and speak English. In Wispr Flow settings: language English, styles and auto-edits off.";
+  }
   S.readback = ses.readback === "brief" ? "brief" : "full";
   try { S.readback = localStorage.getItem(`ezhuthu:${ses.id}:readback`) || S.readback; } catch (_) { /* off */ }
   document.body.dataset.input = S.input;
   S.sttMode = S.cfg.stt === "wispr-api" ? "wispr-api" : "browser";
-  if (BrowserSTT.available()) S.browserStt = new BrowserSTT("ta-IN");
+  if (BrowserSTT.available()) S.browserStt = new BrowserSTT(S.lang === "en" ? "en-IN" : "ta-IN");
   else if (S.input === "voice" && S.sttMode === "browser") {
     S.cfg.notes.push("This browser has no built-in speech recognition. Use Chrome, or choose Wispr Flow input on the teacher page.");
   }
@@ -995,7 +1009,7 @@ async function boot() {
     ? "Backup: hold this button (or Esc) to use Chrome speech"
     : "Hold to speak (or hold space)";
   $("intro-how").textContent = S.input === "wispr-app"
-    ? "Then hold your Wispr Flow key while you speak. You can also start simply by saying “தொடங்கு” through Wispr Flow."
+    ? `Then hold your Wispr Flow key while you speak. You can also start simply by saying “${S.lang === "en" ? "start" : "தொடங்கு"}” through Wispr Flow.`
     : "Then hold the space bar while you speak and release it when you finish.";
   // wire the inputs BEFORE waiting for voices, so nothing the student says early is lost
   wireInput();
@@ -1007,16 +1021,16 @@ async function boot() {
     const t = performance.now();
     // most-used first: the read-back openings and yes/no prompts, then the current question,
     // then the welcome and the other questions
-    const lines = [P.heard(["."], 1), ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ ta: `வாக்கியம் ${n}:` })),
+    const lines = [P.heard(["."], 1), ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ ta: `வாக்கியம் ${n}:`, en: `Sentence ${n}:` })),
       P.applied, P.cancelled, P.yesNo, P.notHeard, P.added(1, 1), P.added(2, 1), P.added(3, 1),
       P.question(S.q + 1, S.paper.questions[S.q], S.input),
       P.welcome(S.mode, S.input, platformKey()), P.quickHelp(S.input, platformKey()), P.resumed,
       ...S.paper.questions.map((q, i) => P.question(i + 1, q, S.input)),
       P.help(S.input), P.editPrompt, P.lastQuestion, P.firstQuestion, P.brief, P.full];
-    speaker.prefetch(lines.map((l) => l.ta)).then(() => diag("tts_prefetched", { lines: lines.length, ms: Math.round(performance.now() - t) }));
+    speaker.prefetch(lines.map(spoken)).then(() => diag("tts_prefetched", { lines: lines.length, ms: Math.round(performance.now() - t) }));
   }
   diag("tts_engine", { server: S.cfg.tts, browser_tamil: !!speaker.voice });
-  if (!speaker.hasTamil) {
+  if (S.lang === "ta" && !speaker.hasTamil) {
     S.cfg.notes.push("No Tamil voice found on this device, so prompts are spoken in English. " +
       "On macOS add the Tamil voice in System Settings → Accessibility → Spoken Content; on Windows add Tamil in " +
       "Settings → Time & language → Speech; on Android install Google Tamil text-to-speech.");
@@ -1027,8 +1041,8 @@ async function boot() {
     li.textContent = n;
     notes.appendChild(li);
   }
-  $("paper-title").textContent = S.paper.title;
-  $("paper-en").textContent = S.paper.title_en || "";
+  $("paper-title").textContent = S.lang === "en" ? S.paper.title_en || S.paper.title : S.paper.title;
+  $("paper-en").textContent = S.lang === "en" ? "" : S.paper.title_en || "";
   render();
   if (ses.finished) {
     setState("finished");

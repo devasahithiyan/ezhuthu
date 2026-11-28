@@ -5,7 +5,8 @@ export class Speaker {
   constructor() {
     this.rate = 1.0;
     this.voice = null;
-    this.server = false; // set true when the server can make Tamil audio (see app/tts.py)
+    this.server = false; // set true when the server can make the audio (see app/tts.py)
+    this.lang = "ta"; // exam language: "ta" or "en"
     this.ready = this._loadVoices();
   }
 
@@ -36,7 +37,7 @@ export class Speaker {
   async speak(line) {
     this.cancel();
     if (this.server) {
-      const ok = await this._speakServer(line.ta);
+      const ok = await this._speakServer(this.lang === "en" ? line.en : line.ta);
       if (ok) return;
       diag("tts_server_fallback", {});
     }
@@ -75,11 +76,11 @@ export class Speaker {
   // Fetch one piece of audio (memory cache, then server). Returns a Blob or null.
   _audio(piece, urgent = true) {
     this.cache = this.cache || new Map();
-    const key = `${this.rate}|${piece}`;
+    const key = `${this.lang}|${this.rate}|${piece}`;
     if (this.cache.has(key)) return this.cache.get(key);
     const job = this._slot(urgent).then(() => fetch("/api/tts", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: piece, rate: this.rate }),
+      body: JSON.stringify({ text: piece, rate: this.rate, lang: this.lang }),
     }).finally(() => this._release())).then(async (r) => {
       if (r.status === 204) { this.server = false; return null; }
       if (r.status !== 200) return null;
@@ -156,9 +157,10 @@ export class Speaker {
   _speakBrowser(line) {
     if (!("speechSynthesis" in window)) return Promise.resolve();
     return new Promise((resolve) => {
-      const text = this.voice ? line.ta : line.en;
+      const tamil = this.voice && this.lang !== "en";
+      const text = tamil ? line.ta : line.en;
       const u = new SpeechSynthesisUtterance(text);
-      if (this.voice) {
+      if (tamil) {
         u.voice = this.voice;
         u.lang = this.voice.lang;
       } else u.lang = "en-IN";

@@ -173,7 +173,7 @@ INTENT_WORDS = {
     "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
     "brief": {"சுருக்கமா", "சுருக்கமாக", "சுருக்கம்", "brief", "short"},
     "full": {"முழுசா", "முழுமையாக", "முழுசும்", "முழுதாக", "full"},
-    "wait": {"நிமிஷம்", "நிமிடம்", "நிமிடங்கள்", "இருங்க", "பொறுங்க", "பொறு", "wait"},
+    "wait": {"நிமிஷம்", "நிமிடம்", "நிமிடங்கள்", "இருங்க", "பொறுங்க", "பொறு", "wait", "minute", "moment", "hold"},
     "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
                "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க", "முடிக்கவும்", "சமர்ப்பிக்கவும்", "சமர்ப்பிக்க",
                "சமர்ப்பிக்கணும்", "சமர்ப்பிக்கிறேன்",
@@ -206,7 +206,11 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "இருக்கு", "உள்ளது", "how", "much", "what", "is", "left", "me", "help", "ஐ",
                 "எண்", "number", "no", "பேசு", "பேசுங்க", "பேசுங்கள்", "ஒரு", "தேர்வை", "தேர்வு", "exam",
                 "the", "again", "once", "more", "திரும்பவும்", "நம்பர்", "போகணும்", "போலாம்", "போங்க", "இன்னும்", "நான்", "சொன்னது", "சொன்னேன்",
-                "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு", "மீதி", "என்ன", "அது"}
+                "that", "minutes", "பதிலைப்", "அதை", "விடு", "விட்டுடு", "மீதி", "என்ன", "அது",
+                # English exams
+                "i", "i'm", "im", "am", "need", "give", "say", "tell", "speak", "can", "you", "could",
+                "want", "let's", "lets", "move", "on", "out", "aloud", "loud", "up", "do", "we", "are",
+                "remaining", "there", "still", "some", "for", "back"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
@@ -216,7 +220,10 @@ AMBIGUOUS_INTENTS = {"status", "readback", "time", "help", "wait", "repeat", "sl
 STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட", "பதில்", "பதிலை", "பதிலைப்", "கேள்வி", "கேள்வியை", "கேள்விக்",
                   "கொஞ்சம்", "please", "இப்போ", "இப்ப", "எவ்வளவு", "எத்தனை", "மீதி", "சொல்லு", "சொல்லுங்கள்",
                   "சொல்", "நான்", "இருக்கு", "my", "answer", "question", "how", "much", "left", "me", "the",
-                  "காட்டு", "பேசு", "பேசுங்கள்", "பேசுங்க", "again", "once", "more", "என்ன"}
+                  "காட்டு", "பேசு", "பேசுங்கள்", "பேசுங்க", "again", "once", "more", "என்ன",
+                  # English: "how much time is left", "give me a minute", "say that again"
+                  "is", "what", "i", "am", "need", "a", "give", "speak", "say", "that", "tell", "can",
+                  "you", "where", "to", "go", "out", "aloud", "now", "remaining", "there", "for", "do", "back"}
 SELF_CORRECTION = {"நான்", "சொன்னது", "சொன்னேன்", "சொல்லிட்டேன்", "ஐயோ", "மன்னிக்கவும்", "சாரி", "sorry"}
 WRONG_WORDS = {"தவறு", "தவறா", "தப்பு", "தப்பா"}
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
@@ -293,11 +300,12 @@ def parse_intent(text: str, state: str = "answer"):
 
 
 YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah",
+             "sure", "yep", "yup", "correct", "right", "alright", "ahead", "proceed", "do",
              "aama", "aamaa", "aamam", "seri", "sari"}
 NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "போதும்", "நோ", "no", "not", "cancel",
             "illa", "illai", "venam", "vendam", "வேண்டா", "கூடாது", "இருக்கட்டும்", "keep", "yet",
             "இல்லீங்க", "வேணாங்க", "வேண்டாங்க",
-            "wrong", "don't", "dont"}
+            "wrong", "don't", "dont", "nope", "nah", "never", "stop"}
 # Tamil puts negation at the END of a verb: நீக்காதீங்க (don't delete), முடியல / முடிக்கல (not done),
 # சரியில்லை (not right). Any such form in the opening words of a reply means NO.
 NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "ாத", "ாது", "யல", "க்கல", "கல", "வில்லை", "ல்லை", "ல்ல",
@@ -316,7 +324,7 @@ DO_IT = ("பண்ணுங்க", "பண்ணு", "செய்யுங�
 VERB_ROOTS = ("நீக்க", "நீக்கு", "மாத்த", "மாற்ற", "மாத்து", "மாற்று", "சேர்", "சமர்ப்பி", "முடி", "அழி", "submit", "finish")
 REPLY_FILLERS = {"நான்", "இன்னும்", "இப்ப", "இப்போ", "அது", "அதை", "இதை", "அப்படியே", "இருக்கட்டும்",
                  "இருக்கு", "சரியா", "தான்", "அதுதான்", "please", "கொஞ்சம்", "அய்யோ", "ஐயோ", "sir", "சார்",
-                 "மிஸ்", "டீச்சர்", "that", "is", "it", "fine"}
+                 "மிஸ்", "டீச்சர்", "that", "is", "it", "fine", "go", "please", "i", "am"}
 
 
 META_WORDS = {"சரி", "சரிதான்", "வாக்கியம்", "வாக்கியமே", "வாக்கியத்தை", "எழுதணும்", "எழுத", "இருக்கட்டும்",
@@ -481,7 +489,7 @@ def sentence_number(toks):
     for i, w in enumerate(toks):
         if re.match(r"^\d", w) or ordinal(w) is not None:
             return token_number(w)
-        if w in CARD and i > 0 and (toks[i - 1].startswith("வாக்கிய") or toks[i - 1].startswith("லைன்")):
+        if w in CARD and i > 0 and toks[i - 1].startswith(("வாக்கிய", "லைன்", "sentence", "line")):
             return CARD[w]
     return None
 

@@ -420,3 +420,45 @@ def test_readback_mode_commands(text, intent):
 
 def test_brief_word_inside_an_answer_is_answer_text():
     assert parse_intent("ஒளிச்சேர்க்கையை சுருக்கமாக விளக்கலாம் என்பது என் கருத்து", "answer") is None
+
+
+# ---------------------------------------------------------------- English exams
+from app.scribe_core import confirm_reply, direct_edit  # noqa: E402
+
+EN_COMMANDS = [("next question","next"),("next","next"),("go to the next question","next"),("previous question","prev"),
+     ("repeat the question","repeat"),("read the question again","repeat"),("say that again","repeat"),
+     ("read my answer","readback"),("read back my answer","readback"),("how much time is left","time"),("what is the time","time"),
+     ("time left","time"),("where am I","status"),("help","help"),("I need help","help"),("go to question three","goto"),
+     ("question 4","goto"),("slower please","slower"),("speak faster","faster"),("I am done","finish"),("submit the exam","finish"),
+     ("finish the exam","finish"),("edit","edit"),("undo","undo"),("undo that","undo"),("spell the last sentence","spell"),
+     ("wait","wait"),("give me a minute","wait"),("start","start"),("brief","brief"),("full read back","full")]
+EN_ANSWERS = ["The heart has four chambers.","Plants make food using sunlight.","Newton's first law states that a body stays at rest.",
+     "Help other people.","The next step is evaporation.","Time is a dimension.","It is the first state of matter.","Water","Yes","No"]
+EN_REPLIES = [("yes","delete","yes"),("yes please","delete","yes"),("sure","delete","yes"),("go ahead","delete","yes"),("do it","delete","yes"),
+   ("no","delete","no"),("don't delete it","delete","no"),("no wait","delete","no"),("not yet","finish","no"),
+   ("yes","finish","yes"),("no, keep it","delete","no"),("yeah","replace","yes"),("nope","delete","no"),("cancel","delete","no"),
+   ("write it","write","yes"),("don't write it","write","no"),("correct","replace","yes")]
+EN_EDITS = [("delete the last sentence",{"op":"delete","target":"last"}),("delete sentence two",{"op":"delete","target":2}),
+   ("change sentence 3",{"op":"replace","target":3}),("replace the second sentence",{"op":"replace","target":2}),
+   ("remove this sentence",{"op":"delete","target":"current"}),("add after sentence one",{"op":"append","target":1})]
+
+
+@pytest.mark.parametrize("text,want", EN_COMMANDS)
+def test_english_commands(text, want):
+    r = parse_intent(text, "answer")
+    assert r and r["intent"] == want
+
+
+@pytest.mark.parametrize("text", EN_ANSWERS)
+def test_english_answers_are_not_commands(text):
+    assert parse_intent(text, "answer") is None
+
+
+@pytest.mark.parametrize("text,action,want", EN_REPLIES)
+def test_english_replies(text, action, want):
+    assert confirm_reply(text, action)["reply"] == want
+
+
+@pytest.mark.parametrize("text,want", EN_EDITS)
+def test_english_edits(text, want):
+    assert direct_edit(text) == want

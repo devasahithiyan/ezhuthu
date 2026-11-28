@@ -1,8 +1,10 @@
 # எழுத்து · Ezhuthu
 
-**Blind students write their exams by voice, in Tamil, without a scribe.**
+**Blind students write their exams by voice, in Tamil or English, without a scribe.**
 
-The app reads each question aloud in Tamil. The student holds one key, speaks the answer, and hears back exactly what was written. They fix it by voice ("change the second sentence", "delete the last sentence") and confirm every change with yes or no. When they finish, the app produces a written answer sheet with an audit trail. The server records every utterance as it arrives and logs every change. A teacher can check that the sheet matches what was spoken during the session, and can replay the microphone audio behind each sentence.
+**Languages today: Tamil and English.** The goal is every regional language in India; the app is built so a language is added as a set of prompts, command words and a voice (see "Adding a language" below).
+
+The app reads each question aloud in the exam's language. The student holds one key, speaks the answer, and hears back exactly what was written. They fix it by voice ("change the second sentence", "delete the last sentence") and confirm every change with yes or no. When they finish, the app produces a written answer sheet with an audit trail. The server records every utterance as it arrives and logs every change. A teacher can check that the sheet matches what was spoken during the session, and can replay the microphone audio behind each sentence.
 
 Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon, theme **Inclusive education**.
 
@@ -18,17 +20,17 @@ Open <http://localhost:3000> in **Chrome** and allow the microphone. No keys are
 ### Voice input: the Wispr Flow app
 The student's voice reaches the app through the **[Wispr Flow](https://wisprflow.ai) app**:
 1. The exam screen keeps one text box focused.
-2. The student holds the Wispr Flow key (fn on Mac) and speaks Tamil. Wispr Flow types the words into that box.
+2. The student holds the Wispr Flow key (fn on Mac) and speaks Tamil or English. Wispr Flow types the words into that box.
 3. When the text settles, Ezhuthu takes it as one utterance.
 4. When the app has finished speaking, one short beep tells the student it's their turn. Speaking after the tone keeps the app's own voice out of the answer; if the student starts early anyway, the app's words are removed (see below).
 
 At the same time, the app records the microphone and keeps the audio behind every utterance, so a teacher can replay it.
 
-For an exam, set Wispr Flow to **Tamil**, turn **auto-detect off**, and turn **styles / auto-edits off**. This keeps Wispr's text as close to the spoken words as possible.
+For an exam, set Wispr Flow to the exam's language (**Tamil** or **English**), turn **auto-detect off**, and turn **styles / auto-edits off**. This keeps Wispr's text as close to the spoken words as possible.
 
-**Without Wispr Flow:** on the teacher page choose **Chrome speech**. The student then holds space, and Chrome's built-in Tamil recogniser is used. In Wispr mode, holding **Esc** (or the on-screen button) gives the same fallback.
+**Without Wispr Flow:** on the teacher page choose **Chrome speech**. The student then holds space, and Chrome's built-in Tamil or English recogniser is used. In Wispr mode, holding **Esc** (or the on-screen button) gives the same fallback.
 
-**Starting with no screen:** the student does not need to find anything on screen. Any key press starts the app, and so does simply saying "தொடங்கு" (start) through Wispr Flow.
+**Starting with no screen:** the student does not need to find anything on screen. Any key press starts the app, and so does simply saying "தொடங்கு" (or "start" in an English exam) through Wispr Flow.
 
 | Variable | Needed? | What it does |
 |---|---|---|
@@ -39,7 +41,13 @@ For an exam, set Wispr Flow to **Tamil**, turn **auto-detect off**, and turn **s
 | `WISPR_BODY_STYLE`, `WISPR_API_URL` | optional | Advanced overrides for the Wispr request. |
 | `TEACHER_PIN` | optional | Protects the teacher page, exam setup and answer sheets. Without it (demo mode) the teacher side is open. Students always need their own session key. |
 
-**Tamil voice:** Chrome on macOS cannot speak Tamil script with the system voice (it stays silent or says only "comma"), so the app makes the Tamil audio **on the server** and plays it as a sound file: with macOS `say` and the Tamil voice Vani when the server runs on a Mac, and with the free, offline **espeak-ng** Tamil voice inside Docker. Only if neither is available does it fall back to the browser's voice (and then to English prompts with a notice).
+**Tamil voice:** Chrome on macOS cannot speak Tamil script with the system voice (it stays silent or says only "comma"), so the app makes the Tamil audio **on the server** and plays it as a sound file: with macOS `say` and the Tamil voice Vani when the server runs on a Mac, and with the free, offline **espeak-ng** Tamil voice inside Docker. Only if neither is available does it fall back to the browser's voice (and then to English prompts with a notice). English exams use an Indian English voice (Rishi, Veena or Aman on a Mac; espeak-ng English in Docker).
+
+### Exam language: Tamil or English
+On the teacher page, pick **Exam language**. In an English exam every prompt, question, read-back and confirmation is in English, and English commands work the same way: "next question", "repeat the question", "read my answer", "how much time is left", "go to question three", "delete the last sentence", "change sentence two", "I am done". Replies like "yes", "sure", "go ahead", "no", "don't delete it", "not yet" are understood, and submitting still needs a plain yes. With a Groq key, any other wording ("can we move on to the next one") is understood too. The built-in paper has both Tamil and English text; a teacher can dictate a new paper in either language.
+
+### Adding a language
+A language needs: the spoken lines (`static/prompts_ta.js` holds Tamil and English side by side), command and yes/no words (`app/scribe_core.py`), a voice (`app/tts.py`), and question text in the paper (`text_<lang>`). Hindi, Telugu, Kannada, Malayalam and others are next.
 
 Run tests (no keys, no network):
 ```bash
@@ -77,6 +85,7 @@ pip install -r requirements-dev.txt && python -m pytest
 - **Speaks the way students talk:** formal and spoken forms (ஆமாம் / ஆம் / ஆமாங்க / சரிங்க / ஓகே, இல்லை / வேணாம், மறுபடியும் சொல்லு, நேரம் எவ்வளவு, நெக்ஸ்ட் கொஸ்டின்) all work. Formulas keep their symbols ("V = IR"), and decimals and abbreviations (9.8, எ.கா.) stay inside the sentence.
 - **One clear "your turn" tone:** a short beep plays once, only after the app has finished everything it has to say for that step. The "still working" tick is a different, shorter sound and plays only while a request is waiting and the app is silent. The app's lines are queued so they never cut each other off.
 - **Talking over the app is handled:** if the student holds the Wispr key while the app is still talking, Wispr types the end of what the app said, then the student's words. A leading run of 4 or more words that exactly matches the end of what the app just said is removed and read out, so the student can repeat it if it was their own. A student restating the question is not affected, because that is not the end of the app's speech.
+- **Small talk is never written silently:** with a Groq key, greetings and remarks ("வணக்கம்", "ஆமாம் சரி", "தொடங்கு" mid-exam) are read back with "shall I write it into your answer?" and written only on yes. Mis-heard commands are judged by how they sound ("முதற்கல்வியைப் படிங்க" = read question 1).
 - **Natural yes/no replies, read the Tamil way:** the opening words decide. Tamil puts negation last, so any negative form there means no: "இல்ல வேண்டாம்", "இல்லீங்க", "நீக்காதீங்க" (don't delete), "நீக்க வேண்டாம்", "சரியில்லை", "நான் இன்னும் முடிக்கல" (I haven't finished). Yes needs a yes word ("ஆமா நீக்குங்க", "ஆமா சரியா இருக்கு", "சரி பண்ணுங்க") or the action's own verb ("நீக்குங்க", "நீக்கி விடுங்க"). "விடுங்க" after a verb means "go ahead"; on its own ("அப்படியே விடுங்க") it means "leave it". **Submitting the exam needs an explicit yes word** ("ஆமா", "ஆமா சமர்ப்பிக்கலாம்"); "சமர்ப்பி" alone, "சரி ஒரு நிமிஷம்", or a yes followed by anything other than the submit verb asks again. A short reply with a negative anywhere ("ஆமா ஆனா நீக்க வேண்டாம்") is no. A real answer sentence said after the yes/no ("இல்லை, இதயம் இடது பக்கம் அமைந்துள்ளது") is still written; remarks about the exam ("இல்லை இன்னும் எழுதணும்", "அப்படியே இருக்கட்டும்") are never written into the answer.
 - **Never loses a sentence, never adds junk:** if the student keeps dictating a real answer sentence (or gives a clear command) while a yes/no question is waiting, the change is skipped, they are told so, and the sentence is written. Anything else that is not a clear yes or no is read back and the question is asked again.
 - **Unsure? It asks:** a short phrase that contains a command word but is not a clear command ("நேரம் பார்க்கணும்") is not guessed. The app asks "did you mean the time?": yes runs the command, no writes it into the answer.
@@ -114,11 +123,11 @@ pip install -r requirements-dev.txt && python -m pytest
 
 ## Next
 - Offline mode with open-source AI4Bharat IndicConformer, for exam halls with no internet.
-- More Indian languages.
+- More Indian languages (Hindi, Telugu, Kannada, Malayalam, Bengali, Marathi…); Tamil and English are done.
 - A locked kiosk mode for exam centres.
 - A pilot with a Tamil Nadu school for the visually impaired.
 
 ## Built with Wispr Flow
-- **In the product:** the Wispr Flow app is the student's voice input. The student holds the Wispr key, Wispr types the Tamil words, and Ezhuthu turns them into answers, commands and confirmations.
+- **In the product:** the Wispr Flow app is the student's voice input. The student holds the Wispr key, Wispr types the Tamil or English words, and Ezhuthu turns them into answers, commands and confirmations.
 - **On the teacher side:** teachers dictate question papers with the Wispr Flow app.
 - **While building:** requirements, prompts to the AI coding tool, this README and the pitch deck were dictated with Wispr Flow.

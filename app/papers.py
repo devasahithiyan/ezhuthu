@@ -25,7 +25,7 @@ def slugify(title: str) -> str:
     return s
 
 
-def parse_paper_text(text: str) -> list:
+def parse_paper_text(text: str, lang: str = "ta") -> list:
     questions = []
     for raw in (text or "").splitlines():
         line = raw.strip()
@@ -43,7 +43,8 @@ def parse_paper_text(text: str) -> list:
                 raise PaperError(f"marks must be a whole number from 1 to 100: {line[:60]}")
             marks = int(parts[1])
         terms = [t.strip() for t in parts[2].split(",") if t.strip()] if len(parts) > 2 else []
-        questions.append({"id": f"q{len(questions) + 1}", "text_ta": q, "text_en": "",
+        questions.append({"id": f"q{len(questions) + 1}", "text_ta": q if lang == "ta" else "",
+                          "text_en": q if lang == "en" else "",
                           "marks": marks, "key_terms": terms[:30]})
     if not questions:
         raise PaperError("no questions found")
@@ -52,7 +53,7 @@ def parse_paper_text(text: str) -> list:
     return questions
 
 
-def build_paper(title: str, minutes, text: str) -> dict:
+def build_paper(title: str, minutes, text: str, lang: str = "ta") -> dict:
     title = (title or "").strip()
     if not title:
         raise PaperError("title is required")
@@ -62,8 +63,8 @@ def build_paper(title: str, minutes, text: str) -> dict:
         raise PaperError("minutes must be a number")
     if minutes is not None and not (1 <= minutes <= 300):
         raise PaperError("minutes must be between 1 and 300")
-    return {"title": title[:120], "title_en": "", "minutes": minutes,
-            "questions": parse_paper_text(text), "created_by": "teacher"}
+    return {"title": title[:120], "title_en": title[:120] if lang == "en" else "", "minutes": minutes,
+            "lang": lang, "questions": parse_paper_text(text, lang), "created_by": "teacher"}
 
 
 def save_new_paper(folder: Path, paper: dict) -> str:

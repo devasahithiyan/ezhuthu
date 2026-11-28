@@ -108,7 +108,8 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_INTENTS = ["start", "finish", "edit", "undo", "spell", "status", "time", "help", "readback", "repeat",
                 "slower", "faster", "prev", "next", "goto", "wait", "brief", "full"]
 
-GROQ_SYSTEM = """You help a BLIND Class 10 student who is writing a Tamil-medium exam by voice.
+GROQ_SYSTEM = """You help a BLIND Class 10 student who is writing an exam by voice, in Tamil or English
+(exam_language says which).
 Each message is one short thing the student just said (Tamil, English or mixed), plus the app's
 current situation. Decide what they meant. Output ONLY a JSON object.
 
@@ -147,13 +148,14 @@ def groq_enabled() -> bool:
     return bool(os.environ.get("GROQ_API_KEY", "").strip())
 
 
-def groq_understand(text: str, situation: str, question: str = "", pending: str = ""):
+def groq_understand(text: str, situation: str, question: str = "", pending: str = "", lang: str = "ta"):
     """Ask a Groq-hosted model what an unsure phrase meant. Returns a dict (see GROQ_SYSTEM) or
     None on any failure, so the app simply keeps using its rules."""
     key = os.environ.get("GROQ_API_KEY", "").strip()
     if not key:
         return None
-    user = json.dumps({"situation": situation, "said": text[:400], "exam_question": question[:300],
+    user = json.dumps({"situation": situation, "exam_language": "English" if lang == "en" else "Tamil",
+                       "said": text[:400], "exam_question": question[:300],
                        "pending_question": pending[:200]}, ensure_ascii=False)
     body = {"model": os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b"),
             "messages": [{"role": "system", "content": GROQ_SYSTEM}, {"role": "user", "content": user}],

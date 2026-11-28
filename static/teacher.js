@@ -28,11 +28,18 @@ async function loadPapers(selectId) {
   papers = await api("/api/papers");
   const sel = $("paper");
   sel.innerHTML = "";
-  for (const p of papers) {
+  const lang = $("lang").value;
+  for (const p of papers.filter((x) => (x.langs || ["ta"]).includes(lang))) {
     const o = document.createElement("option");
     o.value = p.id;
-    o.textContent = `${p.title} · ${p.questions} questions` +
+    o.textContent = `${lang === "en" ? p.title_en || p.title : p.title} · ${p.questions} questions` +
       (p.minutes ? ` · ${p.minutes} min` : "") + (p.by_teacher ? " · built here" : "");
+    sel.appendChild(o);
+  }
+  if (!sel.options.length) {
+    const o = document.createElement("option");
+    o.value = "";
+    o.textContent = "No paper in this language yet: build one in step 2";
     sel.appendChild(o);
   }
   if (selectId) sel.value = selectId;
@@ -52,7 +59,7 @@ function updateHint() {
 async function startExam() {
   try {
     const s = await api("/api/setup", {
-      paper_id: $("paper").value, mode: $("mode").value, input: $("input").value, readback: $("readback").value,
+      paper_id: $("paper").value, lang: $("lang").value, mode: $("mode").value, input: $("input").value, readback: $("readback").value,
       extra_minutes: Number($("extra").value || 0), student: $("student").value,
     });
     // this device becomes the student's: remove the teacher's PIN cookie from it first
@@ -68,9 +75,10 @@ async function savePaper() {
   $("pmsg").textContent = "";
   try {
     const r = await api("/api/papers", {
-      title: $("ptitle").value, minutes: Number($("pminutes").value) || null, text: $("ptext").value,
+      title: $("ptitle").value, lang: $("plang").value, minutes: Number($("pminutes").value) || null, text: $("ptext").value,
     });
     $("pmsg").textContent = `Saved with ${r.questions} questions. It is now selected in step 1.`;
+    $("lang").value = $("plang").value;
     await loadPapers(r.id);
   } catch (e) {
     $("pmsg").textContent = "Not saved: " + e.message;
@@ -110,6 +118,7 @@ async function loadSessions() {
 }
 
 $("paper").addEventListener("change", updateHint);
+$("lang").addEventListener("change", () => loadPapers());
 $("mode").addEventListener("change", updateHint);
 $("extra").addEventListener("input", updateHint);
 $("start").addEventListener("click", startExam);

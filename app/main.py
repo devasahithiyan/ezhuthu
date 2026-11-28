@@ -185,6 +185,18 @@ def paper_path(paper_id: str) -> Path:
     raise HTTPException(404, "paper not found")
 
 
+LANGS = ("ta", "en")  # exam languages so far; every Indian language is the goal
+
+
+def paper_langs(d: dict) -> list:
+    """Languages a paper can be taken in: those that every question has text for."""
+    return [l for l in LANGS if d["questions"] and all(q.get(f"text_{l}") for q in d["questions"])]
+
+
+def q_text(q: dict, lang: str) -> str:
+    return q.get(f"text_{lang}") or q.get("text_ta") or q.get("text_en", "")
+
+
 def load_paper(paper_id: str) -> dict:
     d = read_json(paper_path(paper_id))
     d["id"] = paper_id
@@ -198,6 +210,7 @@ def papers():
         for p in sorted(folder.glob("*.json")):
             d = read_json(p)
             out.append({"id": p.stem, "title": d["title"], "title_en": d.get("title_en", ""),
+                        "langs": paper_langs(d),
                         "questions": len(d["questions"]), "minutes": d.get("minutes"),
                         "by_teacher": folder == USER_PAPERS})
     return out
@@ -210,6 +223,7 @@ def paper(paper_id: str):
 
 class PaperIn(BaseModel):
     title: str = Field(..., max_length=200)
+    lang: Literal["ta", "en"] = "ta"
     minutes: int | None = None
     text: str = Field(..., max_length=30_000)
 
@@ -219,7 +233,7 @@ def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin:
     """Teacher builds a paper from dictated text (one question per line)."""
     require_teacher(x_teacher_pin or ezpin)
     try:
-        p = build_paper(body.title, body.minutes, body.text)
+        p = build_paper(body.title, body.minutes, body.text, body.lang)
     except PaperError as e:
         raise HTTPException(400, str(e))
     with LOCK:
@@ -298,6 +312,7 @@ class SetupIn(BaseModel):
     mode: Literal["exam", "practice"] = "practice"
     input: Literal["wispr-app", "voice"] = "wispr-app"
     readback: Literal["full", "brief"] = "full"
+    lang: Literal["ta", "en"] = "ta"
     extra_minutes: int = Field(0, ge=0, le=240)
     student: str = Field("", max_length=80)
 
@@ -317,6 +332,8 @@ def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(No
             raise HTTPException(429, "too many new sessions; try again in a minute")
         SETUPS[who] = recent + [now]
     paper_ = load_paper(body.paper_id)
+    if body.lang not in paper_langs(paper_):
+        raise HTTPException(400, f"this paper has no {'English' if body.lang == 'en' else 'Tamil'} text")
     sid = uuid.uuid4().hex[:16]
     token = secrets.token_urlsafe(18)
     d = session_dir(sid)
@@ -325,7 +342,7 @@ def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(No
     if body.mode == "exam" and paper_.get("minutes"):
         minutes = paper_["minutes"] + body.extra_minutes
     cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "readback": body.readback,
-           "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
+           "lang": body.lang, "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
            "created": time.time(), "token_hash": hash_token(token)}
     write_json(d / "setup.json", cfg)
     return {**public(cfg), "token": token}
@@ -394,6 +411,7 @@ class TextIn(BaseModel):
     question: str = Field("", max_length=400)  # the exam question, as context for the model
     pending: str = Field("", max_length=300)  # the yes/no question being answered, if any
     action: str = Field("", max_length=20)  # what a pending yes/no question is about
+    lang: Literal["ta", "en"] = "ta"  # exam language
 
 
 class CleanIn(BaseModel):
@@ -431,6 +449,7 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
 class TtsIn(BaseModel):
     text: str = Field(..., max_length=tts.MAX_CHARS)
     rate: float = 1.0
+    lang: Literal["ta", "en"] = "ta"
 
 
 @app.post("/api/tts")
@@ -439,7 +458,7 @@ def speak(body: TtsIn):
     if tts.engine() is None or not body.text.strip():
         return Response(status_code=204)
     try:
-        audio = tts.synth(body.text, body.rate, SESSIONS / "_tts")
+        audio = tts.synth(body.text, body.rate, SESSIONS / "_tts", body.lang)
     except Exception as e:  # any engine failure: the browser falls back to its own voice
         log.warning("Ezhuthu: server TTS failed: %s", e)
         return Response(status_code=204)
@@ -494,7 +513,7 @@ def intent(body: TextIn):
     if body.state == "answer" and it is None and edit is None and short and engines.groq_enabled():
         # Any short phrase: let the model understand it, however it is worded
         # ("இன்னொரு கேள்விக்கு போகலாமா" = next question).
-        g = engines.groq_understand(body.text, "answer", body.question)
+        g = engines.groq_understand(body.text, "answer", body.question, lang=body.lang)
         if g:
             source = "groq"
             if g["kind"] == "answer":
@@ -509,7 +528,7 @@ def intent(body: TextIn):
             elif g["kind"] == "edit":
                 near = "edit"
     if reply and reply["reply"] == "unclear" and body.action not in ("finish", "") and engines.groq_enabled():
-        g = engines.groq_understand(body.text, "confirm", body.question, body.pending)
+        g = engines.groq_understand(body.text, "confirm", body.question, body.pending, lang=body.lang)
         if g and g["kind"] == "reply" and g["reply"] in ("yes", "no"):
             reply, source = {"reply": g["reply"], "rest": ""}, "groq"
     return {"intent": it, "edit": edit, "reply": reply, "near_command": near, "source": source}
@@ -520,7 +539,7 @@ def command(body: TextIn):
     cmd = parse_command(body.text)
     source = "rules"
     if cmd is None and engines.groq_enabled():
-        g = engines.groq_understand(body.text, "edit", body.question)
+        g = engines.groq_understand(body.text, "edit", body.question, lang=body.lang)
         if g and g["kind"] == "edit":
             target = g.get("target")
             if g["op"] == "undo":
@@ -653,13 +672,14 @@ def fmt_time(t):
 
 
 def render_text(paper_: dict, s: dict, utts: dict) -> str:
-    lines = [paper_["title"],
+    lang = load_setup(s["id"]).get("lang", "ta")
+    lines = [paper_["title"] if lang == "ta" else (paper_.get("title_en") or paper_["title"]),
              f"Session {s['id']} · {s.get('mode', 'practice')} mode · started {fmt_time(s.get('started_server'))}"
              + (f" · student {s['student']}" if s.get("student") else ""),
              f"Audit check: {'PASSED' if s['integrity']['ok'] else 'FAILED'} "
              f"({s['integrity']['events']} logged events, {len(utts)} utterances received by the server)", ""]
     for i, q in enumerate(paper_["questions"]):
-        lines.append(f"{i + 1}. {q['text_ta']} ({q['marks']})")
+        lines.append(f"{i + 1}. {q_text(q, lang)} ({q['marks']})")
         ans = s["answers"][i]
         lines += [f"   {j + 1}) {t}" for j, t in enumerate(ans)] or ["   (no answer)"]
         lines.append("")
@@ -716,6 +736,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
     s = load_saved(sid)
     paper_ = load_paper(s["paper_id"])
     utts = load_utterances(sid)
+    lang = load_setup(sid).get("lang", "ta")
     e = html.escape
     ok = s["integrity"]["ok"]
     try:
@@ -737,8 +758,9 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
                 play = ' <span class="norec">no recording</span>'
             items.append(f"<li>{e(t)}{play}</li>")
         ans = "".join(items) or "<li><em>No answer</em></li>"
-        rows.append(f"<section><h2>{i + 1}. {e(q['text_ta'])} <small>({q['marks']})</small></h2>"
-                    f"<p class='en'>{e(q.get('text_en', ''))}</p><ol>{ans}</ol></section>")
+        other = q.get("text_en", "") if lang == "ta" else q.get("text_ta", "")
+        rows.append(f"<section><h2>{i + 1}. {e(q_text(q, lang))} <small>({q['marks']})</small></h2>"
+                    f"<p class='en'>{e(other)}</p><ol>{ans}</ol></section>")
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
     has_audio = recorded > 0
     status = (f"Audit check passed: every word on this sheet was received by the server through the "
