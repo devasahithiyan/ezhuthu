@@ -229,6 +229,72 @@ WRONG_WORDS = {"தவறு", "தவறா", "தப்பு", "தப்ப�
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
 
 
+# Whole phrases people actually say, matched exactly (after fillers like "um" and "please"), so
+# they work with no AI key at all and the same way when the AI is rate-limited.
+PHRASE_INTENTS = {
+    "repeat": ["what was the question", "what is the question", "what s the question", "say the question again",
+               "read the question", "read the question again", "i didn t hear the question", "repeat that",
+               "என்ன கேட்டாங்க", "என்ன கேட்டீங்க", "கேள்வி என்ன", "கேள்வியை மறுபடி சொல்லுங்க", "என்ன கேள்வி"],
+    "readback": ["what did i write", "what did i say", "what have i written", "read it back", "read back",
+                 "what is my answer", "what s my answer", "நான் என்ன எழுதினேன்", "என்ன எழுதியிருக்கேன்",
+                 "நான் என்ன சொன்னேன்"],
+    "prev": ["go back", "go back one", "previous one", "the previous one", "go to the previous one", "last question",
+             "முந்தையதுக்கு போ", "முந்தைய கேள்விக்கு போகலாமா", "பின்னாடி போ"],
+    "next": ["next one", "the next one", "move on", "skip", "skip this", "skip this one", "skip this question",
+             "go on", "go to the next one", "let s move on", "can we move on", "இன்னொரு கேள்விக்கு போகலாமா",
+             "அடுத்ததுக்கு போ", "அடுத்ததுக்கு போங்க", "அடுத்தது போலாம்", "அடுத்த கேள்விக்கு போகலாமா"],
+    "time": ["how many minutes left", "how many minutes are left", "how much time do i have", "how long is left",
+             "how much time is remaining", "how much time", "எவ்வளவு நேரம் இருக்கு", "இன்னும் எவ்வளவு நேரம்"],
+    "finish": ["i finished", "i m finished", "i am finished", "that is all", "that s all", "i m done", "i am done",
+               "i have finished", "முடிச்சாச்சு", "முடிஞ்சு போச்சு", "எல்லாம் முடிஞ்சது"],
+    "wait": ["one minute", "one moment", "just a minute", "just a moment", "give me a second", "give me a minute",
+             "hold on", "ஒரு நிமிஷம்", "கொஞ்சம் இருங்க"],
+    "status": ["where am i", "which question is this", "what question am i on", "which question am i on",
+               "நான் எங்கே இருக்கேன்", "இது எந்த கேள்வி"],
+}
+PHRASE_LOOKUP = {tuple(p.split()): name for name, ps in PHRASE_INTENTS.items() for p in ps}
+PHRASE_STRIP = {"please", "um", "uh", "hmm", "okay", "ok", "so", "ma'am", "sir", "teacher", "now"}
+
+# Short remarks that are neither answer content nor a command. Without an AI key the app still
+# asks "shall I write it?" instead of silently writing "hello" into an answer.
+CHATTER_WORDS = {"hello", "hi", "hey", "okay", "ok", "yes", "yeah", "yep", "no", "nope", "hmm", "um", "uh", "let",
+                 "me", "think", "sorry", "thanks", "thank", "you", "fine", "good", "right", "alright", "wait",
+                 "i", "see", "got", "it", "sure", "so", "well", "oh", "ah", "start", "begin", "ready", "am",
+                 "வணக்கம்", "ஆமாம்", "ஆமா", "சரி", "ஓகே", "இல்லை", "இல்ல", "சாரி", "நன்றி", "யோசிக்கிறேன்",
+                 "தொடங்கு", "ரெடி", "சரிங்க", "ஆமாங்க", "ம்", "ம்ம்", "ஹலோ", "போதும்"}
+
+
+APP_TALK = {"can", "we", "could", "would", "like", "to", "go", "one", "on", "move", "which", "am", "was", "let", "s",
+            "question", "questions", "please", "the", "next", "previous", "a", "an", "do", "i", "you", "me", "my",
+            "again", "is", "are", "what", "how", "many", "much", "left", "time", "minutes", "now", "this", "that",
+            "it", "read", "say", "tell", "repeat", "help", "where", "back", "skip", "want", "need", "should", "will"}
+APP_TALK_PREFIX = ("போ", "படி", "சொல்", "கேள்வி", "அடுத்", "முந்", "நேர", "மறுபடி", "திரும்ப", "பதில", "கேட்",
+                   "எழுதி", "இன்னொ", "உதவி", "நிலை", "முடி")
+
+
+def has_content_words(text: str) -> bool:
+    """True if the words carry answer content ("Go to the next STAGE"), not just talk to the app
+    ("can we go to the next one"). The AI may only run a command straight away when this is False."""
+    known = set().union(*INTENT_WORDS.values()) | FILLER_WORDS | STRICT_FILLERS | CHATTER_WORDS | APP_TALK | PHRASE_STRIP
+    for w in words(text):
+        if w in FILLER_TOKENS or w in known or strip_polite(w) & known or token_number(w) is not None:
+            continue
+        if w.startswith(APP_TALK_PREFIX):
+            continue
+        return True
+    return False
+
+
+def phrase_intent(toks):
+    core = tuple(w for w in toks if w not in PHRASE_STRIP)
+    return PHRASE_LOOKUP.get(core)
+
+
+def is_chatter(text: str) -> bool:
+    toks = [w for w in words(text) if w not in FILLER_TOKENS]
+    return 0 < len(toks) <= 4 and all(w in CHATTER_WORDS or strip_polite(w) & CHATTER_WORDS for w in toks)
+
+
 # "I want to change my answer", "clear my answer", "பதிலை முழுசா நீக்குங்க": rewrite the WHOLE
 # answer to this question. Needs an answer word AND a delete/change verb, nothing else.
 ANSWER_WORDS = {"answer", "பதில்", "பதிலை", "பதிலையும்", "பதிலைப்", "பதில"}
@@ -256,6 +322,10 @@ def parse_intent(text: str, state: str = "answer"):
     toks = [w for w in words(text) if w not in FILLER_TOKENS]  # "ம் ஆமா" is still "yes"
     if state == "answer" and is_clear_answer(toks):
         return {"intent": "clear", "n": None}
+    if state in ("answer", "welcome"):
+        hit = phrase_intent(toks)
+        if hit:
+            return {"intent": hit, "n": None}
     if not toks or len(toks) > COMMAND_MAX_WORDS:
         return None
     if state == "answer" and set(toks) & WRONG_WORDS and (
@@ -324,6 +394,7 @@ def parse_intent(text: str, state: str = "answer"):
 
 YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah",
              "sure", "yep", "yup", "correct", "right", "alright", "ahead", "proceed", "do",
+             "absolutely", "definitely", "certainly", "course", "கண்டிப்பா", "கண்டிப்பாக",
              "aama", "aamaa", "aamam", "seri", "sari"}
 NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "போதும்", "நோ", "no", "not", "cancel",
             "illa", "illai", "venam", "vendam", "வேண்டா", "கூடாது", "இருக்கட்டும்", "keep", "yet",
@@ -337,7 +408,7 @@ NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "�
 ACTION_YES = {
     "delete": ("நீக்கு", "நீக்கி", "நீக்கலாம்", "நீக்கணும்", "டெலீட்", "அழி", "அழிச்சு"),
     "replace": ("மாற்று", "மாற்றி", "மாற்றலாம்", "மாற்றணும்", "மாத்து", "மாத்தி", "மாத்தலாம்", "மாத்தணும்"),
-    "finish": ("முடிஞ்சது", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "முடிந்தது"),
+    "finish": ("முடிஞ்சது", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "முடிந்தது", "done", "finished", "submit"),
     "insert": ("சேர்", "சேரு", "சேத்து", "சேர்த்து"),
     "undo": ("பழையபடி",),
     "write": ("எழுது", "சேர்", "சேத்து", "write"),
@@ -348,7 +419,7 @@ DO_IT = ("பண்ணுங்க", "பண்ணு", "செய்யுங�
 VERB_ROOTS = ("நீக்க", "நீக்கு", "மாத்த", "மாற்ற", "மாத்து", "மாற்று", "சேர்", "சமர்ப்பி", "முடி", "அழி", "submit", "finish")
 REPLY_FILLERS = {"நான்", "இன்னும்", "இப்ப", "இப்போ", "அது", "அதை", "இதை", "அப்படியே", "இருக்கட்டும்",
                  "இருக்கு", "சரியா", "தான்", "அதுதான்", "please", "கொஞ்சம்", "அய்யோ", "ஐயோ", "sir", "சார்",
-                 "மிஸ்", "டீச்சர்", "that", "is", "it", "fine", "go", "please", "i", "am"}
+                 "மிஸ்", "டீச்சர்", "that", "is", "it", "fine", "go", "please", "i", "am", "m", "im", "of", "ive", "thats"}
 
 
 META_WORDS = {"சரி", "சரிதான்", "வாக்கியம்", "வாக்கியமே", "வாக்கியத்தை", "எழுதணும்", "எழுத", "இருக்கட்டும்",
@@ -434,6 +505,8 @@ def confirm_reply(text: str, action: str = ""):
             return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes
         return {"reply": "yes", "rest": rest if dictation_follows else ""}
     it = parse_intent(text, "answer")
+    if it is not None and it["intent"] == "wait":
+        return {"reply": "unclear", "rest": ""}  # "one minute": the question is asked again later
     if it is not None and not (action == "finish" and it["intent"] == "finish"):
         return {"reply": "move", "rest": ""}
     if direct_edit(text) or looks_like_dictation(text):
@@ -562,11 +635,32 @@ CHOICE_FILLERS = {"option", "options", "answer", "is", "the", "my", "it", "its",
                   "தேர்வு", "சரியான", "எழுத்து", "சொல்கிறேன்", "is", "number", "எண்", "correct", "that",
                   # "It's C" ("it s c"), "I'd say B", "maybe A", "I'll go with D"
                   "s", "ll", "maybe", "say", "guess", "probably", "would", "will", "go", "with", "answers",
-                  "should", "be", "right", "ok", "okay", "so", "um", "uh", "hmm", "அது", "தான்", "நினைக்கிறேன்"}
+                  "should", "right", "ok", "okay", "so", "um", "uh", "hmm", "அது", "தான்", "நினைக்கிறேன்",
+                  "ன்னு", "னு", "என்று", "என்"}
 
 
 CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", "change", "to", "make", "instead",
                      "இல்லை", "இல்ல", "மாத்து", "மாற்று", "மாத்துங்க", "சாரி", "ஸாரி"}
+
+
+BLANK_CUES = {"no", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க"}
+BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "it's", "i", "think", "maybe", "um", "uh", "so", "a", "an",
+              "விடை", "பதில்", "அது", "நினைக்கிறேன்"}
+
+
+def blank_answer(raw: str) -> str:
+    """The word(s) for a fill-in-the-blank, said the way students say them: "no wait, I mean
+    chloroplasts" -> "chloroplasts", "இல்ல இல்ல பசுங்கணிகம்" -> "பசுங்கணிகம்", "the answer is ohm"
+    -> "ohm". Words are only dropped from the front, never changed or added (the guard still holds),
+    and the full utterance stays in the server's record with its recording."""
+    toks = (raw or "").split()
+    normed = [norm(t) for t in toks]
+    last_cue = max((i for i, w in enumerate(normed) if w in BLANK_CUES), default=-1)
+    start = last_cue + 1 if 0 <= last_cue < len(toks) - 1 else 0
+    while start < len(toks) - 1 and (normed[start] in BLANK_LEAD or not normed[start]):
+        start += 1
+    out = " ".join(toks[start:]).strip(" ,;:-")
+    return out or raw.strip()
 
 
 def option_letter(i: int, lang: str = "ta") -> str:
@@ -590,6 +684,10 @@ def resolve_choice(text: str, options: list):
     if len(inside) == 1 and len(toks) <= 8:
         return inside[0]
     core = [w for w in toks if w not in CHOICE_FILLERS]
+    if core in (["last"], ["last", "one"], ["final", "one"], ["கடைசி"], ["கடைசியது"]):
+        return len(options) - 1
+    if len(core) >= 3 and core[1] in ("for", "as") and core[0] in LETTERS_EN:
+        core = core[:1]  # "D for dog", "B as in ball"
     if len(core) > 1 and set(core[:-1]) <= CHOICE_CORRECTION | set(LETTERS_EN) | set(LETTERS_TA):
         core = core[-1:]  # "no, I mean option A", "B இல்ல அ": the last letter said is the answer
     if len(core) == 1:
@@ -625,7 +723,7 @@ def replay(events: list, n_questions: int, utterances: dict):
         q, kind = e.get("q"), e.get("type")
         if kind not in ("dictate", "replace", "delete", "insert", "undo", "clear"):
             continue
-        if not isinstance(q, int) or q not in ans:
+        if not isinstance(q, int) or isinstance(q, bool) or q not in ans:
             raise ReplayError(f"event {k}: bad question index")
         s, so = ans[q], src[q]
 

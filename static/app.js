@@ -531,8 +531,8 @@ async function intentOf(text) {
 }
 
 // The server records the words and returns its own id; the audit log only carries that id.
-async function record(text) {
-  return api("/api/clean", { text, session_id: S.sid, audio: S.lastAudio });
+async function record(text, kind = "text") {
+  return api("/api/clean", { text, session_id: S.sid, audio: S.lastAudio, kind });
 }
 
 async function onWelcome(text) {
@@ -590,7 +590,7 @@ async function onAnswer(text, force = false) {
     S.choices[S.q] = k;
     render();
     save();
-    return say(P.chose(k, q.options[k]));
+    return say(P.chose(k, q.options[k], S.q === S.paper.questions.length - 1));
   }
   if (S.lastEdit && !force) return runEdit(S.lastEdit); // "கடைசி வாக்கியத்தை நீக்கு" said straight away
   if (S.lastNear === "chatter" && !force) {
@@ -604,13 +604,13 @@ async function onAnswer(text, force = false) {
     return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text }, P.didYouMean(S.lastNear, text));
   }
   // Not a command: it is answer text. The server cleans, guards and records it.
-  const c = await record(text);
+  const c = await record(text, qType(q) === "blank" ? "blank" : "text");
   if (!c.sentences.length || !c.uid) return say(P.notHeard);
   if (oneAnswer(q)) {
     writeOne(c);
     render();
     save();
-    return say(P.filled(c.sentences.join(" ")));
+    return say(P.filled(c.sentences.join(" "), S.q === S.paper.questions.length - 1));
   }
   snapshot(P.descAdded(c.sentences.join(" ")));
   const from = S.answers[S.q].length + 1;
@@ -640,12 +640,14 @@ async function refreshChoice() {
 // A blank or a choice holds one answer: a new one replaces the old (recorded as clear + dictate,
 // so the audit replay and undo work exactly as for any other change).
 function writeOne(c) {
-  if (S.answers[S.q].length) {
-    snapshot(P.descCleared(S.answers[S.q].length));
-    log("clear", { n: S.answers[S.q].length });
+  const had = S.answers[S.q].length;
+  // one step for the student ("undo" puts the old answer back), two events in the audit log
+  S.history[S.q].push({ snap: [...S.answers[S.q]], desc: P.descAdded(c.sentences.join(" ")), steps: had ? 2 : 1,
+    choice: S.choices[S.q] });
+  if (had) {
+    log("clear", { n: had });
     S.answers[S.q] = [];
   }
-  snapshot(P.descAdded(c.sentences.join(" ")));
   S.answers[S.q].push(...c.sentences);
   S.cursor[S.q] = S.answers[S.q].length;
   log("dictate", { u: c.uid, text: c.sentences.join(" ") });
@@ -668,6 +670,7 @@ async function command(it) {
     }
     case "edit":
       if (!sents.length) return say(P.emptyAnswer);
+      if (oneAnswer(S.paper.questions[S.q])) return say(P.editOneAnswer); // a blank or a choice: just say it again
       S.fails = 0;
       setState("edit");
       return say(P.editPrompt);
@@ -881,7 +884,14 @@ async function onConfirm(text) {
   setState("answer");
   render();
   save();
-  await say(p.kind === "clear" ? P.cleared(S.q + 1) : P.applied);
+  const q = S.paper.questions[S.q];
+  if (p.kind === "undo" && oneAnswer(q)) {
+    // say what the answer is NOW, so the student knows the old answer is back
+    const a = S.answers[S.q];
+    if (!a.length) await say(P.nowEmpty);
+    else if (qType(q) === "choose" && S.choices[S.q] !== undefined) await say(P.chose(S.choices[S.q], q.options[S.choices[S.q]]));
+    else await say(P.filled(a.join(" ")));
+  } else await say(p.kind === "clear" ? P.cleared(S.q + 1) : P.applied);
   return runAfterConfirm();
 }
 
@@ -903,7 +913,8 @@ function apply(p) {
     if (!last) return;
     S.answers[S.q] = last.snap;
     S.cursor[S.q] = S.answers[S.q].length;
-    log("undo", {});
+    for (let k = 0; k < (last.steps || 1); k++) log("undo", {});
+    if ("choice" in last) { if (last.choice === undefined) delete S.choices[S.q]; else S.choices[S.q] = last.choice; }
     return;
   }
   if (p.kind === "clear") {

@@ -115,7 +115,7 @@ def test_yes_no_only_outside_answer_mode(text, intent):
     "போர் முடிந்தது",              # the war ended
     "அடுத்த படியாக நீர் ஆவியாகி மேகங்களாக மாறுகிறது",
     "feedback", "somewhere",
-    "முதல் நிலை", "இரண்டாம் நிலை", "மூன்றாம் படி", "1 டன்", "correct answer", "go back",
+    "முதல் நிலை", "இரண்டாம் நிலை", "மூன்றாம் படி", "1 டன்", "correct answer",
 ])
 def test_answer_words_are_never_commands(text):
     assert parse_intent(text) is None
@@ -528,3 +528,80 @@ def test_bundled_paper_has_sections_and_types():
             assert "____" in q["text_ta"] and "____" in q["text_en"]
         if q["type"] == "choose":
             assert len(q["options"]) == 4 and all(o["ta"] and o["en"] for o in q["options"])
+
+
+# ---------------------------------------------------------------- natural phrases with no AI key
+from app.scribe_core import has_content_words, is_chatter  # noqa: E402
+
+
+@pytest.mark.parametrize("text,want", [
+    ("What was the question?", "repeat"), ("um what was the question", "repeat"), ("go back", "prev"),
+    ("next one", "next"), ("move on", "next"), ("skip", "next"), ("Can we move on?", "next"),
+    ("how many minutes left", "time"), ("what did I write", "readback"), ("I finished", "finish"),
+    ("That's all.", "finish"), ("one minute", "wait"), ("Where am I?", "status"),
+    ("என்ன கேட்டாங்க", "repeat"), ("இன்னொரு கேள்விக்கு போகலாமா", "next"), ("முடிச்சாச்சு", "finish"),
+    ("நான் என்ன எழுதினேன்", "readback"),
+])
+def test_natural_phrases_without_ai(text, want):
+    r = parse_intent(text, "answer")
+    assert r and r["intent"] == want
+
+
+@pytest.mark.parametrize("text", ["hello", "okay", "yes", "let me think", "Okay, let me think.", "வணக்கம்",
+                                  "ஆமாம் சரி", "thank you", "I am ready"])
+def test_chatter_is_recognised(text):
+    assert is_chatter(text)
+
+
+@pytest.mark.parametrize("text", ["Water evaporates.", "chloroplast", "the heart has four chambers", "acid"])
+def test_answers_are_not_chatter(text):
+    assert not is_chatter(text)
+
+
+@pytest.mark.parametrize("text,content", [
+    ("Go to the next stage.", True), ("read the meter again", True), ("can we go to the next one", False),
+    ("please read my answer", False), ("next question please", False), ("அடுத்த கேள்விக்கு போகலாமா", False),
+    ("அடுத்த படியாக நீர் ஆவியாகிறது", True),
+])
+def test_content_words_guard(text, content):
+    assert has_content_words(text) is content
+
+
+# ---------------------------------------------------------------- review 13 fixes
+from app.scribe_core import blank_answer  # noqa: E402
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("no wait, I mean chloroplasts", "chloroplasts"), ("இல்ல இல்ல பசுங்கணிகம்", "பசுங்கணிகம்"),
+    ("The answer is ohm.", "ohm."), ("chloroplast", "chloroplast"), ("I think it is the chloroplast.", "chloroplast."),
+    ("100 degrees", "100 degrees"), ("no", "no"),
+])
+def test_blank_answer_keeps_the_corrected_words(raw, want):
+    assert blank_answer(raw) == want
+    assert trace_check(raw, blank_answer(raw))[0]  # never adds a word
+
+
+@pytest.mark.parametrize("text,want", [("Be.", 1), ("the last one", 3), ("D for dog", 3), ("B as in ball", 1)])
+def test_more_choice_forms(text, want):
+    assert resolve_choice(text, NUM_OPTS) == want
+
+
+def test_undo_after_changing_a_choice_restores_it():
+    utts = {"a": {"sentences": ["B."], "audio": None}, "b": {"sentences": ["C."], "audio": None}}
+    ev = [{"type": "dictate", "q": 0, "u": "a"}, {"type": "clear", "q": 0}, {"type": "dictate", "q": 0, "u": "b"},
+          {"type": "undo", "q": 0}, {"type": "undo", "q": 0}]
+    assert replay(ev, 1, utts)[0][0] == ["B."]
+
+
+def test_bool_question_index_is_rejected():
+    with pytest.raises(ReplayError):
+        replay([{"type": "dictate", "q": True, "u": "a"}], 2, {"a": {"sentences": ["x."]}})
+
+
+@pytest.mark.parametrize("text,action,want", [
+    ("wait", "delete", "unclear"), ("ஒரு நிமிஷம்", "replace", "unclear"), ("one minute", "finish", "unclear"),
+    ("absolutely", "finish", "yes"), ("of course", "finish", "yes"), ("yes I'm done", "finish", "yes"),
+    ("கண்டிப்பா", "finish", "yes"), ("yes but wait", "finish", "unclear"),
+])
+def test_confirm_review13(text, action, want):
+    assert confirm_reply(text, action)["reply"] == want

@@ -47,7 +47,7 @@ _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (ReplayError, blank_answer, has_content_words, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -440,13 +440,14 @@ class CleanIn(BaseModel):
     text: str = Field(..., max_length=5000)
     session_id: str | None = None
     audio: str | None = Field(None, max_length=60)
+    kind: Literal["text", "blank"] = "text"  # a blank keeps only the corrected word(s)
 
 
 @app.post("/api/clean")
 def clean(body: CleanIn, x_session_token: str | None = Header(None)):
     """Cleanup + trace guard. With a session, the SERVER records the utterance (words, time,
     recording) and returns its id; audit events can only reference such ids."""
-    c = clean_utterance(body.text)
+    c = clean_utterance(blank_answer(body.text) if body.kind == "blank" else body.text)
     if body.session_id is None:
         return c
     with LOCK:
@@ -543,6 +544,8 @@ def intent(body: TextIn):
                     "choice": choice}
     edit = direct_edit(body.text) if it is None and body.state == "answer" else None
     near = near_command(body.text) if it is None and edit is None else None
+    if near is None and it is None and edit is None and body.state == "answer" and is_chatter(body.text):
+        near = "chatter"  # "hello", "okay", "let me think": asked before writing, even with no AI key
     reply = confirm_reply(body.text, body.action) if body.state == "confirm" else None
     source = "rules"
     n_words = len(body.text.split())
@@ -559,10 +562,13 @@ def intent(body: TextIn):
             elif g["kind"] == "chatter" or (g["kind"] == "command" and g["intent"] == "start"):
                 near = "chatter"  # "வணக்கம்", "ஆமாம் சரி": ask before writing it into the answer
             elif g["kind"] == "command" and g["intent"] in AUTO_INTENTS and g.get("confidence", 0) >= 0.9 \
-                    and (g["intent"] != "goto" or isinstance(g.get("n"), int)):
+                    and (g["intent"] != "goto" or isinstance(g.get("n"), int)) \
+                    and not has_content_words(body.text):  # "Go to the next stage." is an answer: ask
                 it, near = {"intent": g["intent"], "n": g.get("n")}, None
             elif g["kind"] == "command":
                 near = g["intent"]  # still asked: "did you mean <this>?"
+            elif g["kind"] == "edit" and body.qtype in ("blank", "choose"):
+                near = None  # "no wait, I mean chloroplasts": on a blank a new answer replaces the old
             elif g["kind"] == "edit":
                 # "I want to change the second sentence": go straight to that edit (it is still read
                 # out and confirmed) instead of asking "did you mean edit?" first

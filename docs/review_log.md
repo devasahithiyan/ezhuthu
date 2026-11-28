@@ -314,3 +314,13 @@ The round 11 fixes were verified: about 35 submit replies with no accidental sub
 - Browser-verified.
 
 **Tests:** from 256 to 277.
+
+## Round 13 — 77/100, not satisfied (0 blockers, 5 majors)
+Reviewer simulated a blind student in both languages against the live API, plus integrity tampering and a no-key Docker run.
+- **Fixed:** without a Groq key (what judges get from `docker compose up`) common phrasings were written into answers: added exact-phrase rules ("what was the question", "next one", "move on", "how many minutes left", "என்ன கேட்டாங்க", "முடிச்சாச்சு"…) and a rule-based small-talk check ("hello", "okay", "let me think", "வணக்கம்") that asks before writing.
+- **Fixed:** Groq ran navigation on answer content ("Go to the next stage." → next question, words lost). It now runs a command straight away only if the phrase has no content words; otherwise "did you mean…?".
+- **Fixed:** undo after changing a choice/blank left an empty answer. One undo now restores the previous answer (two audit events, one step) and says it aloud.
+- **Fixed:** self-corrections were written into blanks ("no wait, I mean chloroplasts"). The server keeps only the corrected words for a blank (never adds words; the full utterance and recording stay in its record).
+- **Fixed:** "Be." (Wispr's spelling of B) regressed; added "the last one", "D for dog", "இ ன்னு நினைக்கிறேன்".
+- **Minors fixed:** "wait" during a yes/no no longer drops the pending change; "absolutely", "of course", "yes I'm done", "கண்டிப்பா" submit; hints after a blank/choice ("say 'next question'", or "say 'I am done'" on the last); "edit" on a blank/choice says to just say the new answer; grammar ("1 sentence"); README Groq claim corrected; `q: true` rejected by the replay.
+- Also this round (from the user's own test): one-key language choice (E/T or say "English"/"தமிழ்") that starts the exam directly; new large high-contrast student screen; Groq-recognised sentence edits go straight to the edit.

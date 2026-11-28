@@ -2,6 +2,7 @@
 // Keep all spoken wording here so a Tamil speaker can review it in one place.
 
 const bare = (s) => s.replace(/[.?!।]+$/, "");
+const endMark = (t) => { t = (t || "").trim(); return /[.?!।:]$/.test(t) ? t : t + "."; };
 export const LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ"];
 export const LETTERS_EN = ["A", "B", "C", "D", "E"];
 const numbered = (sents, from = 1) =>
@@ -99,28 +100,35 @@ export const P = {
     return {
       // The question itself is NOT used for echo removal: students often restate the question.
       echo: input === "wispr-app" ? howTa : null,
-      ta: `கேள்வி ${i}. ${blankTa(q.text_ta)}` + (opts.length ? ` விடைகள்: ${optsTa}` : "") + ` ${marksTa} ${howTa}`,
-      en: `Question ${i}. ${blankEn(q.text_en)}` + (opts.length ? ` Options: ${optsEn}` : "") + ` ${marksEn} ${howEn}`,
+      ta: `கேள்வி ${i}. ${endMark(blankTa(q.text_ta))}` + (opts.length ? ` விடைகள்: ${optsTa}` : "") + ` ${marksTa} ${howTa}`,
+      en: `Question ${i}. ${endMark(blankEn(q.text_en))}` + (opts.length ? ` Options: ${optsEn}` : "") + ` ${marksEn} ${howEn}`,
     };
   },
   section: (sec, count, marks) => ({
     ta: `${sec.title_ta}. ${count} கேள்விகள், ஒவ்வொன்றுக்கும் ${marks} மதிப்பெண்.`,
     en: `${sec.title_en}. ${count} questions, ${marks} ${marks === 1 ? "mark" : "marks"} each.`,
   }),
-  chose: (k, o) => ({
+  chose: (k, o, last = false) => ({
     student: true,
-    ta: `நீங்கள் தேர்ந்தெடுத்தது ${LETTERS_TA[k]}: ${o.ta}. மாற்ற வேறு எழுத்தைச் சொல்லுங்கள்.`,
-    en: `You chose ${LETTERS_EN[k]}: ${o.en}. Say another letter to change it.`,
+    ta: `நீங்கள் தேர்ந்தெடுத்தது ${LETTERS_TA[k]}: ${o.ta}. மாற்ற வேறு எழுத்தைச் சொல்லுங்கள், அல்லது ` +
+      (last ? "முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்." : "'அடுத்த கேள்வி' என்று சொல்லுங்கள்."),
+    en: `You chose ${LETTERS_EN[k]}: ${o.en}. Say another letter to change it, or ` +
+      (last ? "say 'I am done' to finish." : "say 'next question'."),
   }),
   whichOption: (n) => ({
     ta: `எந்த விடை என்று புரியவில்லை. ${LETTERS_TA.slice(0, n).join(", ")} என்று ஒரு எழுத்தைச் சொல்லுங்கள்.`,
     en: `I did not catch which option. Say one letter: ${LETTERS_EN.slice(0, n).join(", ")}.`,
   }),
-  filled: (w) => ({
+  filled: (w, last = false) => ({
     student: true,
-    ta: `கோடிட்ட இடத்தில் எழுதியது: ${bare(w)}. மாற்ற வேறு சொல்லைச் சொல்லுங்கள்.`,
-    en: `Blank filled with: ${bare(w)}. Say another word to change it.`,
+    ta: `கோடிட்ட இடத்தில் எழுதியது: ${bare(w)}. மாற்ற வேறு சொல்லைச் சொல்லுங்கள், அல்லது ` +
+      (last ? "முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்." : "'அடுத்த கேள்வி' என்று சொல்லுங்கள்."),
+    en: `Blank filled with: ${bare(w)}. Say another word to change it, or ` +
+      (last ? "say 'I am done' to finish." : "say 'next question'."),
   }),
+  editOneAnswer: { ta: "இந்தக் கேள்விக்கு, புதிய விடையைச் சொன்னாலே போதும்; பழையது மாறிவிடும்.",
+    en: "For this question, just say the new answer; it replaces the old one." },
+  nowEmpty: { ta: "சரி. இந்தக் கேள்விக்கு இப்போது விடை இல்லை.", en: "Done. This question has no answer now." },
   noChoiceYet: { ta: "இந்தக் கேள்விக்கு இன்னும் விடை தேர்ந்தெடுக்கவில்லை.", en: "You have not chosen an answer for this question yet." },
   heard: (sents, from) => ({
     student: true,
@@ -137,7 +145,7 @@ export const P = {
   },
   wrongLang: {
     ta: "நீங்கள் தமிழில் பேசியது போல் தெரியவில்லை. மீண்டும் தமிழில் சொல்லுங்கள்.",
-    en: "That did not sound like Tamil. Please say it again in Tamil.",
+    en: "That did not sound like the exam's language. Please say it again.",
   },
   netError: {
     ta: "குரல் சேவையுடன் இணைப்பில் பிழை. மீண்டும் சொல்லுங்கள்.",
@@ -284,7 +292,7 @@ export const P = {
   applied: { ta: "சரி, மாற்றிவிட்டேன்.", en: "Done, changed." },
   confirmClear: (q, n) => ({
     ta: `கேள்வி ${q} க்கான முழு பதிலையும், ${n} வாக்கியங்களையும், நீக்கவா? பிறகு புதிதாகச் சொல்லலாம். தேவைப்பட்டால் 'பழையபடி' என்று சொல்லித் திரும்பப் பெறலாம்.`,
-    en: `Delete your whole answer to question ${q}, all ${n} sentences, so you can say it again? You can say 'undo' to get it back.`,
+    en: `Delete your whole answer to question ${q}${n === 1 ? "" : `, all ${n} sentences,`} so you can say it again? You can say 'undo' to get it back.`,
   }),
   cleared: (q) => ({
     ta: `கேள்வி ${q} க்கான பதில் நீக்கப்பட்டது. இப்போது புதிய பதிலைச் சொல்லுங்கள்.`,
@@ -307,7 +315,7 @@ export const P = {
   status: (q, total, answered, sents, mins) => ({
     ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
       `இந்தப் பதிலில் ${sents} வாக்கியங்கள்.` + (mins !== null ? ` இன்னும் ${mins} நிமிடங்கள் உள்ளன.` : ""),
-    en: `You are on question ${q} of ${total}. ${answered} answered. This answer has ${sents} sentences.` +
+    en: `You are on question ${q} of ${total}. ${answered} answered. This answer has ${sents} ${sents === 1 ? "sentence" : "sentences"}.` +
       (mins !== null ? ` ${mins} minutes left.` : ""),
   }),
   timeLeft: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் உள்ளன.`, en: `${m} minutes left.` }),
