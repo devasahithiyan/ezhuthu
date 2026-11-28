@@ -776,7 +776,8 @@ def test_letter_a_before_a_command(text, lead):
 
 
 def test_i_dont_know_is_asked_about():
-    assert is_chatter("I don't know") and split_trailing_command("I don't know. Next question.") is None
+    assert is_chatter("I don't know")
+    assert split_trailing_command("I don't know. Next question.") == ("", {"intent": "next", "n": None})
 
 
 @pytest.mark.parametrize("text,action,rest", [
@@ -787,3 +788,27 @@ def test_i_dont_know_is_asked_about():
 def test_yes_repeating_the_command_is_just_yes(text, action, rest):
     r = confirm_reply(text, action)
     assert r["reply"] == "yes" and r["rest"] == rest
+
+
+# ---------------------------------------------------------------- review 19 fixes
+@pytest.mark.parametrize("raw,want", [
+    ("Ohm, I'm not sure.", "Ohm"), ("Ohm, I am not sure.", "Ohm"), ("Hundred, I'm not sure.", "Hundred"),
+    ("Ohm, isn't it?", "Ohm"), ("Is it not chloroplast?", "chloroplast?"),
+    ("குளோரோபிளாஸ்ட் இல்லை என்றால் பசுங்கணிகம்", "பசுங்கணிகம்"),
+])
+def test_review19_blank_hedges(raw, want):
+    assert blank_answer(raw) == want
+
+
+@pytest.mark.parametrize("text,want", [("B, not C.", 1), ("It is B, not A.", 1), ("B. Not A.", 1),
+                                        ("Option B, not option A.", 1), ("Not A. It is B.", 1)])
+def test_review19_choice_not(text, want):
+    assert resolve_choice(text, EN_OPTS) == want
+
+
+@pytest.mark.parametrize("text,lead", [("The answer is A. Next question.", "The answer is A."),
+                                        ("The answer is 4. Next question.", "The answer is 4."),
+                                        ("விடை ஆ. அடுத்த கேள்வி.", "விடை ஆ.")])
+def test_review19_lead_in_before_command(text, lead):
+    got = split_trailing_command(text)
+    assert got and got[0] == lead

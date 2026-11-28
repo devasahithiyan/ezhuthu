@@ -717,7 +717,7 @@ CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", 
 BLANK_CUES = {"no", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க",
               "இருங்க", "இரு"}
 BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "i", "think", "maybe", "um", "uh", "so", "a", "an", "okay",
-              "ok", "and", "says", "would", "be", "should", "விடை", "பதில்", "அது", "நினைக்கிறேன்", "என்னன்னா"}
+              "ok", "and", "says", "என்றால்", "என்னா", "would", "be", "should", "விடை", "பதில்", "அது", "நினைக்கிறேன்", "என்னன்னா"}
 # words that never make a blank's answer on their own: hedges, remarks, and talk to the app
 BLANK_NOISE = {"i", "am", "im", "not", "sure", "dont", "don", "t", "know", "think", "maybe", "hmm", "um", "uh",
                "what", "was", "the", "question", "is", "it", "that", "right", "correct", "wrong", "said", "say",
@@ -733,6 +733,20 @@ BLANK_CLOSING = {"that", "s", "thats", "the", "answer", "is", "my", "final", "it
 
 
 TA_NEG = {"இல்ல", "இல்லை", "அல்ல", "இல்லீங்க"}
+HEDGE_PHRASES = [("i", "m", "not", "sure"), ("i", "am", "not", "sure"), ("not", "sure"), ("isn", "t", "it"),
+                 ("is", "it", "not"), ("i", "don", "t", "know"), ("i", "do", "not", "know"), ("i", "think")]
+
+
+def _drop_hedges(toks):
+    """"Ohm, I'm not sure." / "Ohm, isn't it?" / "Is it not chloroplast?": hedges are not the answer."""
+    flat = [(i, w) for i, t in enumerate(toks) for w in words(t)]
+    drop = set()
+    for ph in HEDGE_PHRASES:
+        for k in range(len(flat) - len(ph) + 1):
+            if tuple(w for _, w in flat[k:k + len(ph)]) == ph:
+                drop |= {i for i, _ in flat[k:k + len(ph)]}
+    keep = [t for i, t in enumerate(toks) if i not in drop]
+    return keep if any(norm(t) for t in keep) else toks
 
 
 def _drop_negated(toks):
@@ -786,7 +800,7 @@ def blank_answer(raw: str) -> str:
             break
     if not toks:
         return (raw or "").strip()
-    toks = _drop_negated(toks)
+    toks = _drop_negated(_drop_hedges(toks))
     normed = [norm(t).replace(" ", "") for t in toks]
     segs, cur, cue_at = [], [], -1
     for i, t in enumerate(toks):
@@ -839,8 +853,12 @@ def _answer_head(head: str) -> bool:
     if not head or parse_intent(head, "answer") is not None or is_chatter(head):
         return False
     ws = words(head)
-    letter = 0 < len(ws) <= 2 and ws[-1] in set(LETTERS_EN) | set(LETTERS_TA)  # "A. Next question."
-    return has_content_words(head) or letter or (0 < len(ws) <= 3 and any(token_number(w) is not None for w in ws))
+    lead_ok = BLANK_LEAD | {"my", "option", "choice", "விடை", "பதில்"}
+    # "A.", "Option B.", "The answer is A.": a letter, with only lead-in words before it
+    letter = 0 < len(ws) <= 5 and ws[-1] in set(LETTERS_EN) | set(LETTERS_TA) and all(w in lead_ok for w in ws[:-1])
+    core = [w for w in ws if w not in lead_ok or token_number(w) is not None]
+    number = 0 < len(core) <= 3 and any(token_number(w) is not None for w in core)  # "The answer is 4."
+    return has_content_words(head) or letter or number
 
 
 def split_trailing_command(text: str):
@@ -859,6 +877,8 @@ def split_trailing_command(text: str):
             continue
         if _answer_head(head):
             return head.rstrip(","), it
+        if is_chatter(head) and len(words(tail)) >= 2:
+            return "", it  # "I don't know. Next question.": nothing to write, just go on
     # no punctuation at all (Wispr often leaves none in Tamil): "Ohm next question". Only a tail
     # that clearly names a question or is a known phrase counts ("…comes back again" is an answer).
     if re.search(r"[.,!?;।]", t.rstrip(".!?।")):
@@ -894,6 +914,19 @@ def resolve_choice(text: str, options: list):
     inside = [i for i, o in enumerate(opts) if o and all(w in dtoks for w in o)]
     if len(inside) == 1 and len(toks) <= 8:
         return inside[0]
+    if "not" in toks:  # "B, not C" / "It is B, not A": what follows "not" is what it is NOT
+        k = toks.index("not")
+        before = [w for w in toks[:k] if w not in CHOICE_FILLERS]
+        if before:
+            got = resolve_choice(" ".join(toks[:k]), options)
+            if got is not None:
+                return got
+        else:  # "Not A. It is B." / "not A, B"
+            rest = toks[k + 1:]
+            if len(rest) > 1:
+                got = resolve_choice(" ".join(rest[1:]), options)
+                if got is not None:
+                    return got
     core = [w for w in toks if w not in CHOICE_FILLERS]
     if core in (["last"], ["last", "one"], ["final", "one"], ["கடைசி"], ["கடைசியது"]):
         return len(options) - 1

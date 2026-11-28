@@ -539,7 +539,7 @@ def intent(body: TextIn):
     if body.state == "answer":
         # checked first: "Four. Next question." must write "Four." (not go to question 4)
         split = split_trailing_command(body.text)
-        if split:  # "Ohm. Next question.": write "Ohm." first, then go on
+        if split:  # "Ohm. Next question.": write "Ohm." first, then go on ("" = nothing to write)
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": None, "lead": split[0]}
     choice = None
