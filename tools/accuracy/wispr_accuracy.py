@@ -2,7 +2,7 @@
 spoken commands were understood. Nothing is invented: every number comes from your own session.
 
 1. Start the app, open http://localhost:3000/?debug=1 (debug keeps the words in the log), press E or T.
-2. Say "question seven" (a 2-mark question), then read every line of reference_<lang>.txt in order:
+2. Wait for question 1, say "question seven" (a 2-mark question), then read every line of reference_<lang>.txt in order:
    A lines exactly as written, C lines as written. Answer the app's questions if it asks any ("no").
 3. Run:  python3 tools/accuracy/wispr_accuracy.py --lang en   (or ta)  [--session ID] [--data DIR]
    It reads the newest session's log (or --session) and writes tools/accuracy/results_<lang>.md.
@@ -78,14 +78,19 @@ def main():
             if best is None or e / max(n, 1) < best[1] / max(best[2], 1):
                 best = (j, e, n)
         if best is None or best[1] / max(best[2], 1) > 0.8:
-            rows.append(f"| {kind} | {ref} | (not found) | | |")
+            # never drop a bad line: it counts as fully wrong (or a missed command)
+            if kind == "A":
+                n_ref = len(words(ref))
+                errs, total = errs + n_ref, total + n_ref
+            rows.append(f"| {kind} | {ref} | (no matching utterance) | counted as all wrong | |")
             continue
         j, e, n = best
         k = j + 1
         u = said[j]
         if kind == "A":
             errs, total = errs + e, total + n
-            rows.append(f"| A | {ref} | {u['text']} | {e}/{n} words wrong | {'written' if not u['intent'] else 'taken as ' + u['intent']} |")
+            app = ("taken as " + u["intent"]) if u["intent"] else (f"asked first ({u['near']})" if u["near"] else "written")
+            rows.append(f"| A | {ref} | {u['text']} | {e}/{n} words wrong | {app} |")
         else:
             hit = u["intent"] == want
             near = u["near"] == want

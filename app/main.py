@@ -197,6 +197,21 @@ def q_text(q: dict, lang: str) -> str:
     return q.get(f"text_{lang}") or q.get("text_ta") or q.get("text_en", "")
 
 
+def blank_fill_text(answer: str, question: str) -> str:
+    """What to write INTO the blank on the paper: the answer without the words the paper already
+    prints after the blank ("100 degrees Celsius" in "boils at ____ degrees Celsius" shows "100")."""
+    word = answer.strip().rstrip(".?!।")
+    parts = re.split(r"_{3,}", question, maxsplit=1)
+    if len(parts) < 2:
+        return word
+    after = words(parts[1])
+    toks = word.split()
+    for k in range(min(len(after), len(toks) - 1), 0, -1):
+        if [w for t in toks[-k:] for w in words(t)] == after[:k]:
+            return " ".join(toks[:-k]).rstrip(",")
+    return word
+
+
 def choices_for(paper_: dict, answers: list, lang: str) -> dict:
     """The option each 'choose' answer picks, worked out from the student's recorded words."""
     out = {}
@@ -570,7 +585,11 @@ def intent(body: TextIn):
             return {"intent": None, "edit": None, "reply": None, "near_command": None, "source": "rules", "choice": None}
     if it is None and body.state == "answer" and body.qtype == "choose" and body.options:
         parts = re.split(r"(?<=[.,!?;।])\s+", body.text.strip())
-        for cut in range(len(parts) - 1, 0, -1):  # "நிலைமம். அடுத்த கேள்வி.": the option, then the command
+        cuts = range(len(parts) - 1, 0, -1)
+        if len(parts) < 2:  # no punctuation (Tamil Wispr often has none): "நிலைமம் அடுத்த கேள்வி"
+            parts = body.text.strip().split()
+            cuts = range(1, len(parts))  # the longest command at the end wins ("அடுத்த கேள்வி", not "கேள்வி")
+        for cut in cuts:  # "நிலைமம். அடுத்த கேள்வி.": the option, then the command
             head, tail = " ".join(parts[:cut]), " ".join(parts[cut:])
             ti = parse_intent(tail, "answer")
             if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and \
@@ -896,7 +915,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
             qtext = e(q_text(q, lang))
             plays = "".join(audio_for(i, j) for j in range(len(ans)))
             if kind == "blank":
-                word = " ".join(ans).rstrip(".?!।")
+                word = blank_fill_text(" ".join(ans), q_text(q, lang))
                 fill = f'<span class="hw fill">{e(word)}</span>' if word else '<span class="gap"></span>'
                 body = f'<p class="qp-q">{re.sub(r"_{3,}", lambda _m: fill, qtext, count=1)}</p>'
             elif kind == "choose":

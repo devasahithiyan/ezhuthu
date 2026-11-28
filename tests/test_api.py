@@ -528,3 +528,31 @@ def test_demo_script_lines_without_a_key(client):
     assert ask("What was the question?", lang="en")["intent"]["intent"] == "repeat"
     assert ask("முடிச்சாச்சு")["intent"]["intent"] == "finish"
     assert ask("கேள்வி ஐந்து")["intent"] == {"intent": "goto", "n": 5}
+
+
+@pytest.mark.parametrize("text", ["Shall we move on?", "shall we move on", "Let us move on.", "Shall we go to the next question?",
+                                  "Shall I go to the next one?", "நாம அடுத்த கேள்விக்கு போகலாமா?", "Could we move on?",
+                                  "Can we skip this?"])
+def test_move_on_phrases_never_write_words(client, text):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "blank", "terms": ["ohm"]}).json()
+    assert r["intent"]["intent"] == "next" and not r.get("lead")
+
+
+def test_unpunctuated_tamil_choice_then_command(client):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": "நிலைமம் அடுத்த கேள்வி", "state": "answer", "qtype": "choose",
+                                    "options": ["நிலைமம்", "ஈர்ப்பு", "உராய்வு", "அழுத்தம்"]}).json()
+    assert r["intent"]["intent"] == "next" and r["lead"] == "நிலைமம்"
+
+
+@pytest.mark.parametrize("ans,question,want", [
+    ("100 degrees Celsius.", "At sea level, water boils at ________ degrees Celsius.", "100"),
+    ("one hundred degrees", "At sea level, water boils at ________ degrees Celsius.", "one hundred"),
+    ("degrees", "At sea level, water boils at ________ degrees Celsius.", "degrees"),
+    ("நூறு டிகிரி செல்சியஸ்", "கடல் மட்டத்தில் நீரின் கொதிநிலை ________ டிகிரி செல்சியஸ்.", "நூறு"),
+    ("chloroplast.", "Photosynthesis in plants takes place in the ________.", "chloroplast"),
+])
+def test_blank_fill_does_not_repeat_the_printed_words(client, ans, question, want):
+    _, m = client
+    assert m.blank_fill_text(ans, question) == want

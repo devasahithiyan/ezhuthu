@@ -212,7 +212,8 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "want", "let's", "lets", "move", "on", "out", "aloud", "loud", "up", "do", "we", "are",
                 "remaining", "there", "still", "some", "for", "back",
                 # contractions arrive split ("let's" -> let s, "what's" -> what s)
-                "let", "s", "lets", "have", "with", "take", "bring", "so", "far", "m", "re", "ll", "t"}
+                "let", "s", "lets", "have", "with", "take", "bring", "so", "far", "m", "re", "ll", "t",
+                "shall", "us", "should", "might", "நாம", "நாமும்", "நாங்க", "நான்"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
@@ -257,7 +258,9 @@ PHRASE_INTENTS = {
     "next": ["next one", "the next one", "move on", "skip", "skip this", "skip this one", "skip this question",
              "go on", "go to the next one", "can we move on to the next one", "move on to the next one",
              "can we go to the next one", "can we go to the next question", "can i go to the next question",
-             "let s go to the next one", "shall we move on", "i want to skip this question", "i want to skip this", "let s move on", "can we move on", "இன்னொரு கேள்விக்கு போகலாமா",
+             "let s go to the next one", "shall we move on", "let us move on", "let us go to the next question",
+             "shall we go to the next question", "shall i go to the next one", "could we move on", "can we skip this",
+             "நாம அடுத்த கேள்விக்கு போகலாமா", "அடுத்த கேள்விக்கு போகலாமா", "i want to skip this question", "i want to skip this", "let s move on", "can we move on", "இன்னொரு கேள்விக்கு போகலாமா",
              "அடுத்ததுக்கு போ", "அடுத்ததுக்கு போங்க", "அடுத்தது போலாம்", "அடுத்த கேள்விக்கு போகலாமா"],
     "time": ["how much time left", "how much time is there", "how many minutes", "what time is it", "what s the time", "what is the time", "how much time do i have left", "how much time is left",
              "time left", "how many minutes do i have", "how long do i have", "how many minutes left", "how many minutes are left", "how much time do i have", "how long is left",
@@ -291,7 +294,7 @@ CHATTER_WORDS = {"hello", "hi", "hey", "okay", "ok", "yes", "yeah", "yep", "no",
                  "don", "t", "dont", "know", "not", "sure", "தெரியல", "தெரியாது", "எனக்கு"}
 
 
-APP_TALK = {"last", "final", "many", "are", "did", "does", "hear", "understand", "say", "said", "more", "times",
+APP_TALK = {"shall", "us", "might", "நாம", "நாமும்", "நாங்க", "last", "final", "many", "are", "did", "does", "hear", "understand", "say", "said", "more", "times",
             "get", "got", "look", "looks", "okay", "marks", "mark", "sentences", "sentence", "written", "have", "has",
             "இது", "அது", "சரியா", "எந்த",
             "can", "we", "could", "would", "like", "to", "go", "one", "on", "move", "which", "am", "was", "let", "s",

@@ -234,7 +234,14 @@ function renderPaper() {
       const type = qType(q);
       let body;
       if (type === "blank") {
-        const word = ans.join(" ").replace(/[.?!।]+$/, "");
+        // the words the paper already prints after the blank ("degrees Celsius") are not repeated
+        let word = ans.join(" ").replace(/[.?!।]+$/, "");
+        const after = (qText(q).split(/_{3,}/)[1] || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+        const toks = word.split(/\s+/);
+        for (let k = Math.min(after.length, toks.length - 1); k > 0; k--) {
+          const tail = toks.slice(-k).join(" ").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+          if (tail.join(" ") === after.slice(0, tail.length).join(" ") && tail.length === k) { word = toks.slice(0, -k).join(" "); break; }
+        }
         const filled = word ? `<span class="hw fill">${esc(word)}</span>` : `<span class="gap"></span>`;
         body = `<p class="qp-q">${esc(qText(q)).replace(/_{3,}/, filled)}</p>`;
       } else if (type === "choose") {
