@@ -334,3 +334,10 @@ Stricter reviewer; several majors were side effects of round-13 fixes.
 - **Fixed:** everyday variants with no AI key ("let's go to the next question", "what's the time", "one second", "that's it", "I made a mistake", "பின்னாடி போங்க", "எட்டுக்கு போங்க", "கேள்வி புரியல", "வணக்கம் சார்"): contractions, polite endings, number + go-word, more phrases; a command may have up to 5 meaningful words plus fillers.
 - **Fixed:** the language chooser ignored Enter/Space on a focused button (screen-reader activation).
 - **Minors fixed:** "option A please"; "what are the options" re-reads the question; "I think it's chloroplast"; "Thamizh"/"Tamizh"; "start" mid-exam says the exam has started; README now says plainly that without TEACHER_PIN sheets are open, and that typed text passes the integrity check (recordings are the evidence).
+
+## Round 15 — 76/100, not satisfied (0 blockers, 3 majors)
+Verified from round 14: small talk asked on every question type; repeat/what/one second during a yes/no re-asks it; the relaxed command length turned no tested answer into a command; integrity tampering still fails.
+- **Fixed (new approach):** hesitations corrupted blanks ("Ohm, wait a minute." → "minute"; "Ohm. Sorry, can you repeat the question?" → the question). Word lists kept losing, so a blank's answer is now the LAST part of the utterance that carries content: the utterance is split at pauses and correction words, and parts that are hedges, small talk, requests or commands are skipped.
+- **Fixed:** with no key, questions to the app were written ("What time is it?", "Could you repeat that?", "Can we go back"). More phrases, and any short question-shaped utterance with no answer content is asked about, never written.
+- **Fixed:** "go to the last/final question" was written as text. It now goes to the final question (rules and Groq); "go to a question" with no number asks which one.
+- **Minors fixed:** a Groq "goto N" runs at once only for short phrases (a long answer that names a question is asked about); modifier keys on the language chooser no longer start reading the choices.

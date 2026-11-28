@@ -128,6 +128,8 @@ export const P = {
   }),
   editOneAnswer: { ta: "இந்தக் கேள்விக்கு, புதிய விடையைச் சொன்னாலே போதும்; பழையது மாறிவிடும்.",
     en: "For this question, just say the new answer; it replaces the old one." },
+  whichQuestion: (n) => ({ ta: `எந்தக் கேள்வி? 1 முதல் ${n} வரை ஒரு எண்ணைச் சொல்லுங்கள், உதாரணம் 'கேள்வி மூன்று'.`,
+    en: `Which question? Say a number from 1 to ${n}, for example 'question three'.` }),
   alreadyStarted: { ta: "தேர்வு ஏற்கனவே தொடங்கிவிட்டது. உங்கள் விடையைச் சொல்லுங்கள்.",
     en: "The exam has already started. Say your answer." },
   nowEmpty: { ta: "சரி. இந்தக் கேள்விக்கு இப்போது விடை இல்லை.", en: "Done. This question has no answer now." },

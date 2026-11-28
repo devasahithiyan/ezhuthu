@@ -691,7 +691,9 @@ async function command(it) {
       save();
       return askQuestion();
     case "goto":
-      if (!it.n || it.n < 1 || it.n > n) return say(P.noSuchQuestion(it.n, n));
+      if (it.n === -1) it = { ...it, n }; // "the last question"
+      if (!it.n) return say(P.whichQuestion(n)); // "go to a question": which one?
+      if (it.n < 1 || it.n > n) return say(P.noSuchQuestion(it.n, n));
       S.q = it.n - 1;
       save();
       return askQuestion();
@@ -1133,7 +1135,7 @@ function chooseLanguage() {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest(".choice");
       if (focused && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return done(focused.dataset.lang); }
-      if (e.key === "Tab") return; // moving between the buttons
+      if (["Tab", "Shift", "Control", "Alt", "Meta", "Fn", "CapsLock", "Escape"].includes(e.key)) return; // not a choice
       const k = (e.key || "").toLowerCase();
       if ((k === "e" || k === "t" || k === "த") && !$("choose-box").value) {
         e.preventDefault();

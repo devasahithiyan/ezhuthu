@@ -47,7 +47,7 @@ _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, blank_answer, has_content_words, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (ReplayError, blank_answer, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -564,11 +564,14 @@ def intent(body: TextIn):
             elif g["kind"] == "command" and g["intent"] in AUTO_INTENTS and g.get("confidence", 0) >= 0.9 \
                     and (g["intent"] != "goto" or isinstance(g.get("n"), int)) \
                     and (not has_content_words(body.text)
-                         or (g["intent"] == "goto" and isinstance(g.get("n"), int))):  # "take me to question five"
+                         or (g["intent"] == "goto" and isinstance(g.get("n"), int) and n_words <= 6)):
                 # "Go to the next stage." has answer content: asked about below, never obeyed
                 it, near = {"intent": g["intent"], "n": g.get("n")}, None
             elif g["kind"] == "command" and g["intent"] == "goto" and not isinstance(g.get("n"), int):
-                near = None  # "go to a question" with no number: nothing to ask about
+                if re.search(r"\b(last|final)\b|கடைசி", body.text.lower()):
+                    it, near = {"intent": "goto", "n": -1}, None  # "go to the last question"
+                else:
+                    near = "goto"  # asked; the app then asks which number
             elif g["kind"] == "command":
                 near = g["intent"]  # still asked: "did you mean <this>?"
             elif g["kind"] == "edit" and body.qtype in ("blank", "choose"):
@@ -591,6 +594,9 @@ def intent(body: TextIn):
         g = engines.groq_understand(body.text, "confirm", body.question, body.pending, lang=body.lang)
         if g and g["kind"] == "reply" and g["reply"] in ("yes", "no"):
             reply, source = {"reply": g["reply"], "rest": ""}, "groq"
+    if body.state == "answer" and it is None and edit is None and near is None and body.qtype != "choose" \
+            and is_question_to_app(body.text):
+        near = "chatter"  # "What time is it?" with no key: asked about, never written silently
     return {"intent": it, "edit": edit, "reply": reply, "near_command": near, "source": source, "choice": choice}
 
 

@@ -647,3 +647,47 @@ def test_repeat_during_yes_no_asks_again(text):
 
 def test_option_please():
     assert resolve_choice("option A please", EN_OPTS) == 0
+
+
+# ---------------------------------------------------------------- review 15 fixes
+from app.scribe_core import is_question_to_app  # noqa: E402
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("Ohm, wait a minute.", "Ohm"), ("Ohm. No, wait, let me think.", "Ohm."),
+    ("Mitochondria, wait, no, I mean, what was the question?", "Mitochondria"),
+    ("Ohm. Sorry, can you repeat the question?", "Ohm."), ("100 degrees. Wait, what time is it?", "100 degrees."),
+    ("Chloroplast. Sorry, I said it wrong.", "Chloroplast."), ("Ohm, no doubt.", "Ohm"),
+    ("பசுங்கணிகம், இல்ல இருங்க யோசிக்கிறேன்", "பசுங்கணிகம்"), ("Volt. Is that right?", "Volt."),
+    ("Okay, ohm.", "ohm."), ("Chloroplast, right?", "Chloroplast"), ("Is it ohm?", "ohm?"),
+    ("no wait, I mean chloroplasts", "chloroplasts"), ("100 degrees", "100 degrees"),
+])
+def test_blank_last_content_segment(raw, want):
+    assert blank_answer(raw) == want
+    assert trace_check(raw, blank_answer(raw))[0]
+
+
+@pytest.mark.parametrize("text,want", [
+    ("What time is it?", "time"), ("Could you repeat that?", "repeat"), ("What did you say?", "repeat"),
+    ("I did not understand", "repeat"), ("Sorry I didn't hear", "repeat"), ("What question is this?", "status"),
+    ("How many questions are left?", "status"), ("Is this the last question?", "status"),
+    ("I want to skip this question", "next"), ("Can we go back", "prev"), ("I am finished with the exam", "finish"),
+    ("one more time", "repeat"), ("அவ்வளவுதான்", "finish"), ("புரியல", "repeat"), ("என்ன", "repeat"),
+])
+def test_review15_phrases(text, want):
+    r = parse_intent(text, "answer")
+    assert r and r["intent"] == want, (text, r)
+
+
+@pytest.mark.parametrize("text", ["Go to the last question", "the final question", "last question", "கடைசி கேள்வி"])
+def test_last_question(text):
+    assert parse_intent(text, "answer") == {"intent": "goto", "n": -1}
+
+
+@pytest.mark.parametrize("text,want", [
+    ("What should I do now?", True), ("Is there more time?", True), ("can you help me", True),
+    ("What is photosynthesis? It is how plants make food.", False), ("Is evaporation the first step?", False),
+    ("Water evaporates.", False), ("எத்தனை கேள்வி இருக்கு?", True),
+])
+def test_question_to_app(text, want):
+    assert is_question_to_app(text) is want
