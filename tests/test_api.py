@@ -485,3 +485,11 @@ def test_prebaked_natural_voice_for_fixed_lines(client, monkeypatch):
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4"
     assert c.post("/api/tts", json={"text": "Question 1.", "lang": "en", "rate": 1.2}).status_code == 204  # other speeds: live
     assert c.post("/api/tts", json={"text": "a sentence nobody pre-made", "lang": "en"}).status_code == 204
+
+
+def test_expected_blank_word_is_never_small_talk(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)
+    monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: {"kind": "chatter"})  # "ஓம்" = yes in Sri Lankan Tamil
+    r = c.post("/api/intent", json={"text": "ஓம்தான்.", "state": "answer", "qtype": "blank", "terms": ["ohm", "ஓம்"]}).json()
+    assert r["near_command"] is None and r["intent"] is None

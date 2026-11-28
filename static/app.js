@@ -535,6 +535,7 @@ async function intentOf(text) {
   const r = await api("/api/intent", {
     text, state: S.state, action, question: q ? qText(q) : "", lang: S.lang,
     qtype: qType(q), options: optTexts(q),
+    terms: q && qType(q) === "blank" ? [...(q.accept || []), ...(q.key_terms || [])].slice(0, 40) : [],
     pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
   });
   S.lastNear = r.near_command;

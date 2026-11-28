@@ -732,7 +732,7 @@ BLANK_CLOSING = {"that", "s", "thats", "the", "answer", "is", "my", "final", "it
                  "okay", "ok", "அதுதான்", "பதில்", "தான்", "என்", "அது", "விடை", "சரி", "சரியா"}
 
 
-TA_NEG = {"இல்ல", "இல்லை", "அல்ல", "இல்லீங்க"}
+TA_NEG = {"இல்ல", "இல்லை", "அல்ல", "இல்லீங்க", "இல்லைங்க", "இல்லங்க"}
 HEDGE_PHRASES = [("i", "m", "not", "sure"), ("i", "am", "not", "sure"), ("not", "sure"), ("isn", "t", "it"),
                  ("is", "it", "not"), ("i", "don", "t", "know"), ("i", "do", "not", "know"), ("i", "think"),
                  ("let", "me", "think"), ("let", "me", "see"), ("one", "second"), ("யோசிக்கிறேன்",)]
@@ -908,7 +908,7 @@ def resolve_choice(text: str, options: list):
     ("the second one", "இரண்டாவது"). The option's words win, so "4" picks the option "4"."""
     as_digit = lambda w: str(CARD[w]) if w in CARD else w  # "four" matches the option "4"
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
-    toks = [w[: -len("தான்")] if w.endswith("தான்") and len(w) > len("தான்") + 1 else w for w in toks]  # அமிலம்தான்
+    toks = [w if w in TA_NEG else strip_clitic(w) for w in toks]  # அமிலம்தான், காரம்ங்க
     if not toks or not options:
         return None
     exact_opt = [i for i, o in enumerate(options) if words(o) and words(o) == [w for w in toks if w not in CHOICE_FILLERS]]
@@ -929,17 +929,26 @@ def resolve_choice(text: str, options: list):
             got = resolve_choice(" ".join(toks[:k]), options)
             if got is not None:
                 return got
-        else:  # "Not A. It is B." / "not A, B"; "not acid" alone names no answer
-            rest = toks[k + 1:]
-            if len(rest) > 1:
-                got = resolve_choice(" ".join(rest[1:]), options)
-                if got is not None:
-                    return got
-            return None
+        # "Not A. It is B." / "not acid, base": only a separate part after the rejection can answer
+        after = re.split(r"\bnot\b", text, maxsplit=1, flags=re.I)
+        later = re.split(r"[,.;!?]", after[1], maxsplit=1) if len(after) > 1 else []
+        if len(later) > 1 and later[1].strip():
+            return resolve_choice(later[1], options)
+        return None  # "definitely not base", "not the first one": a rejection names no answer
+    if set(toks) & {"wrong", "incorrect", "தவறு", "தப்பு", "தப்பா"}:  # "base is wrong", "காரம் தப்பு"
+        parts = re.split(r"[,.;!?]", text)
+        for part in reversed(parts):
+            pw = set(words(part))
+            if part.strip() and not pw & {"wrong", "incorrect", "தவறு", "தப்பு", "தப்பா"}:
+                return resolve_choice(part, options)
+        return None
     neg = [k for k, w in enumerate(toks) if w in TA_NEG]
     if neg:  # Tamil puts "not" after: "அமிலம் இல்ல, காரம்" = not acid, base
         after = toks[neg[-1] + 1:]
-        return resolve_choice(" ".join(after), options) if after else None
+        if after:
+            return resolve_choice(" ".join(after), options)
+        head = text.rsplit(",", 1)  # "அமிலம், காரம் இல்லை" = acid, not base
+        return resolve_choice(head[0], options) if len(head) > 1 and head[0].strip() else None
     dtoks = [as_digit(w) for w in toks]
     opts = [[as_digit(w) for w in words(o)] for o in options]
     exact = [i for i, o in enumerate(opts) if o and o == [w for w in dtoks if w not in CHOICE_FILLERS]]
@@ -982,17 +991,36 @@ MARK_IGNORE = {"the", "a", "an", "in", "inside", "of", "is", "it", "its", "s", "
                "அது", "தான்", "centigrade", "சென்டிகிரேட்", "ஆகும்", "at", "are", "was"}
 
 
+TA_CLITICS = ("தான்", "ங்கள்", "ங்க", "ஸ்")
+
+
+def strip_clitic(w: str) -> str:
+    """ஓம்தான் -> ஓம், நூறுங்க -> நூறு, ஓம்ஸ் -> ஓம்: a joined spoken suffix is not part of the word."""
+    for suf in TA_CLITICS:
+        if w.endswith(suf) and len(w) > len(suf) + 1:
+            return w[: -len(suf)]
+    return w
+
+
+def _near(w: str, a: str) -> bool:
+    import difflib
+    return len(a) >= 4 and len(w) >= 4 and difflib.SequenceMatcher(None, w, a).ratio() >= 0.75
+
+
 def _mark_blank(ans: str, accept: list):
     """True / False / None (unsure: the teacher looks). Strict on purpose:
     - a negation near the answer ("not chloroplast", "பசுங்கணிகம் அல்ல") is not correct;
     - a number answer must be that whole number ("two hundred" is not "hundred");
     - an accepted word with another candidate ("mitochondria or chloroplast") is unsure."""
-    ws = words(ans)
+    keep = MARK_NEG | MARK_IGNORE | TA_NEG  # negations and units are never shortened
+    ws = [w if w in keep else strip_clitic(w) for w in words(ans)]
     if not ws:
         return False
     hits = [a for a in accept if _contains(ws, words(a))]
     if not hits:
-        return False
+        # a close spelling of an accepted word ("க்ளோரோபிளாஸ்ட்", "chloroplst"): the teacher checks
+        near = any(_near(w, aw) for w in ws for a in accept for aw in words(a))
+        return None if near and not (MARK_NEG & set(ws)) else False
     if MARK_NEG & set(ws):
         return False
     numeric = all(re.fullmatch(r"\d+", w) or w in CARD or w in ("hundred", "thousand", "நூறு", "ஆயிரம்")

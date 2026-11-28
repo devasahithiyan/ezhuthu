@@ -377,3 +377,10 @@ Since round 19: provisional auto-marking of blanks and choices (answer paper, te
 Verified round 20: negations in blanks, extra candidates → "? check", choice negations, Tamil blank negation, display on sheet/text/teacher table; ~170 choice inputs matched between answering and marking; README claims true.
 - **Fixed (major):** a correct number answer with extra words was marked ✗ ("100 degrees centigrade", "நூறு டிகிரி செல்சியஸ் ஆகும்"). Now ✓ when the extra words are units/fillers, "? check" when there are other words, ✗ only when a different number is said ("two hundred", "110", "hundred and ten").
 - **Fixed:** "Option B is not correct, A is correct" picked B; options said by number ("option one", "number two", "ஒன்று") when no option is itself a number; an option whose own words contain a negation ("இவை எதுவும் இல்லை"); "அமிலம்தான்" (தான் joined); "இல்லீங்க" counts as a negation in marking.
+
+## Round 22 — 82/100 (0 blockers, 1 major)
+Verified round 21 (number marking, "X is not correct", options by number, options containing a negation, அமிலம்தான், இல்லீங்க); full end-to-end exams in both languages passed integrity; README claims true.
+- **Fixed (major):** correct Tamil blank answers with a joined suffix were confidently marked ✗ ("ஓம்தான்", "ஓம்ங்க", "ஓம்ஸ்", "நூறுதான்"). Joined spoken suffixes (தான், ங்க, ஸ்) are now stripped before marking (never from negations or units).
+- **Fixed:** a close spelling of an accepted word ("க்ளோரோபிளாஸ்ட்", "குளோரோப்ளாஸ்ட்") gives "? check" instead of ✗.
+- **Fixed:** rejections picked the rejected option ("definitely not base", "base is wrong", "காரம் தப்பு", "not the first one", "2 is wrong"): a rejection now names no answer unless a separate part follows ("not acid, base", "base is wrong, acid"); "இல்லைங்க" and "அமிலம், காரம் இல்லை" (acid, not base) handled.
+- **Fixed:** with Groq, the expected Tamil answer "ஓம்" was taken as small talk (it means "yes" in Sri Lankan Tamil): a blank's own expected words and key terms are always answers.

@@ -892,3 +892,27 @@ def test_review21_choices(text, opts, want):
 
 def test_polite_tamil_negation_marks_wrong():
     assert _mark_blank("பசுங்கணிகம் இல்லீங்க", CHLORO) is False
+
+
+# ---------------------------------------------------------------- review 22 fixes
+OHM = ["ohm", "ohms", "ஓம்"]
+
+
+@pytest.mark.parametrize("ans,accept,want", [
+    ("ஓம்தான்", OHM, True), ("ஓம்ங்க", OHM, True), ("ஓம்ஸ்", OHM, True), ("நூறுதான்", HUNDRED, True),
+    ("நூறுங்க", HUNDRED, True), ("க்ளோரோபிளாஸ்ட்", CHLORO, None), ("குளோரோப்ளாஸ்ட்", CHLORO, None),
+    ("mitochondria", CHLORO, False), ("not chloroplst", CHLORO, False),
+])
+def test_review22_marking(ans, accept, want):
+    assert _mark_blank(ans, accept) is want
+
+
+@pytest.mark.parametrize("text,opts,want", [
+    ("definitely not base", EN_OPTS, None), ("it can not be base", EN_OPTS, None), ("not the first one", EN_OPTS, None),
+    ("base is wrong", EN_OPTS, None), ("Base is incorrect", EN_OPTS, None), ("wrong answer is base", EN_OPTS, None),
+    ("காரம் தவறு", TA_OPTS, None), ("காரம் தப்பு", TA_OPTS, None), ("2 is wrong", NUM_OPTS, None),
+    ("Not A. It is B.", EN_OPTS, 1), ("not acid, base", EN_OPTS, 1), ("base is wrong, acid", EN_OPTS, 0),
+    ("காரம் இல்லைங்க அமிலம்", TA_OPTS, 0), ("அமிலம், காரம் இல்லை", TA_OPTS, 0),
+])
+def test_review22_rejections(text, opts, want):
+    assert resolve_choice(text, opts) == want

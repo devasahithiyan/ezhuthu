@@ -47,7 +47,7 @@ _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, blank_answer, mark_objective, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -441,6 +441,7 @@ class TextIn(BaseModel):
     lang: Literal["ta", "en"] = "ta"  # exam language
     qtype: Literal["blank", "choose", "short", "long"] = "short"  # the current question's type
     options: list[str] = Field(default_factory=list, max_length=6)  # its options, for "choose"
+    terms: list[str] = Field(default_factory=list, max_length=40)  # a blank's expected words and key terms
 
 
 class CleanIn(BaseModel):
@@ -555,6 +556,11 @@ def intent(body: TextIn):
         if split:  # "Ohm. Next question.": write "Ohm." first, then go on ("" = nothing to write)
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": None, "lead": split[0]}
+    if it is None and body.state == "answer" and body.qtype == "blank" and body.terms:
+        ws = [strip_clitic(w) for w in words(body.text)]
+        if any(_contains(ws, words(t[:80])) for t in body.terms) and len(ws) <= 8:
+            # "ஓம்", "ஓம்தான்": the question's own expected word is an answer, never small talk
+            return {"intent": None, "edit": None, "reply": None, "near_command": None, "source": "rules", "choice": None}
     choice = None
     if body.state == "answer" and body.qtype == "choose":
         choice = resolve_choice(body.text, [o[:120] for o in body.options])
