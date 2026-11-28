@@ -1,0 +1,21 @@
+# One line per thing you say, in this order. A = answer sentence (read it exactly), C = command | the action expected.
+A: Photosynthesis is the process by which green plants make their own food.
+A: Chlorophyll absorbs sunlight in the leaves.
+A: Carbon dioxide and water are converted into glucose and oxygen.
+A: The water cycle begins with evaporation from rivers and seas.
+A: Water vapour cools and condenses to form clouds.
+A: Ohm's law states that current is directly proportional to voltage.
+A: The human heart has four chambers, two atria and two ventricles.
+A: An acid turns blue litmus paper red.
+A: A base turns red litmus paper blue.
+A: Newton's first law is also called the law of inertia.
+C: read my answer | readback
+C: what was the question | repeat
+C: how much time is left | time
+C: where am I | status
+C: speak slower | slower
+C: speak faster | faster
+C: say that again | repeat
+C: what did I write | readback
+C: brief | brief
+C: full | full
