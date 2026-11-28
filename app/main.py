@@ -484,8 +484,14 @@ class TtsIn(BaseModel):
 
 @app.post("/api/tts")
 def speak(body: TtsIn):
-    """Tamil speech made on the server (see app/tts.py). 204 means: use the browser's voice."""
-    if tts.engine() is None or not body.text.strip():
+    """Speech made on the server (see app/tts.py). 204 means: use the browser's voice.
+    Fixed lines of the bundled paper come from natural-voice audio made ahead of time."""
+    if not body.text.strip():
+        return Response(status_code=204)
+    ready = tts.prebaked(body.text, body.rate, body.lang)
+    if ready:
+        return Response(ready, media_type="audio/mp4", headers={"Cache-Control": "private, max-age=86400"})
+    if tts.engine() is None:
         return Response(status_code=204)
     try:
         audio = tts.synth(body.text, body.rate, SESSIONS / "_tts", body.lang)

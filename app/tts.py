@@ -55,6 +55,22 @@ def engine():
     return None
 
 
+PREBAKED = Path(__file__).resolve().parent.parent / "data" / "tts"
+
+
+def prebaked_key(lang: str, text: str) -> str:
+    return hashlib.sha1(f"{lang}|{text.strip()}".encode("utf-8")).hexdigest()
+
+
+def prebaked(text: str, rate: float, lang: str):
+    """Natural-voice audio made ahead of time for the bundled paper's fixed lines (see
+    tools/prebake_tts.py), used at normal speed so even a Docker run (espeak-ng only) sounds natural."""
+    if abs(float(rate) - 1.0) > 0.01 or os.environ.get("TTS_PREBAKED", "1") == "0":
+        return None
+    p = PREBAKED / lang / f"{prebaked_key(lang, text)}.m4a"
+    return p.read_bytes() if p.exists() else None
+
+
 def synth(text: str, rate: float, cache_dir: Path, lang: str = "ta") -> bytes:
     """WAV audio for `text`. Cached by engine, voice, rate and text, so repeated prompts cost nothing."""
     eng = engine()

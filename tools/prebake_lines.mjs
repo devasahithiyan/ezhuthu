@@ -1,0 +1,35 @@
+// Lists every fixed line the app speaks for the bundled paper (questions, options, prompts), split
+// into the same pieces the browser asks the server for (see Speaker.pieces in static/voice.js).
+// Used by tools/prebake_tts.py to pre-make natural-voice audio that ships with the app.
+import { readFileSync } from "node:fs";
+import { P } from "../static/prompts_ta.js";
+
+const paper = JSON.parse(readFileSync(new URL("../data/papers/class10_science.json", import.meta.url), "utf8"));
+const pieces = (text) => {
+  const parts = (text || "").match(/[^.?!:।]+[.?!:।]*/g) || [];
+  const out = [];
+  for (const p of parts.map((x) => x.trim()).filter(Boolean)) {
+    if (out.length && /\d$/.test(out[out.length - 1].replace(/[.]$/, "")) && /^\d/.test(p)) out[out.length - 1] += p;
+    else out.push(p);
+  }
+  return out;
+};
+const out = { ta: new Set(), en: new Set() };
+const add = (line) => { for (const l of ["ta", "en"]) for (const p of pieces(line[l])) out[l].add(p); };
+const n = paper.questions.length;
+for (const input of ["wispr-app", "voice"]) {
+  paper.questions.forEach((q, i) => add(P.question(i + 1, q, input)));
+  for (const key of ["mac", "windows", "other"]) { add(P.welcomeGo("exam", input, key)); add(P.welcomeGo("practice", input, key)); }
+  add(P.help(input));
+}
+for (const sec of paper.sections) {
+  const k = paper.questions.filter((q) => q.section === sec.id);
+  add(P.section(sec, k.length, k[0].marks));
+}
+for (const mode of ["exam", "practice"]) for (const m of [null, paper.minutes, paper.minutes + 10, paper.minutes + 15, paper.minutes + 30])
+  { add(P.examIntro(paper.title, n, m, mode)); add(P.examIntro(paper.title_en, n, m, mode)); }
+for (const [k, v] of Object.entries(P)) if (v && typeof v === "object" && typeof v.ta === "string") add(v);
+for (let i = 1; i <= 12; i++) add({ ta: `வாக்கியம் ${i}:`, en: `Sentence ${i}:` });
+add(P.heard(["."], 1));
+for (let i = 1; i <= 8; i++) add(P.added(i, 1));
+console.log(JSON.stringify({ ta: [...out.ta], en: [...out.en] }));

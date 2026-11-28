@@ -474,3 +474,14 @@ def test_intent_returns_the_answer_before_a_command(client):
     c, _ = client
     r = c.post("/api/intent", json={"text": "Ohm. Next question.", "state": "answer", "qtype": "blank"}).json()
     assert r["intent"]["intent"] == "next" and r["lead"] == "Ohm."
+
+
+def test_prebaked_natural_voice_for_fixed_lines(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.tts, "engine", lambda: None)  # even with no live engine (no espeak, no say)
+    r = c.post("/api/tts", json={"text": "Question 1.", "lang": "en"})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4" and len(r.content) > 1000
+    r = c.post("/api/tts", json={"text": "கேள்வி 1.", "lang": "ta"})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4"
+    assert c.post("/api/tts", json={"text": "Question 1.", "lang": "en", "rate": 1.2}).status_code == 204  # other speeds: live
+    assert c.post("/api/tts", json={"text": "a sentence nobody pre-made", "lang": "en"}).status_code == 204
