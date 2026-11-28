@@ -348,3 +348,11 @@ Verified from round 15: hesitations on blanks, no-key questions to the app, last
 - **Fixed:** "answer + command" lost the answer ("Ohm. Next question." → moved on without writing Ohm). The server now returns the answer part separately; the app writes and reads it back, then runs the command.
 - **Added:** "I am done" names the questions that still have no answer before asking to submit, so a lost answer can still be noticed.
 - **Minors fixed:** more no-key questions to the app ("Did you get that?", "How many marks?", "எந்த கேள்வி இது?", "சரியா?"); "go to a question" with no number asks which one.
+
+## Round 17 — 79/100, no blockers, no majors (not satisfied: score < 85)
+Verified from round 16: closing remarks no longer replace blanks; commas keep an answer whole; answer + command for word answers; the finish summary names unanswered questions; no-key questions to the app; integrity.
+- **Fixed:** a number answer before a command was lost and read as a question number ("Four. Next question." → next with n=4, nothing written; "Four. Go to question seven." → question 4). The answer/command split is now checked first and accepts numbers and letters as answers.
+- **Fixed:** unpunctuated answer + command ("Ohm next question", "பசுங்கணிகம் அடுத்த கேள்வி") — split only when the tail names a question or is a known phrase, so "…it comes back again" stays an answer.
+- **Fixed:** "It is repeated, again." / "…evaporation, slower." lost words: a one-word command only splits after a full stop, never after a comma; "Undo" is never split off.
+- **Fixed:** "அது வந்து பசுங்கணிகம்" kept "வந்து"; trailing trimming cut real answers ("Metre per second", "Switched on", "Group one") — only closing-remark words are trimmed now; "The right answer is…", "It is not volt. It is ohm.", "not volt, it's ohm", "Ohm. No problem." read correctly.
+- **Fixed:** "Yes. Next question." / "No. Next question." in a yes/no dropped the command; it now runs after the reply.

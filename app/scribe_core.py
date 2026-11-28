@@ -555,7 +555,8 @@ def confirm_reply(text: str, action: str = ""):
     rest = " ".join(r for r, _ in pairs[i:])
     # what follows is kept if it is real answer text or a corrected edit command
     # ("இல்ல, மூணாவது வாக்கியத்தை நீக்குங்க")
-    dictation_follows = looks_like_dictation(rest) or direct_edit(rest) is not None
+    dictation_follows = looks_like_dictation(rest) or direct_edit(rest) is not None or (
+        bool(rest) and parse_intent(rest, "answer") is not None and action != "finish")
     is_yes = any(strip_polite(t) & YES_WORDS for t in head) or bool(positive and any(t.startswith(positive) for t in head))
     is_no = any(is_negative(t) for t in head) or (
         not dictation_follows and len(pairs) <= 6 and any(is_negative(t) for _, t in pairs))
@@ -707,7 +708,7 @@ CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", 
                      "இல்லை", "இல்ல", "மாத்து", "மாற்று", "மாத்துங்க", "சாரி", "ஸாரி"}
 
 
-BLANK_CUES = {"no", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க",
+BLANK_CUES = {"no", "not", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க",
               "இருங்க", "இரு"}
 BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "i", "think", "maybe", "um", "uh", "so", "a", "an", "okay",
               "ok", "and", "mean", "says", "would", "be", "should", "விடை", "பதில்", "அது", "நினைக்கிறேன்", "என்னன்னா"}
@@ -715,14 +716,14 @@ BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "i", "think", "maybe", "u
 BLANK_NOISE = {"i", "am", "im", "not", "sure", "dont", "don", "t", "know", "think", "maybe", "hmm", "um", "uh",
                "what", "was", "the", "question", "is", "it", "that", "right", "correct", "wrong", "said", "say",
                "let", "me", "minute", "moment", "second", "a", "can", "could", "you", "repeat", "again", "time",
-               "doubt", "no", "yes", "okay", "ok", "wait", "sorry", "please", "hold", "on", "did", "do", "does",
+               "doubt", "problem", "worries", "no", "yes", "okay", "ok", "wait", "sorry", "please", "hold", "on", "did", "do", "does",
                "hear", "heard", "understand", "this", "one", "of", "course", "mean", "s", "am", "are", "so",
                "எனக்கு", "தெரியல", "தெரியாது", "சரியா", "சரி", "யோசிக்கிறேன்", "யோசிக்கணும்", "இருங்க",
                "ஒரு", "நிமிஷம்", "என்ன", "கேள்வி", "தப்பு", "தப்பா", "சொல்லிட்டேன்", "இல்ல", "இல்லை"}
 
 
 BLANK_CLOSING = {"that", "s", "thats", "the", "answer", "is", "my", "final", "it", "right", "correct", "yes",
-                 "அதுதான்", "பதில்", "தான்", "என்", "அது", "விடை", "சரி", "சரியா"}
+                 "okay", "ok", "அதுதான்", "பதில்", "தான்", "என்", "அது", "விடை", "சரி", "சரியா"}
 
 
 def blank_answer(raw: str) -> str:
@@ -736,6 +737,11 @@ def blank_answer(raw: str) -> str:
     Words are only dropped from the edges of a part, never changed or added, and the full
     utterance stays in the server's record with its recording."""
     toks = (raw or "").split()
+    # a leading hesitation phrase ("அது வந்து", "அதாவது") is not part of the answer
+    for ph in LEADING_FILLER_PHRASES:
+        if len(toks) > len(ph) and [norm(t) for t in toks[:len(ph)]] == list(ph):
+            toks = toks[len(ph):]
+            break
     if not toks:
         return (raw or "").strip()
     normed = [norm(t).replace(" ", "") for t in toks]
@@ -748,7 +754,8 @@ def blank_answer(raw: str) -> str:
             cue_at = len(segs)  # parts from here on come after the latest correction
             continue
         cur.append(i)
-        if t[-1] in ".?!;।":  # a sentence mark ends a part (a comma does not)
+        # a sentence mark ends a part; a comma only after a correction ("not volt, it's ohm")
+        if t[-1] in ".?!;।" or (t[-1] == "," and cue_at >= 0):
             segs.append(cur)
             cur = []
     if cur:
@@ -756,9 +763,10 @@ def blank_answer(raw: str) -> str:
 
     def content(seg):
         idx = list(seg)
-        while idx and normed[idx[0]] in BLANK_LEAD:  # "the answer is", "I think it's"
-            idx = idx[1:]
-        while len(idx) > 1 and normed[idx[-1]] in BLANK_NOISE | BLANK_CLOSING:  # ", that's right"
+        while idx and (normed[idx[0]] in BLANK_LEAD or (
+                normed[idx[0]] in ("right", "correct", "final") and len(idx) > 1 and normed[idx[1]] == "answer")):
+            idx = idx[1:]  # "the answer is", "I think it's", "the right answer is"
+        while len(idx) > 1 and normed[idx[-1]] in BLANK_CLOSING:  # ", that's right", "அதுதான் பதில்"
             idx = idx[:-1]
         ws = [normed[i] for i in idx if normed[i]]
         if not ws or all(w in BLANK_NOISE | BLANK_CLOSING or strip_polite(w) & BLANK_NOISE for w in ws):
@@ -780,19 +788,45 @@ def blank_answer(raw: str) -> str:
     return " ".join(toks[i] for i in pick).strip(" ,;:-")
 
 
+SPLIT_EXCLUDE = ("yes", "no", "clear", "undo", "start")
+
+
+def _answer_head(head: str) -> bool:
+    """Words that can stand as an answer before a command: content, a number ("Four."), a letter."""
+    if not head or parse_intent(head, "answer") is not None or is_chatter(head):
+        return False
+    ws = words(head)
+    return has_content_words(head) or (0 < len(ws) <= 3 and any(token_number(w) is not None for w in ws))
+
+
 def split_trailing_command(text: str):
-    """"Ohm. Next question." / "பசுங்கணிகம், அடுத்த கேள்வி": an answer followed by a command.
-    Returns (answer_words, intent) or None. The answer is written first, then the command runs."""
+    """"Ohm. Next question." / "Four. Next question." / "பசுங்கணிகம் அடுத்த கேள்வி": an answer
+    followed by a command. Returns (answer_words, intent) or None; the answer is written first.
+    A one-word command counts only after a full stop ("Ohm. Next."), never after a comma
+    ("It is repeated, again." is an answer)."""
     t = (text or "").strip()
     parts = re.split(r"(?<=[.,!?;।])\s+", t)
-    if len(parts) < 2:
-        return None
     for cut in range(len(parts) - 1, 0, -1):
         head, tail = " ".join(parts[:cut]).strip(), " ".join(parts[cut:]).strip()
         it = parse_intent(tail, "answer")
-        if it and it["intent"] not in ("yes", "no", "clear") and has_content_words(head) \
-                and parse_intent(head, "answer") is None and not is_chatter(head):
+        if not it or it["intent"] in SPLIT_EXCLUDE:
+            continue
+        if len(words(tail)) < 2 and not head.endswith((".", "!", "?", "।")):
+            continue
+        if _answer_head(head):
             return head.rstrip(","), it
+    # no punctuation at all (Wispr often leaves none in Tamil): "Ohm next question". Only a tail
+    # that clearly names a question or is a known phrase counts ("…comes back again" is an answer).
+    if re.search(r"[.,!?;।]", t.rstrip(".!?।")):
+        return None
+    toks = t.rstrip(".!?।").split()
+    for k in range(min(5, len(toks) - 1), 1, -1):
+        head, tail = " ".join(toks[:-k]), " ".join(toks[-k:])
+        tw = words(tail)
+        named = any(w.startswith(("question", "கேள்வி")) for w in tw) or phrase_intent(tw)
+        it = parse_intent(tail, "answer") if named else None
+        if it and it["intent"] not in SPLIT_EXCLUDE and _answer_head(head):
+            return head, it
     return None
 
 

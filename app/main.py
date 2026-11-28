@@ -536,7 +536,8 @@ def intent(body: TextIn):
     right command for the "did you mean" question. It never writes or changes answer text, and
     it can never submit the exam."""
     it = parse_intent(body.text, body.state)
-    if it is None and body.state == "answer":
+    if body.state == "answer":
+        # checked first: "Four. Next question." must write "Four." (not go to question 4)
         split = split_trailing_command(body.text)
         if split:  # "Ohm. Next question.": write "Ohm." first, then go on
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",

@@ -720,3 +720,37 @@ def test_answer_then_command(text, lead, intent):
                                   "Yes. Next question.", "Water goes up. Then it comes back again."])
 def test_not_answer_then_command(text):
     assert split_trailing_command(text) is None
+
+
+# ---------------------------------------------------------------- review 17 fixes
+@pytest.mark.parametrize("raw,want", [
+    ("அது வந்து பசுங்கணிகம்", "பசுங்கணிகம்"), ("Metre per second.", "Metre per second."), ("Group one", "Group one"),
+    ("Switched on.", "Switched on."), ("The right answer is chloroplast.", "chloroplast."),
+    ("It is not volt. It is ohm.", "ohm."), ("Ohm. No problem.", "Ohm."), ("The answer is not volt, it's ohm.", "ohm."),
+])
+def test_review17_blanks(raw, want):
+    assert blank_answer(raw) == want
+
+
+@pytest.mark.parametrize("text,lead,intent,n", [
+    ("Four. Next question.", "Four.", "next", None), ("100. Next question.", "100.", "next", None),
+    ("நாலு. அடுத்த கேள்வி.", "நாலு.", "next", None), ("Four. Go to question seven.", "Four.", "goto", 7),
+    ("Three. Next.", "Three.", "next", None), ("Ohm next question", "Ohm", "next", None),
+    ("பசுங்கணிகம் அடுத்த கேள்வி", "பசுங்கணிகம்", "next", None),
+])
+def test_review17_answer_then_command(text, lead, intent, n):
+    got = split_trailing_command(text)
+    assert got and got[0] == lead and got[1]["intent"] == intent and got[1]["n"] == n
+
+
+@pytest.mark.parametrize("text", ["It is repeated, again.", "This is called evaporation, slower.",
+                                  "The plant prepares food. Undo.", "Water goes up. Then it comes back again.",
+                                  "Water goes up then it comes back again", "Evaporation happens again and again"])
+def test_review17_not_split(text):
+    assert split_trailing_command(text) is None
+
+
+@pytest.mark.parametrize("text,reply", [("Yes. Next question.", "yes"), ("No. Next question.", "no")])
+def test_command_after_yes_no_is_kept(text, reply):
+    r = confirm_reply(text, "delete")
+    assert r["reply"] == reply and r["rest"] == "Next question."
