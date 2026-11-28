@@ -117,6 +117,17 @@ class BodyLimit:
 
 
 app.add_middleware(BodyLimit)
+
+
+@app.middleware("http")
+async def no_stale_pages(request, call_next):
+    """Pages and scripts are always revalidated (cheap 304s via ETag), so after an update the
+    browser never mixes a new app.js with an old cached module, which stopped the exam starting."""
+    response = await call_next(request)
+    path = request.url.path
+    if path in ("/", "/teacher") or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 TEACHER_PIN = os.environ.get("TEACHER_PIN", "").strip()
 log = logging.getLogger("uvicorn.error")
 
@@ -488,6 +499,8 @@ def intent(body: TextIn):
             source = "groq"
             if g["kind"] == "answer":
                 near = None  # it is answer text: write it, no interruption
+            elif g["kind"] == "chatter" or (g["kind"] == "command" and g["intent"] == "start"):
+                near = "chatter"  # "வணக்கம்", "ஆமாம் சரி": ask before writing it into the answer
             elif g["kind"] == "command" and g["intent"] in AUTO_INTENTS and g.get("confidence", 0) >= 0.9 \
                     and (g["intent"] != "goto" or isinstance(g.get("n"), int)):
                 it, near = {"intent": g["intent"], "n": g.get("n")}, None
@@ -765,11 +778,26 @@ def healthz():
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+def _versioned(page: str) -> str:
+    """Serve a page whose scripts and styles carry a content version (?v=<hash>), plus an import
+    map that does the same for every module they import. After an update every browser fetches
+    the changed files, even one holding old copies in its cache (a stale prompts_ta.js next to a
+    new app.js stopped the exam starting)."""
+    html = (STATIC / page).read_text(encoding="utf-8")
+    ver = {f.name: hashlib.sha1(f.read_bytes()).hexdigest()[:10]
+           for f in STATIC.iterdir() if f.suffix in (".js", ".css")}
+    imports = {f"/static/{n}": f"/static/{n}?v={v}" for n, v in ver.items() if n.endswith(".js")}
+    importmap = f'<script type="importmap">{json.dumps({"imports": imports})}</script>'
+    for n, v in ver.items():
+        html = html.replace(f'"/static/{n}"', f'"/static/{n}?v={v}"')
+    return html.replace("</head>", f"  {importmap}\n</head>", 1)
+
+
 @app.get("/teacher", response_class=HTMLResponse)
 def teacher():
-    return (STATIC / "teacher.html").read_text(encoding="utf-8")
+    return _versioned("teacher.html")
 
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return (STATIC / "index.html").read_text(encoding="utf-8")
+    return _versioned("index.html")

@@ -165,6 +165,11 @@ export const P = {
     ta: `"${bare(t)}" என்று கேட்டேன். இது கட்டளை போல் உள்ளது. இதைப் பதிலாக எழுதவா?`,
     en: `I heard "${bare(t)}". It sounds like a command. Shall I write it into your answer?`,
   }),
+  writeThis: (t) => ({
+    student: true,
+    ta: `"${bare(t)}" என்று கேட்டேன். இது பதில் போல் இல்லை. இதைப் பதிலில் எழுதவா?`,
+    en: `I heard "${bare(t)}". That does not sound like answer text. Shall I write it into your answer?`,
+  }),
   heardShort: (t) => ({ student: true, ta: `"${bare(t)}" என்று கேட்டேன்.`, en: `I heard "${bare(t)}".` }),
   heldDropped: (t) => ({
     student: true,

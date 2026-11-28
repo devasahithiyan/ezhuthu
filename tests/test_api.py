@@ -336,6 +336,42 @@ def test_groq_understands_short_phrases(client, monkeypatch):
     assert long not in calls  # long answer text is never sent to the model
 
 
+def test_groq_chatter_is_not_written_without_asking(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)
+    answers = {"வணக்கம்.": {"kind": "chatter"}, "ஆமாம், சரி.": {"kind": "chatter"},
+               "வணக்கம். தொடங்கு.": {"kind": "command", "intent": "start", "n": None, "confidence": 0.9}}
+    monkeypatch.setattr(m.engines, "groq_understand", lambda t, *a, **k: answers.get(t))
+    for t in answers:
+        r = c.post("/api/intent", json={"text": t, "state": "answer"}).json()
+        assert r["intent"] is None and r["near_command"] == "chatter", t  # asked "write this?"
+
+
+def test_write_confirm_replies():
+    from app.scribe_core import confirm_reply
+    assert confirm_reply("எழுதுங்க", "write")["reply"] == "yes"
+    assert confirm_reply("ஆமாம்", "write")["reply"] == "yes"
+    assert confirm_reply("எழுத வேண்டாம்", "write")["reply"] == "no"
+    assert confirm_reply("வேண்டாம்", "write")["reply"] == "no"
+
+
+def test_pages_load_versioned_scripts(client):
+    import json as _json, re as _re
+    c, _ = client
+    page = c.get("/").text
+    assert _re.search(r'src="/static/app\.js\?v=[0-9a-f]{10}"', page)
+    imap = _json.loads(_re.search(r'<script type="importmap">(.*?)</script>', page).group(1))["imports"]
+    assert _re.fullmatch(r"/static/prompts_ta\.js\?v=[0-9a-f]{10}", imap["/static/prompts_ta.js"])
+    assert page.index("importmap") < page.index("app.js?v=")  # the map must come before the module
+    assert c.get(imap["/static/prompts_ta.js"]).status_code == 200
+
+
+def test_pages_and_scripts_are_revalidated(client):
+    c, _ = client
+    for path in ("/", "/teacher", "/static/app.js", "/static/prompts_ta.js"):
+        assert c.get(path).headers.get("cache-control") == "no-cache", path
+
+
 def test_groq_failure_falls_back_to_rules(client, monkeypatch):
     c, m = client
     monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)

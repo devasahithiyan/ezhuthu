@@ -57,15 +57,30 @@ export class Speaker {
     return out;
   }
 
+  // At most 2 audio downloads at once, spoken lines before background prefetch. The browser
+  // allows only 6 connections to the server: a long question split into many pieces must never
+  // make the student's next command wait in line behind it.
+  _slot(urgent) {
+    this.waiting = this.waiting || [];
+    this.active = this.active || 0;
+    if (this.active < 2) { this.active++; return Promise.resolve(); }
+    return new Promise((resolve) => (urgent ? this.waiting.unshift(resolve) : this.waiting.push(resolve)));
+  }
+
+  _release() {
+    const next = this.waiting.shift();
+    if (next) next(); else this.active--;
+  }
+
   // Fetch one piece of audio (memory cache, then server). Returns a Blob or null.
-  _audio(piece) {
+  _audio(piece, urgent = true) {
     this.cache = this.cache || new Map();
     const key = `${this.rate}|${piece}`;
     if (this.cache.has(key)) return this.cache.get(key);
-    const job = fetch("/api/tts", {
+    const job = this._slot(urgent).then(() => fetch("/api/tts", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: piece, rate: this.rate }),
-    }).then(async (r) => {
+    }).finally(() => this._release())).then(async (r) => {
       if (r.status === 204) { this.server = false; return null; }
       if (r.status !== 200) return null;
       return r.blob();
@@ -78,11 +93,11 @@ export class Speaker {
 
   // Make the audio for lines ahead of time (most-used first), a few pieces at a time in the
   // background so the server is never flooded, without playing anything.
-  async prefetch(texts, parallel = 3) {
+  async prefetch(texts, parallel = 2) {
     const queue = [];
     for (const text of texts) for (const p of Speaker.pieces(text)) if (!queue.includes(p)) queue.push(p);
     const worker = async () => {
-      while (queue.length && this.server) await this._audio(queue.shift());
+      while (queue.length && this.server) await this._audio(queue.shift(), false);
     };
     await Promise.all(Array.from({ length: parallel }, worker));
   }

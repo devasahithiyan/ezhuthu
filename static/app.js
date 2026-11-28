@@ -7,7 +7,7 @@
 import { P, COMMAND_WORDS } from "./prompts_ta.js";
 import { Speaker, BrowserSTT } from "./voice.js";
 import { WavRecorder, beep } from "./recorder.js";
-import { diag, setSession } from "./diag.js";
+import { diag, setSession, flush as flushDiag } from "./diag.js";
 
 const $ = (id) => document.getElementById(id);
 const speaker = new Speaker();
@@ -491,6 +491,11 @@ async function onAnswer(text, force = false) {
   const it = await intentOf(text);
   if (it) return command(it);
   if (S.lastEdit && !force) return runEdit(S.lastEdit); // "கடைசி வாக்கியத்தை நீக்கு" said straight away
+  if (S.lastNear === "chatter" && !force) {
+    // "வணக்கம்", "ஆமாம் சரி": not answer content, so it is only written if the student says yes
+    return askConfirm({ kind: "write", text }, P.writeThis(text));
+  }
+  if (S.lastNear === "finish" && !force) return command({ intent: "finish" }); // one question, not two
   if (S.lastNear && !force) {
     // short and contains a command word: ask "did you mean <command>?" rather than guessing
     return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text }, P.didYouMean(S.lastNear, text));
@@ -688,7 +693,7 @@ async function onConfirm(text) {
     if (p && p.q !== undefined) S.q = p.q;
     setState("answer");
     if (p && p.kind === "maybeCommand" && p.intent !== "edit") await onAnswer(p.text, true); // held words first
-    else if (p && p.kind === "maybeCommand") await say(P.heldDropped(p.text)); // an edit-like remark, not answer text
+    else if (p && (p.kind === "maybeCommand" || p.kind === "write")) await say(P.heldDropped(p.text)); // a remark, not answer text
     else if (p && p.kind !== "finish") await say(P.changeSkipped);
     return onAnswer(text);
   }
@@ -708,12 +713,18 @@ async function onConfirm(text) {
   if (reply === "no") {
     setState("answer");
     if (p.kind === "maybeCommand") await onAnswer(p.text, true); // not the command: it is answer text
+    else if (p.kind === "write") await say(P.heldDropped(p.text));
     else await say(P.cancelled);
     if (rest) return onAnswer(rest); // "இல்லை, <sentence>": the sentence is kept
     return;
   }
   if (rest) S.afterConfirm = rest; // "ஆமாம், <sentence>": handled right after the action
   if (p.kind === "finish") return finish();
+  if (p.kind === "write") {
+    setState("answer");
+    await onAnswer(p.text, true);
+    return runAfterConfirm();
+  }
   if (p.kind === "maybeCommand") {
     setState("answer");
     await command({ intent: p.intent, n: null });
@@ -1040,18 +1051,35 @@ async function boot() {
   }
 }
 
-boot().catch((e) => {
+boot().then(() => {
+  try { sessionStorage.removeItem("ezhuthu:reloaded"); } catch (_) { /* off */ }
+}).catch((e) => {
   diag("boot_failed", { message: String(e.message).slice(0, 160) });
   console.error(e);
+  // Most likely a half-updated cache (new app.js, old module). Reload once, fetching fresh copies.
+  try {
+    if (!sessionStorage.getItem("ezhuthu:reloaded")) {
+      sessionStorage.setItem("ezhuthu:reloaded", "1");
+      flushDiag();
+      return location.reload();
+    }
+  } catch (_) { /* storage off: fall through and tell the student */ }
   $("said-en").textContent = "Could not start: " + e.message;
   // a blind student must hear that something is wrong, not face a silent page
   const tell = () => {
     window.removeEventListener("keydown", tell, true);
     window.removeEventListener("pointerdown", tell, true);
     beep(220, 300);
-    const u = new SpeechSynthesisUtterance("தேர்வைத் தொடங்க முடியவில்லை. ஆசிரியரை அழையுங்கள். The exam could not start. Please call your teacher.");
-    u.lang = "ta-IN";
-    speechSynthesis.speak(u);
+    // Tamil from the server if it can; else English, which every browser voice can say
+    fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "தேர்வைத் தொடங்க முடியவில்லை. ஆசிரியரை அழையுங்கள்.", rate: 1 }) })
+      .then((r) => (r.status === 200 ? r.blob() : null))
+      .then((b) => b ? new Audio(URL.createObjectURL(b)).play() : Promise.reject())
+      .catch(() => {
+        const u = new SpeechSynthesisUtterance("The exam could not start. Please call your teacher.");
+        u.lang = "en-IN";
+        speechSynthesis.speak(u);
+      });
   };
   window.addEventListener("keydown", tell, true);
   window.addEventListener("pointerdown", tell, true);

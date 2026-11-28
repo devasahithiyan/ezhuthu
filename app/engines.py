@@ -1,6 +1,7 @@
 """External voice and AI engines. Every engine checks for its key and fails softly,
 so the app always starts and runs without any keys (browser speech is the fallback)."""
 import json
+import time
 import os
 import urllib.error
 import urllib.request
@@ -120,6 +121,13 @@ Situations:
   now on), full (full read-backs from now on).
   Science words like நிலை (state), படி (step), நேரம் (time), உதவி (help) inside a factual
   phrase are ANSWER TEXT. Only call it a command if the student is clearly talking TO THE APP.
+  The words come from speech recognition, which often MIS-HEARS: judge by how the words SOUND.
+  "முதற்கல்வியைப் படிங்க" is "முதல் கேள்வியைப் படிங்க" (read question 1: goto, n=1);
+  "கேள்வியை படிங்க" / "question read pannunga" = repeat.
+  CHATTER is speech that is neither answer content nor a command: greetings ("வணக்கம்"),
+  acknowledgements ("ஆமாம் சரி", "ok", "சரி சரி"), asking to begin when the exam is already
+  running ("தொடங்கு", "start pannalaama"), thinking aloud ("ம்ம்", "ஒரு நிமிஷம் யோசிக்கிறேன்"),
+  talking to someone else. Use "chatter" for these; never "answer".
 - "edit": the student is giving an edit command. op: delete | replace | append | undo;
   target: a sentence number, "last", "current" (this/that sentence) or "end".
 - "confirm": the app asked a yes/no question about an action. reply: yes | no | unclear.
@@ -127,6 +135,7 @@ Situations:
 
 JSON shapes:
 {"kind":"answer"}
+{"kind":"chatter"}
 {"kind":"command","intent":"<one of the commands>","n":<number or null>,"confidence":0.0-1.0}
 {"kind":"edit","op":"delete|replace|append|undo","target":<number>|"last"|"current"|"end"}
 {"kind":"reply","reply":"yes|no|unclear"}
@@ -149,15 +158,39 @@ def groq_understand(text: str, situation: str, question: str = "", pending: str 
     body = {"model": os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b"),
             "messages": [{"role": "system", "content": GROQ_SYSTEM}, {"role": "user", "content": user}],
             "temperature": 0, "max_tokens": 300, "response_format": {"type": "json_object"}}
+    cache_key = (user, body["model"])
+    if cache_key in _GROQ_CACHE:
+        return _GROQ_CACHE[cache_key]  # "அடுத்த கேள்வி" said again costs nothing
     req = urllib.request.Request(GROQ_URL, json.dumps(body).encode(), {
         "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ezhuthu/0.4"})
-    try:
-        with urllib.request.urlopen(req, timeout=float(os.environ.get("GROQ_TIMEOUT", "4"))) as r:
-            data = json.load(r)
-        out = json.loads(data["choices"][0]["message"]["content"])
-    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, OSError):
-        return None
-    if not isinstance(out, dict) or out.get("kind") not in ("answer", "command", "edit", "reply", "unclear"):
+    out = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=float(os.environ.get("GROQ_TIMEOUT", "4"))) as r:
+                data = json.load(r)
+            out = json.loads(data["choices"][0]["message"]["content"])
+            break
+        except urllib.error.HTTPError as e:
+            # free tier: about 10 calls a minute. One short wait, then fall back to the rules.
+            wait = float(e.headers.get("retry-after", "1") or 1) if e.code == 429 else 99
+            if attempt or wait > 1.5:
+                return None
+            time.sleep(min(wait, 1.0))
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, OSError):
+            return None
+    out = _valid_groq(out)
+    if out is not None:
+        if len(_GROQ_CACHE) > 500:
+            _GROQ_CACHE.pop(next(iter(_GROQ_CACHE)))
+        _GROQ_CACHE[cache_key] = out
+    return out
+
+
+_GROQ_CACHE: dict = {}
+
+
+def _valid_groq(out):
+    if not isinstance(out, dict) or out.get("kind") not in ("answer", "chatter", "command", "edit", "reply", "unclear"):
         return None
     if out["kind"] == "command" and out.get("intent") not in GROQ_INTENTS:
         return None
