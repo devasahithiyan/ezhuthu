@@ -511,6 +511,8 @@ EN_OPTS, TA_OPTS, NUM_OPTS = ["acid", "base", "salt", "water"], ["அமில�
     ("change it to C", EN_OPTS, 2), ("sorry, D", EN_OPTS, 3), ("ஆ", TA_OPTS, 1), ("பி", TA_OPTS, 1),
     ("இரண்டாவது", TA_OPTS, 1), ("காரம்", TA_OPTS, 1), ("விடை அமிலம்", TA_OPTS, 0), ("B இல்ல அ", TA_OPTS, 0),
     ("4", NUM_OPTS, 2), ("four", NUM_OPTS, 2), ("C", NUM_OPTS, 2),
+    ("It's C.", NUM_OPTS, 2), ("Si.", NUM_OPTS, 2), ("I'd say B", NUM_OPTS, 1), ("maybe A", NUM_OPTS, 0),
+    ("I'll go with D", NUM_OPTS, 3), ("D", NUM_OPTS, 3), ("Option D", NUM_OPTS, 3), ("it should be acid", EN_OPTS, 0),
     ("I am not sure", EN_OPTS, None), ("acid and base", EN_OPTS, None), ("next question", EN_OPTS, None), ("no", EN_OPTS, None),
 ])
 def test_resolve_choice(text, opts, want):

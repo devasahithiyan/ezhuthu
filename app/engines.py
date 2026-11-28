@@ -134,6 +134,9 @@ Situations:
   question_type: "blank" (fill in the blank), "choose" (pick one option), "short" or "long".
   In blank and choose questions a single word, a number, a letter (A-D, அ ஆ இ ஈ) or one of the
   options IS the answer ("answer"), never chatter.
+  If they want to change, delete or add to ONE sentence of their answer ("I want to change the
+  second sentence", "remove the last line", "இரண்டாவது வாக்கியத்தை மாத்தணும்"), reply with the
+  edit shape: {"kind":"edit","op":...,"target":...}.
   Questions or requests TO THE APP are commands: "can you summarize my answer so far" = readback.
 - "edit": the student is giving an edit command. op: delete | replace | append | undo;
   target: a sentence number, "last", "current" (this/that sentence) or "end".

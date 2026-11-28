@@ -444,3 +444,19 @@ def test_choice_answers(client):
     ta = c.post("/api/intent", json={"text": "ஆ", "state": "answer", "qtype": "choose",
                                      "options": ["அமிலம்", "காரம்", "உப்பு", "நீர்"]}).json()
     assert ta["choice"] == 1
+
+
+def test_groq_edit_goes_straight_to_the_edit(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)
+    out = {"I want to change the second sentence please": {"kind": "edit", "op": "replace", "target": 2},
+           "can you remove what I said at the end": {"kind": "edit", "op": "delete", "target": "end"},
+           "take back what I just did": {"kind": "edit", "op": "undo", "target": None},
+           "fix something": {"kind": "edit", "op": "replace", "target": "everything"}}
+    monkeypatch.setattr(m.engines, "groq_understand", lambda t, *a, **k: out.get(t))
+    ask = lambda t: c.post("/api/intent", json={"text": t, "state": "answer", "lang": "en"}).json()
+    assert ask("I want to change the second sentence please")["edit"] == {"op": "replace", "target": 2}
+    assert ask("can you remove what I said at the end")["edit"] == {"op": "delete", "target": "last"}
+    assert ask("take back what I just did")["intent"]["intent"] == "undo"
+    r = ask("fix something")
+    assert r["edit"] is None and r["near_command"] == "edit"  # unclear target: ask first

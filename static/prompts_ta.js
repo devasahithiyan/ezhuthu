@@ -59,11 +59,11 @@ export const P = {
     ta: `${title}. மொத்தம் ${n} கேள்விகள்.` +
       (minutes ? ` நேரம் ${minutes} நிமிடங்கள். நேரம் முடிந்ததும் பதில்கள் தானாகச் சமர்ப்பிக்கப்படும்.` :
         mode === "practice" ? " பயிற்சி முறையில் நேரக் கட்டுப்பாடு இல்லை." : "") +
-      " எப்போது வேண்டுமானாலும் 'உதவி' என்று சொல்லலாம்.",
+      "",
     en: `${title}. ${n} questions.` +
       (minutes ? ` Time: ${minutes} minutes. Answers are submitted automatically when time is up.` :
         mode === "practice" ? " Practice mode has no time limit." : "") +
-      " Say 'help' at any time.",
+      "",
   }),
   resumed: {
     ta: "மீண்டும் வருக. உங்கள் பதில்கள் பாதுகாப்பாக உள்ளன. நீங்கள் விட்ட இடத்திலிருந்து தொடரலாம்.",

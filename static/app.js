@@ -1067,9 +1067,16 @@ async function doBegin() {
   $("wispr-box").value = "";
   S.welcomed = true;
   await say(P.welcomeGo(S.mode, S.input, platformKey()));
-  if (S.noticeRecOff) await say(P.recordingsOff);
+  // no microphone recordings matters to the teacher, not the student: shown, not spoken
+  if (S.noticeRecOff) showNote("Microphone access is off, so no recordings are kept. The exam works as normal.");
   S.starting = false;
   return startExam();
+}
+
+function showNote(text) {
+  const li = document.createElement("li");
+  li.textContent = text;
+  $("notes").appendChild(li);
 }
 
 function platformKey() {

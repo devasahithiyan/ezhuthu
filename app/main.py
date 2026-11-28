@@ -564,7 +564,19 @@ def intent(body: TextIn):
             elif g["kind"] == "command":
                 near = g["intent"]  # still asked: "did you mean <this>?"
             elif g["kind"] == "edit":
-                near = "edit"
+                # "I want to change the second sentence": go straight to that edit (it is still read
+                # out and confirmed) instead of asking "did you mean edit?" first
+                tgt = g.get("target")
+                if g.get("op") == "undo":
+                    it, near = {"intent": "undo", "n": None}, None
+                elif g.get("op") in ("delete", "replace", "append") and (
+                        (isinstance(tgt, int) and not isinstance(tgt, bool) and 1 <= tgt <= 100)
+                        or tgt in ("last", "current", "end")):
+                    if g["op"] != "append" and tgt == "end":
+                        tgt = "last"
+                    edit, near = {"op": g["op"], "target": tgt}, None
+                else:
+                    near = "edit"
     if reply and reply["reply"] == "unclear" and body.action not in ("finish", "") and engines.groq_enabled():
         g = engines.groq_understand(body.text, "confirm", body.question, body.pending, lang=body.lang)
         if g and g["kind"] == "reply" and g["reply"] in ("yes", "no"):

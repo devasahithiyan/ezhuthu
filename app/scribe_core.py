@@ -554,11 +554,15 @@ def parse_command(text: str):
 # ---------------------------------------------------------------- choose-the-answer questions
 LETTERS_EN = ["a", "b", "c", "d", "e"]
 LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ"]  # the letters Tamil Nadu papers use for options
-LETTER_SOUNDS = {"ay": 0, "bee": 1, "be": 1, "see": 2, "sea": 2, "cee": 2, "dee": 3, "di": 3, "ee": 4,
+LETTER_SOUNDS = {"ay": 0, "eh": 0, "bee": 1, "be": 1, "bi": 1, "see": 2, "sea": 2, "cee": 2, "si": 2, "she": 2,
+                 "dee": 3, "di": 3, "ee": 4,
                  "ஏ": 0, "பி": 1, "சி": 2, "டி": 3}
 CHOICE_FILLERS = {"option", "options", "answer", "is", "the", "my", "it", "its", "it's", "choice", "letter",
                   "i", "choose", "pick", "select", "think", "one", "விடை", "என்", "பதில்", "ஆப்ஷன்",
-                  "தேர்வு", "சரியான", "எழுத்து", "சொல்கிறேன்", "is", "number", "எண்", "correct", "that"}
+                  "தேர்வு", "சரியான", "எழுத்து", "சொல்கிறேன்", "is", "number", "எண்", "correct", "that",
+                  # "It's C" ("it s c"), "I'd say B", "maybe A", "I'll go with D"
+                  "s", "ll", "maybe", "say", "guess", "probably", "would", "will", "go", "with", "answers",
+                  "should", "be", "right", "ok", "okay", "so", "um", "uh", "hmm", "அது", "தான்", "நினைக்கிறேன்"}
 
 
 CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", "change", "to", "make", "instead",
