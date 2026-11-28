@@ -47,7 +47,7 @@ _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -577,6 +577,10 @@ def intent(body: TextIn):
         for k in range(len(toks) - 1, 0, -1):  # "ஓம் அடுத்தது", "hundred finish exam": answer, then the command
             head, tail = " ".join(toks[:k]), " ".join(toks[k:])
             ti = parse_intent(tail, "answer")
+            if words(tail)[:1] and words(tail)[0] in REJECT_START:
+                continue  # "volt no ohm next": the correction belongs to the answer
+            if ti and ti["intent"] != "goto" and ti.get("n") is not None:
+                continue  # a number belongs to the answer, not to "next"
             if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and has_term(head):
                 return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
                         "choice": None, "lead": head.rstrip(",")}
@@ -592,6 +596,10 @@ def intent(body: TextIn):
         for cut in cuts:  # "நிலைமம். அடுத்த கேள்வி.": the option, then the command
             head, tail = " ".join(parts[:cut]), " ".join(parts[cut:])
             ti = parse_intent(tail, "answer")
+            if words(tail)[:1] and words(tail)[0] in REJECT_START:
+                continue  # "ஐந்து இல்லை நான்கு அடுத்த கேள்வி": the correction belongs to the answer
+            if ti and ti["intent"] != "goto" and ti.get("n") is not None:
+                continue  # a number belongs to the answer, not to "next"
             if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and \
                     resolve_choice(head, [o[:120] for o in body.options]) is not None:
                 return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
@@ -619,6 +627,8 @@ def intent(body: TextIn):
             source = "groq"
             if g["kind"] == "answer":
                 near = None  # it is answer text: write it, no interruption
+            elif g["kind"] == "chatter" and n_words >= 5 and has_content_words(body.text):
+                near = None  # a real answer sentence ("Read the meter to find the current.") is written
             elif g["kind"] == "chatter" or (g["kind"] == "command" and g["intent"] == "start"):
                 near = "chatter"  # "வணக்கம்", "ஆமாம் சரி": ask before writing it into the answer
             elif g["kind"] == "command" and g["intent"] in AUTO_INTENTS and g.get("confidence", 0) >= 0.9 \

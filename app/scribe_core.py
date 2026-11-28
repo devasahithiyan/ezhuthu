@@ -855,6 +855,9 @@ def blank_answer(raw: str) -> str:
 
 
 SPLIT_EXCLUDE = ("yes", "no", "clear", "undo", "start")
+REJECT_START = {"no", "not", "wrong", "இல்லை", "இல்ல", "இல்லீங்க", "தப்பு", "தவறு", "sorry"}
+# one word after a full stop is a command only if it cannot be the end of an answer ("…starts again. Repeat.")
+ONE_WORD_SPLIT = {"next", "previous", "help", "status", "time", "அடுத்தது", "அடுத்த", "முந்தைய", "உதவி", "நேரம்", "நிலை"}
 
 
 def _answer_head(head: str) -> bool:
@@ -880,9 +883,10 @@ def split_trailing_command(text: str):
     for cut in range(len(parts) - 1, 0, -1):
         head, tail = " ".join(parts[:cut]).strip(), " ".join(parts[cut:]).strip()
         it = parse_intent(tail, "answer")
-        if not it or it["intent"] in SPLIT_EXCLUDE:
+        if not it or it["intent"] in SPLIT_EXCLUDE or words(tail)[:1] and words(tail)[0] in REJECT_START \
+                or (it["intent"] != "goto" and it.get("n") is not None):  # a number belongs to the answer
             continue
-        if len(words(tail)) < 2 and not head.endswith((".", "!", "?", "।")):
+        if len(words(tail)) < 2 and (not head.endswith((".", "!", "?", "।")) or words(tail)[0] not in ONE_WORD_SPLIT):
             continue
         if _answer_head(head):
             return head.rstrip(","), it
@@ -897,7 +901,11 @@ def split_trailing_command(text: str):
         head, tail = " ".join(toks[:-k]), " ".join(toks[-k:])
         tw = words(tail)
         named = any(w.startswith(("question", "கேள்வி")) for w in tw) or phrase_intent(tw)
+        if tw and tw[0] in REJECT_START:
+            continue  # "ஐந்து இல்லை நான்கு அடுத்த கேள்வி": the correction belongs to the answer
         it = parse_intent(tail, "answer") if named else None
+        if it and it["intent"] != "goto" and it.get("n") is not None:
+            continue  # "நான்கு அடுத்த கேள்வி": the number is the answer, not part of "next"
         if it and it["intent"] not in SPLIT_EXCLUDE and _answer_head(head):
             return head, it
     return None

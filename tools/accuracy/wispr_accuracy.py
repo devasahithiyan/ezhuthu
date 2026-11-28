@@ -100,7 +100,8 @@ def main():
     n_cmd = sum(1 for i in items if i[0] == "C")
     report = [f"# Ezhuthu accuracy with Wispr Flow ({'English' if a.lang == 'en' else 'Tamil'})", "",
               f"Session `{sid}`. Measured on real speech through the Wispr Flow app; nothing estimated.", "",
-              f"- **Word error rate on answers:** {100 * errs / max(total, 1):.1f}% ({errs} of {total} words)",
+              f"- **Wispr Flow word error rate on answers** (what Wispr typed vs what was read): {100 * errs / max(total, 1):.1f}% ({errs} of {total} words)",
+              f"- **Answers the app wrote straight away:** {sum(1 for r in rows if r.startswith('| A |') and r.rstrip().endswith('| written |'))}/{sum(1 for i in items if i[0] == 'A')}",
               f"- **Commands understood straight away:** {ok}/{n_cmd}" + (f" (+{asked} after a 'did you mean…?')" if asked else ""),
               "- Every answer is read back aloud, so recognition errors are heard and fixed by voice.", "",
               "| | Read | Wispr typed | Result | App |", "|---|---|---|---|---|", *rows]

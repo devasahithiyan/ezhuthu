@@ -556,3 +556,27 @@ def test_unpunctuated_tamil_choice_then_command(client):
 def test_blank_fill_does_not_repeat_the_printed_words(client, ans, question, want):
     _, m = client
     assert m.blank_fill_text(ans, question) == want
+
+
+@pytest.mark.parametrize("text,lead", [("ஐந்து இல்லை நான்கு அடுத்த கேள்வி", "ஐந்து இல்லை நான்கு"),
+                                       ("three no four next question", "three no four"), ("நான்கு அடுத்த கேள்வி", "நான்கு")])
+def test_numeric_option_correction_then_next(client, text, lead):
+    c, m = client
+    r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "choose", "options": ["2", "3", "4", "5"]}).json()
+    assert r["intent"] == {"intent": "next", "n": None} and r["lead"] == lead
+    assert m.resolve_choice(lead, ["2", "3", "4", "5"]) == 2  # the option "4"
+
+
+@pytest.mark.parametrize("text", ["The cycle starts again. Repeat.", "நீர் ஆவியாகிறது. மீண்டும்."])
+def test_one_word_answer_ending_is_not_a_command(client, text):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "short"}).json()
+    assert r["intent"] is None and not r.get("lead")
+
+
+def test_groq_chatter_never_holds_back_an_answer_sentence(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)
+    monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: {"kind": "chatter"})
+    r = c.post("/api/intent", json={"text": "Read the meter to find the current.", "state": "answer"}).json()
+    assert r["near_command"] is None and r["intent"] is None
