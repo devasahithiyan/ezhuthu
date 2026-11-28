@@ -33,6 +33,7 @@ For an exam, set Wispr Flow to **Tamil**, turn **auto-detect off**, and turn **s
 | Variable | Needed? | What it does |
 |---|---|---|
 | `WISPR_API_KEY` | optional | Only if your organisation has Wispr's (invite-only) Voice Interface API: hold-to-talk then transcribes through the API instead of Chrome. |
+| `GROQ_API_KEY` | optional | Lets a fast model (default `qwen/qwen3.8-27b` on Groq) understand any short phrase, however it is worded: "இன்னொரு கேள்விக்கு போகலாமா" → next question, "என்ன கேட்டாங்கன்னு மறுபடியும் சொல்லுங்க" → repeat. Reading, moving and pacing commands run directly when it is confident; edit, undo and submit are always confirmed. Phrases over 8 words are answer text and are never sent. It never writes answer text. Without it: built-in rules + "did you mean…?". |
 | `ANTHROPIC_API_KEY` | optional | Understands unusual spoken edit commands when the built-in rule parser cannot. It never writes answer text. |
 | `CLAUDE_MODEL` | optional | Model for the above (default `claude-opus-5-5`). |
 | `WISPR_BODY_STYLE`, `WISPR_API_URL` | optional | Advanced overrides for the Wispr request. |

@@ -124,6 +124,9 @@ def config():
     if not engines.wispr_enabled():
         notes.append("WISPR_API_KEY not set: the optional Wispr Voice API is off. "
                      "Voice input uses the Wispr Flow app (no key needed) or Chrome speech.")
+    if not engines.groq_enabled():
+        notes.append("GROQ_API_KEY not set: unsure phrases are handled by the built-in rules and a "
+                     "'did you mean…?' question.")
     if not engines.claude_enabled():
         notes.append("ANTHROPIC_API_KEY not set: edit commands use the built-in rule parser only.")
     if tts.engine() is None:
@@ -358,6 +361,8 @@ class TextIn(BaseModel):
     text: str = Field(..., max_length=5000)
     n_sentences: int = 0
     state: str = "answer"
+    question: str = Field("", max_length=400)  # the exam question, as context for the model
+    pending: str = Field("", max_length=300)  # the yes/no question being answered, if any
     action: str = Field("", max_length=20)  # what a pending yes/no question is about
 
 
@@ -437,22 +442,62 @@ def client_log(body: LogIn, request: Request):
     return {"ok": True, "logged": len(lines)}
 
 
+# Commands the model may run straight away when confident: they only read, move or pace.
+# Commands that change or submit answers (edit, undo, finish) are always confirmed first.
+AUTO_INTENTS = {"time", "status", "help", "repeat", "readback", "wait", "slower", "faster", "next", "prev", "goto"}
+GROQ_MAX_WORDS = 8  # longer utterances are answer text; they are never sent to the model
+
+
 @app.post("/api/intent")
 def intent(body: TextIn):
+    """Rules first (instant, tested). Only when they are unsure does a Groq-hosted model help:
+    it can turn a "did you mean…?" into plain answer text, run a harmless command, or name the
+    right command for the "did you mean" question. It never writes or changes answer text, and
+    it can never submit the exam."""
     it = parse_intent(body.text, body.state)
     edit = direct_edit(body.text) if it is None and body.state == "answer" else None
-    return {"intent": it, "edit": edit,
-            "reply": confirm_reply(body.text, body.action) if body.state == "confirm" else None,
-            "near_command": near_command(body.text) if it is None and edit is None else None}
+    near = near_command(body.text) if it is None and edit is None else None
+    reply = confirm_reply(body.text, body.action) if body.state == "confirm" else None
+    source = "rules"
+    short = 0 < len(body.text.split()) <= GROQ_MAX_WORDS
+    if body.state == "answer" and it is None and edit is None and short and engines.groq_enabled():
+        # Any short phrase: let the model understand it, however it is worded
+        # ("இன்னொரு கேள்விக்கு போகலாமா" = next question).
+        g = engines.groq_understand(body.text, "answer", body.question)
+        if g:
+            source = "groq"
+            if g["kind"] == "answer":
+                near = None  # it is answer text: write it, no interruption
+            elif g["kind"] == "command" and g["intent"] in AUTO_INTENTS and g.get("confidence", 0) >= 0.9 \
+                    and (g["intent"] != "goto" or isinstance(g.get("n"), int)):
+                it, near = {"intent": g["intent"], "n": g.get("n")}, None
+            elif g["kind"] == "command":
+                near = g["intent"]  # still asked: "did you mean <this>?"
+            elif g["kind"] == "edit":
+                near = "edit"
+    if reply and reply["reply"] == "unclear" and body.action not in ("finish", "") and engines.groq_enabled():
+        g = engines.groq_understand(body.text, "confirm", body.question, body.pending)
+        if g and g["kind"] == "reply" and g["reply"] in ("yes", "no"):
+            reply, source = {"reply": g["reply"], "rest": ""}, "groq"
+    return {"intent": it, "edit": edit, "reply": reply, "near_command": near, "source": source}
 
 
 @app.post("/api/command")
 def command(body: TextIn):
     cmd = parse_command(body.text)
     source = "rules"
+    if cmd is None and engines.groq_enabled():
+        g = engines.groq_understand(body.text, "edit", body.question)
+        if g and g["kind"] == "edit":
+            target = g.get("target")
+            if g["op"] == "undo":
+                cmd = {"op": "undo", "target": None}
+            elif isinstance(target, int) or target in ("last", "current", "end"):
+                cmd = {"op": g["op"], "target": target if g["op"] == "append" or target != "end" else "last"}
+            source = "groq" if cmd else "none"
     if cmd is None:
         cmd = engines.claude_parse_command(body.text, body.n_sentences)
-        source = "claude" if cmd else "none"
+        source = "claude" if cmd else source if source != "rules" else "none"
     return {"command": cmd, "source": source}
 
 

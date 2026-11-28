@@ -440,12 +440,16 @@ async function handle(text) {
 
 async function intentOf(text) {
   const action = S.state === "confirm" && S.pending ? S.pending.kind : "";
-  const r = await api("/api/intent", { text, state: S.state, action });
+  const q = S.paper ? S.paper.questions[S.q] : null;
+  const r = await api("/api/intent", {
+    text, state: S.state, action, question: q ? q.text_ta : "",
+    pending: S.state === "confirm" && S.pendingLine ? S.pendingLine.ta : "",
+  });
   S.lastNear = r.near_command;
   S.lastEdit = r.edit;
   S.lastReply = r.reply;
   diag("classified", { state: S.state, intent: r.intent ? r.intent.intent : null, edit: r.edit ? r.edit.op : null,
-    near: r.near_command, reply: r.reply ? r.reply.reply : null });
+    near: r.near_command, reply: r.reply ? r.reply.reply : null, source: r.source });
   return r.intent;
 }
 
@@ -583,7 +587,9 @@ async function onEdit(text) {
     setState("answer");
     return command(it);
   }
-  const r = await api("/api/command", { text, n_sentences: S.answers[S.q].length });
+  const r = await api("/api/command", { text, n_sentences: S.answers[S.q].length,
+    question: S.paper.questions[S.q].text_ta });
+  diag("edit_command", { source: r.source, op: r.command ? r.command.op : null });
   const cmd = r.command;
   if (!cmd) {
     S.fails++;

@@ -12,6 +12,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.delenv("WISPR_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     import importlib
     import app.main as m
     importlib.reload(m)
@@ -303,3 +304,40 @@ def test_tts_endpoint(client, monkeypatch):
     r = c.post("/api/tts", json={"text": "வணக்கம்", "rate": 1.2})
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content.startswith(b"RIFF")
     assert c.post("/api/tts", json={"text": "அ" * 3000}).status_code == 422
+
+
+
+def test_groq_understands_short_phrases(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)
+    answers = {
+        "இன்னொரு கேள்விக்கு போகலாமா": {"kind": "command", "intent": "next", "n": None, "confidence": 0.95},
+        "வால்வு நிலை": {"kind": "answer"},
+        "தேர்வை முடிச்சிடலாம்": {"kind": "command", "intent": "finish", "n": None, "confidence": 0.95},
+        "நான் இதை சொல்லலாமா": {"kind": "command", "intent": "next", "n": None, "confidence": 0.5},
+    }
+    calls = []
+
+    def fake(text, situation, question="", pending=""):
+        calls.append(text)
+        return answers.get(text)
+    monkeypatch.setattr(m.engines, "groq_understand", fake)
+    ask = lambda t: c.post("/api/intent", json={"text": t, "state": "answer"}).json()
+    assert ask("இன்னொரு கேள்விக்கு போகலாமா")["intent"] == {"intent": "next", "n": None}  # run directly
+    r = ask("வால்வு நிலை")
+    assert r["intent"] is None and r["near_command"] is None  # answer text, no interruption
+    r = ask("தேர்வை முடிச்சிடலாம்")
+    assert r["intent"] is None and r["near_command"] == "finish"  # submit is never automatic
+    r = ask("நான் இதை சொல்லலாமா")
+    assert r["intent"] is None  # low confidence: not run
+    long = "இதயம் நான்கு அறைகளைக் கொண்டது அவை இரண்டு ஆரிக்கிள்கள் இரண்டு வென்ட்ரிக்கிள்கள் ஆகும்"
+    ask(long)
+    assert long not in calls  # long answer text is never sent to the model
+
+
+def test_groq_failure_falls_back_to_rules(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)
+    monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: None)
+    r = c.post("/api/intent", json={"text": "நேரம் பார்க்கணும்", "state": "answer"}).json()
+    assert r["near_command"] == "time" and r["source"] == "rules"

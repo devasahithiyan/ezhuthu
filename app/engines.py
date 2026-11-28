@@ -100,3 +100,68 @@ def claude_parse_command(text: str, n_sentences: int):
     if target in (None, "end"):
         return None
     return {"op": c.action, "target": target}
+
+
+# ---------------------------------------------------------------- Groq: understanding unsure phrases
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_INTENTS = ["start", "finish", "edit", "undo", "spell", "status", "time", "help", "readback", "repeat",
+                "slower", "faster", "prev", "next", "goto", "wait"]
+
+GROQ_SYSTEM = """You help a BLIND Class 10 student who is writing a Tamil-medium exam by voice.
+Each message is one short thing the student just said (Tamil, English or mixed), plus the app's
+current situation. Decide what they meant. Output ONLY a JSON object.
+
+Situations:
+- "answer": the student is dictating exam answers. Decide whether the words are ANSWER TEXT
+  (part of their science answer) or a COMMAND to the app. Commands: start, finish (submit exam),
+  edit (wants to correct the answer), undo, spell (spell a sentence), status (where am I),
+  time (time left), help, readback (read my answer), repeat (read the question again), slower,
+  faster, prev / next (question), goto (a question number), wait.
+  Science words like நிலை (state), படி (step), நேரம் (time), உதவி (help) inside a factual
+  phrase are ANSWER TEXT. Only call it a command if the student is clearly talking TO THE APP.
+- "edit": the student is giving an edit command. op: delete | replace | append | undo;
+  target: a sentence number, "last", "current" (this/that sentence) or "end".
+- "confirm": the app asked a yes/no question about an action. reply: yes | no | unclear.
+  Tamil puts negation at the end ("நீக்காதீங்க" = don't delete = no). If unsure, "unclear".
+
+JSON shapes:
+{"kind":"answer"}
+{"kind":"command","intent":"<one of the commands>","n":<number or null>,"confidence":0.0-1.0}
+{"kind":"edit","op":"delete|replace|append|undo","target":<number>|"last"|"current"|"end"}
+{"kind":"reply","reply":"yes|no|unclear"}
+{"kind":"unclear"}
+Never rewrite, translate or correct the student's words."""
+
+
+def groq_enabled() -> bool:
+    return bool(os.environ.get("GROQ_API_KEY", "").strip())
+
+
+def groq_understand(text: str, situation: str, question: str = "", pending: str = ""):
+    """Ask a Groq-hosted model what an unsure phrase meant. Returns a dict (see GROQ_SYSTEM) or
+    None on any failure, so the app simply keeps using its rules."""
+    key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not key:
+        return None
+    user = json.dumps({"situation": situation, "said": text[:400], "exam_question": question[:300],
+                       "pending_question": pending[:200]}, ensure_ascii=False)
+    body = {"model": os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b"),
+            "messages": [{"role": "system", "content": GROQ_SYSTEM}, {"role": "user", "content": user}],
+            "temperature": 0, "max_tokens": 300, "response_format": {"type": "json_object"}}
+    req = urllib.request.Request(GROQ_URL, json.dumps(body).encode(), {
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ezhuthu/0.4"})
+    try:
+        with urllib.request.urlopen(req, timeout=float(os.environ.get("GROQ_TIMEOUT", "4"))) as r:
+            data = json.load(r)
+        out = json.loads(data["choices"][0]["message"]["content"])
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, OSError):
+        return None
+    if not isinstance(out, dict) or out.get("kind") not in ("answer", "command", "edit", "reply", "unclear"):
+        return None
+    if out["kind"] == "command" and out.get("intent") not in GROQ_INTENTS:
+        return None
+    if out["kind"] == "edit" and out.get("op") not in ("delete", "replace", "append", "undo"):
+        return None
+    if out["kind"] == "reply" and out.get("reply") not in ("yes", "no", "unclear"):
+        return None
+    return out
