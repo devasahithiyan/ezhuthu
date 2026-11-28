@@ -105,7 +105,7 @@ def claude_parse_command(text: str, n_sentences: int):
 # ---------------------------------------------------------------- Groq: understanding unsure phrases
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_INTENTS = ["start", "finish", "edit", "undo", "spell", "status", "time", "help", "readback", "repeat",
-                "slower", "faster", "prev", "next", "goto", "wait"]
+                "slower", "faster", "prev", "next", "goto", "wait", "brief", "full"]
 
 GROQ_SYSTEM = """You help a BLIND Class 10 student who is writing a Tamil-medium exam by voice.
 Each message is one short thing the student just said (Tamil, English or mixed), plus the app's
@@ -116,7 +116,8 @@ Situations:
   (part of their science answer) or a COMMAND to the app. Commands: start, finish (submit exam),
   edit (wants to correct the answer), undo, spell (spell a sentence), status (where am I),
   time (time left), help, readback (read my answer), repeat (read the question again), slower,
-  faster, prev / next (question), goto (a question number), wait.
+  faster, prev / next (question), goto (a question number), wait, brief (short read-backs from
+  now on), full (full read-backs from now on).
   Science words like நிலை (state), படி (step), நேரம் (time), உதவி (help) inside a factual
   phrase are ANSWER TEXT. Only call it a command if the student is clearly talking TO THE APP.
 - "edit": the student is giving an edit command. op: delete | replace | append | undo;

@@ -286,6 +286,7 @@ class SetupIn(BaseModel):
     paper_id: str
     mode: Literal["exam", "practice"] = "practice"
     input: Literal["wispr-app", "voice"] = "wispr-app"
+    readback: Literal["full", "brief"] = "full"
     extra_minutes: int = Field(0, ge=0, le=240)
     student: str = Field("", max_length=80)
 
@@ -312,7 +313,7 @@ def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(No
     minutes = None
     if body.mode == "exam" and paper_.get("minutes"):
         minutes = paper_["minutes"] + body.extra_minutes
-    cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input,
+    cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "readback": body.readback,
            "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
            "created": time.time(), "token_hash": hash_token(token)}
     write_json(d / "setup.json", cfg)
@@ -462,7 +463,8 @@ def client_log(body: LogIn, request: Request):
 
 # Commands the model may run straight away when confident: they only read, move or pace.
 # Commands that change or submit answers (edit, undo, finish) are always confirmed first.
-AUTO_INTENTS = {"time", "status", "help", "repeat", "readback", "wait", "slower", "faster", "next", "prev", "goto"}
+AUTO_INTENTS = {"time", "status", "help", "repeat", "readback", "wait", "slower", "faster", "next", "prev", "goto",
+                "brief", "full"}
 GROQ_MAX_WORDS = 8  # longer utterances are answer text; they are never sent to the model
 
 

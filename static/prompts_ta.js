@@ -175,6 +175,18 @@ export const P = {
     ta: "சரி, அந்த மாற்றத்தைச் செய்யவில்லை. நீங்கள் சொன்னதைப் பதிலில் சேர்க்கிறேன்.",
     en: "OK, I did not make that change. I am adding what you said to your answer.",
   },
+  brief: {
+    ta: "சரி, இனி சுருக்கமாகச் சொல்கிறேன். முழு பதிலைக் கேட்க 'படி' என்று சொல்லுங்கள். முழுதாகக் கேட்க 'முழுசா' என்று சொல்லுங்கள்.",
+    en: "OK, I will keep read-backs short from now on. Say 'read' to hear the whole answer, or 'full' for full read-backs.",
+  },
+  full: {
+    ta: "சரி, இனி நீங்கள் சொன்னதை முழுதாகப் படித்துக் காட்டுகிறேன்.",
+    en: "OK, from now on I will read back everything you say.",
+  },
+  added: (from, count) => ({
+    ta: count > 1 ? `வாக்கியங்கள் ${from} முதல் ${from + count - 1} வரை சேர்ந்தன.` : `வாக்கியம் ${from} சேர்ந்தது.`,
+    en: count > 1 ? `Sentences ${from} to ${from + count - 1} added.` : `Sentence ${from} added.`,
+  }),
   onQuestion: (i) => ({ ta: `நாம் கேள்வி ${i} இல் இருக்கிறோம்.`, en: `We are on question ${i}.` }),
   waiting: { ta: "சரி. தயாரானதும் பேசுங்கள்.", en: "OK. Speak when you are ready." },
   quickHelp: (input, key) => ({
@@ -214,9 +226,9 @@ export const P = {
   }),
   help: (input) => ({
     ta: (input === "wispr-app" ? "விஸ்பர் விசையை அழுத்திப் பதிலைச் சொல்லுங்கள். " : "ஸ்பேஸ் பட்டனை அழுத்திப் பதிலைச் சொல்லுங்கள். ") +
-      "கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், எழுத்துக்கூட்டு இரண்டு, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
+      "கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், எழுத்துக்கூட்டு இரண்டு, சுருக்கமா, முழுசா, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
     en: (input === "wispr-app" ? "Hold the Wispr key and speak your answer. " : "Hold space and speak your answer. ") +
-      "Commands: repeat, read, status, edit, spell 2, next question, previous question, question 3, time, slower, faster, done.",
+      "Commands: repeat, read, status, edit, spell 2, brief, full, next question, previous question, question 3, time, slower, faster, done.",
   }),
   status: (q, total, answered, sents, mins) => ({
     ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +

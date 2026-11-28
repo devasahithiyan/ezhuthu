@@ -43,48 +43,98 @@ export class Speaker {
     return this._speakBrowser(line);
   }
 
+  // Split a line into short pieces at sentence marks and colons. Each piece is made separately,
+  // so fixed openings ("நான் கேட்டது.", "வாக்கியம் 2:") come straight from cache and start at once
+  // while the student's own sentence is still being made.
+  static pieces(text) {
+    const parts = (text || "").match(/[^.?!:।]+[.?!:।]*/g) || [];
+    const out = [];
+    for (const p of parts.map((x) => x.trim()).filter(Boolean)) {
+      // keep decimals like 9.8 together with their sentence
+      if (out.length && /\d$/.test(out[out.length - 1].replace(/[.]$/, "")) && /^\d/.test(p)) out[out.length - 1] += p;
+      else out.push(p);
+    }
+    return out;
+  }
+
+  // Fetch one piece of audio (memory cache, then server). Returns a Blob or null.
+  _audio(piece) {
+    this.cache = this.cache || new Map();
+    const key = `${this.rate}|${piece}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+    const job = fetch("/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: piece, rate: this.rate }),
+    }).then(async (r) => {
+      if (r.status === 204) { this.server = false; return null; }
+      if (r.status !== 200) return null;
+      return r.blob();
+    }).catch(() => null);
+    this.cache.set(key, job);
+    job.then((b) => { if (!b) this.cache.delete(key); });
+    if (this.cache.size > 400) this.cache.delete(this.cache.keys().next().value);
+    return job;
+  }
+
+  // Make the audio for lines ahead of time (most-used first), a few pieces at a time in the
+  // background so the server is never flooded, without playing anything.
+  async prefetch(texts, parallel = 3) {
+    const queue = [];
+    for (const text of texts) for (const p of Speaker.pieces(text)) if (!queue.includes(p)) queue.push(p);
+    const worker = async () => {
+      while (queue.length && this.server) await this._audio(queue.shift());
+    };
+    await Promise.all(Array.from({ length: parallel }, worker));
+  }
+
   async _speakServer(text) {
     const gen = (this._gen = (this._gen || 0) + 1);
-    let url;
+    const pieces = Speaker.pieces(text);
+    if (!pieces.length) return true;
+    const t0 = performance.now();
+    const jobs = pieces.map((p) => this._audio(p)); // all pieces are made in parallel
+    this.speaking = true;
+    let first = true;
     try {
-      const t = performance.now();
-      const r = await fetch("/api/tts", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, rate: this.rate }),
-      });
-      if (r.status !== 200) {
-        if (r.status === 204) this.server = false; // server has no engine: stop asking
-        return false;
+      for (let i = 0; i < jobs.length; i++) {
+        const blob = await jobs[i];
+        if (gen !== this._gen) return true; // cancelled: stay silent
+        if (!blob) {
+          if (i === 0) { this.speaking = false; return false; } // nothing playable: use the browser voice
+          continue;
+        }
+        if (first) {
+          diag("tts_first_audio", { ms: Math.round(performance.now() - t0), pieces: pieces.length, text_len: text.length });
+          first = false;
+        }
+        const ok = await this._play(blob, gen);
+        if (!ok) { this.speaking = false; return i > 0; }
       }
-      const blob = await r.blob();
-      if (gen !== this._gen) return true; // cancelled while loading: stay silent
-      url = URL.createObjectURL(blob);
-      diag("tts_server_ready", { text_len: text.length, kb: Math.round(blob.size / 1024), fetch_ms: Math.round(performance.now() - t) });
-    } catch (e) {
-      diag("tts_server_error", { message: String(e.message).slice(0, 80) });
-      return false;
+      diag("tts_end", { ms: Math.round(performance.now() - t0), engine: "server", pieces: pieces.length });
+      return true;
+    } finally {
+      if (gen === this._gen) this.speaking = false;
     }
+  }
+
+  _play(blob, gen) {
     return new Promise((resolve) => {
+      if (gen !== this._gen) return resolve(true);
+      const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       this.audio = audio;
-      this.speaking = true;
       let done = false;
-      const started = performance.now();
-      const finish = (ok = true) => {
+      const finish = (ok) => {
         if (done) return;
         done = true;
-        this.speaking = false;
         URL.revokeObjectURL(url);
         if (this.audio === audio) this.audio = null;
         resolve(ok);
       };
       this._finish = () => { audio.pause(); finish(true); };
-      audio.onended = () => { diag("tts_end", { ms: Math.round(performance.now() - started), engine: "server" }); finish(true); };
+      audio.onended = () => finish(true);
       audio.onerror = () => { diag("tts_error", { error: "audio element", engine: "server" }); finish(false); };
-      audio.play().then(
-        () => diag("tts_start", { engine: "server" }),
-        (e) => { diag("tts_error", { error: e.name, engine: "server" }); finish(false); },
-      );
+      audio.play().catch((e) => { diag("tts_error", { error: e.name, engine: "server" }); finish(false); });
     });
   }
 

@@ -410,3 +410,13 @@ def test_round12_edits(text, op, target):
 
 def test_cough_is_not_text():
     assert clean_utterance("லொக் லொக்")["sentences"] == []
+
+
+@pytest.mark.parametrize("text,intent", [("சுருக்கமா", "brief"), ("சுருக்கமா சொல்லுங்க", "brief"), ("முழுசா", "full"),
+                                         ("முழுசா படிங்க", "full")])
+def test_readback_mode_commands(text, intent):
+    assert parse_intent(text, "answer")["intent"] == intent
+
+
+def test_brief_word_inside_an_answer_is_answer_text():
+    assert parse_intent("ஒளிச்சேர்க்கையை சுருக்கமாக விளக்கலாம் என்பது என் கருத்து", "answer") is None

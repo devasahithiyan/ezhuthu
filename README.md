@@ -83,6 +83,8 @@ pip install -r requirements-dev.txt && python -m pytest
 - **Never silent:** a request that stalls for 15 s is reported as a connection problem. If the page cannot start at all, the first key press or word gets a spoken "call your teacher". A yes/no question that was waiting when the page reloaded is asked again.
 - **Nothing is lost:** a missed yes/no question is repeated. Answers are copied to the browser's storage before every save and restored if the tab reloads. If time runs out, an exam is submitted as it stands. If the tab was closed, this happens the next time the teacher opens the session list or the answer sheet (the exam must have been saved at least once).
 - **Screen readers:** focus is never trapped. If the student Tabs away, the next words Wispr types are still sent to the exam box.
+- **Fast replies:** about 1 second from releasing the Wispr key to hearing the app. Speech is made in short pieces, played as soon as each is ready; every question and common prompt is made in the background when the page opens and kept on disk, so moving between questions starts instantly.
+- **Brief or full read-back:** by default every sentence is read back in full (the safest check of what Wispr heard). "சுருக்கமா" (briefly) switches to short confirmations ("வாக்கியம் 2 சேர்ந்தது"); "முழுசா" (fully) switches back; "படி" always reads the whole answer. A teacher can set the default on the setup page.
 - **Resume:** if the tab is closed or reloaded, the session continues where it stopped, because answers are saved after every change.
 
 **Audit trail (what a school can check)**

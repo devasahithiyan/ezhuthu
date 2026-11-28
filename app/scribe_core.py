@@ -171,6 +171,8 @@ def find_number(t: str):
 # true/false answer "சரி" in answer mode is never mistaken for a command.
 INTENT_WORDS = {
     "start": {"தொடங்கு", "தொடங்கலாம்", "தொடங்குங்கள்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "start", "begin"},
+    "brief": {"சுருக்கமா", "சுருக்கமாக", "சுருக்கம்", "brief", "short"},
+    "full": {"முழுசா", "முழுமையாக", "முழுசும்", "முழுதாக", "full"},
     "wait": {"நிமிஷம்", "நிமிடம்", "நிமிடங்கள்", "இருங்க", "பொறுங்க", "பொறு", "wait"},
     "finish": {"முடிஞ்சது", "முடிந்தது", "முடித்துவிட்டேன்", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "சமர்ப்பி",
                "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க", "முடிக்கவும்", "சமர்ப்பிக்கவும்", "சமர்ப்பிக்க",
@@ -193,7 +195,7 @@ INTENT_WORDS = {
            "no", "cancel", "exit", "wrong"},
     "yes": {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay"},
 }
-PRIORITY = ["start", "wait", "finish", "edit", "undo", "spell", "status", "time", "help", "readback",
+PRIORITY = ["start", "brief", "full", "wait", "finish", "edit", "undo", "spell", "status", "time", "help", "readback",
             "repeat", "slower", "faster", "prev", "next", "goto", "no", "yes"]
 FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ", "போகலாம்", "போய்", "please", "go", "to", "the",
                 "my", "answer", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
@@ -210,7 +212,7 @@ COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
 # நேரம் = time, உதவி = help...). In answer mode they count as commands only when said with
 # command-ish words like "என் பதிலை", never with content words like இந்த / கடைசி / ஒரு / இல்லை.
-AMBIGUOUS_INTENTS = {"status", "readback", "time", "help", "wait", "repeat", "slower", "faster"}
+AMBIGUOUS_INTENTS = {"status", "readback", "time", "help", "wait", "repeat", "slower", "faster", "brief", "full"}
 STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட", "பதில்", "பதிலை", "பதிலைப்", "கேள்வி", "கேள்வியை", "கேள்விக்",
                   "கொஞ்சம்", "please", "இப்போ", "இப்ப", "எவ்வளவு", "எத்தனை", "மீதி", "சொல்லு", "சொல்லுங்கள்",
                   "சொல்", "நான்", "இருக்கு", "my", "answer", "question", "how", "much", "left", "me", "the",
@@ -244,6 +246,9 @@ def parse_intent(text: str, state: str = "answer"):
     n = find_number(" ".join(toks))
     # words of every command matched, except yes/no: "உதவி இல்லை" / "நிலை இல்லை" are answers
     found_words = set().union(*(INTENT_WORDS[i] for i in found - {"yes", "no"})) if found - {"yes", "no"} else set()
+    if found & {"brief", "full"} and found - {"brief", "full"} <= {"readback", "repeat"}:
+        found = found & {"brief", "full"}  # "முழுசா படிங்க" / "சுருக்கமா சொல்லுங்க": a read-back mode
+        found_words |= INTENT_WORDS["readback"] | INTENT_WORDS["repeat"]
     mixed = len(found - {"goto", "yes", "no"}) > 1  # e.g. "அடுத்த நிலை": two commands at once
     question_words = {"கேள்வி", "கேள்வியை", "கேள்விக்", "question", "கொஸ்டின்", "குவெஸ்டின்"}
     if "readback" in found and question_words & set(toks):

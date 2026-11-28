@@ -52,7 +52,7 @@ function updateHint() {
 async function startExam() {
   try {
     const s = await api("/api/setup", {
-      paper_id: $("paper").value, mode: $("mode").value, input: $("input").value,
+      paper_id: $("paper").value, mode: $("mode").value, input: $("input").value, readback: $("readback").value,
       extra_minutes: Number($("extra").value || 0), student: $("student").value,
     });
     // this device becomes the student's: remove the teacher's PIN cookie from it first

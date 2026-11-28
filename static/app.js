@@ -288,7 +288,7 @@ async function transcribe() {
 // ---------------------------------------------------------------- Wispr Flow app input
 // The student holds the Wispr Flow key and speaks; Wispr Flow types the words into #wispr-box.
 // When the text stops changing for SETTLE_MS (or Enter is pressed) it becomes one utterance.
-const SETTLE_MS = 1200;
+const SETTLE_MS = 600; // Wispr pastes a whole phrase at once, so a short wait is enough
 let settleTimer = null;
 
 function wireWisprBox() {
@@ -506,7 +506,8 @@ async function onAnswer(text, force = false) {
   render();
   save();
   if (!c.guard_ok) await say(P.guardFallback);
-  await say(P.heard(c.sentences, from));
+  // full read-back by default (safest check of what Wispr heard); "சுருக்கமா" makes it short
+  await say(S.readback === "brief" ? P.added(from, c.sentences.length) : P.heard(c.sentences, from));
 }
 
 async function command(it) {
@@ -554,6 +555,12 @@ async function command(it) {
     }
     case "wait":
       return say(P.waiting);
+    case "brief":
+    case "full":
+      S.readback = it.intent;
+      try { localStorage.setItem(`ezhuthu:${S.sid}:readback`, it.intent); } catch (_) { /* off */ }
+      diag("readback_mode", { mode: it.intent });
+      return say(it.intent === "brief" ? P.brief : P.full);
     case "slower":
       return say(P.speed(speaker.adjust(-0.2)));
     case "faster":
@@ -961,6 +968,8 @@ async function boot() {
   document.body.dataset.mode = S.mode;
 
   S.input = ses.input === "voice" ? "voice" : "wispr-app";
+  S.readback = ses.readback === "brief" ? "brief" : "full";
+  try { S.readback = localStorage.getItem(`ezhuthu:${ses.id}:readback`) || S.readback; } catch (_) { /* off */ }
   document.body.dataset.input = S.input;
   S.sttMode = S.cfg.stt === "wispr-api" ? "wispr-api" : "browser";
   if (BrowserSTT.available()) S.browserStt = new BrowserSTT("ta-IN");
@@ -982,6 +991,19 @@ async function boot() {
   wireWisprBox();
   await speaker.ready;
   speaker.server = S.cfg.tts && S.cfg.tts !== "browser"; // Tamil audio made on the server
+  if (speaker.server) {
+    // pre-make every question and the common prompts, so moving between questions is instant
+    const t = performance.now();
+    // most-used first: the read-back openings and yes/no prompts, then the current question,
+    // then the welcome and the other questions
+    const lines = [P.heard(["."], 1), ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ ta: `வாக்கியம் ${n}:` })),
+      P.applied, P.cancelled, P.yesNo, P.notHeard, P.added(1, 1), P.added(2, 1), P.added(3, 1),
+      P.question(S.q + 1, S.paper.questions[S.q], S.input),
+      P.welcome(S.mode, S.input, platformKey()), P.quickHelp(S.input, platformKey()), P.resumed,
+      ...S.paper.questions.map((q, i) => P.question(i + 1, q, S.input)),
+      P.help(S.input), P.editPrompt, P.lastQuestion, P.firstQuestion, P.brief, P.full];
+    speaker.prefetch(lines.map((l) => l.ta)).then(() => diag("tts_prefetched", { lines: lines.length, ms: Math.round(performance.now() - t) }));
+  }
   diag("tts_engine", { server: S.cfg.tts, browser_tamil: !!speaker.voice });
   if (!speaker.hasTamil) {
     S.cfg.notes.push("No Tamil voice found on this device, so prompts are spoken in English. " +
