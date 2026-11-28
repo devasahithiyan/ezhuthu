@@ -38,7 +38,7 @@ For an exam, set Wispr Flow to **Tamil**, turn **auto-detect off**, and turn **s
 | `WISPR_BODY_STYLE`, `WISPR_API_URL` | optional | Advanced overrides for the Wispr request. |
 | `TEACHER_PIN` | optional | Protects the teacher page, exam setup and answer sheets. Without it (demo mode) the teacher side is open. Students always need their own session key. |
 
-**Tamil voice:** Prompts are spoken with the device's Tamil voice. On macOS, add one in System Settings → Accessibility → Spoken Content → System voice → Manage voices → Tamil. On Windows, add Tamil in Settings → Time & language → Speech. On Android, install Google Tamil text-to-speech. Without a Tamil voice, the app speaks English and shows a notice.
+**Tamil voice:** Chrome on macOS cannot speak Tamil script with the system voice (it stays silent or says only "comma"), so the app makes the Tamil audio **on the server** and plays it as a sound file: with macOS `say` and the Tamil voice Vani when the server runs on a Mac, and with the free, offline **espeak-ng** Tamil voice inside Docker. Only if neither is available does it fall back to the browser's voice (and then to English prompts with a notice).
 
 Run tests (no keys, no network):
 ```bash

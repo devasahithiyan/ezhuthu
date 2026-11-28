@@ -975,6 +975,8 @@ async function boot() {
   wireInput();
   wireWisprBox();
   await speaker.ready;
+  speaker.server = S.cfg.tts && S.cfg.tts !== "browser"; // Tamil audio made on the server
+  diag("tts_engine", { server: S.cfg.tts, browser_tamil: !!speaker.voice });
   if (!speaker.hasTamil) {
     S.cfg.notes.push("No Tamil voice found on this device, so prompts are spoken in English. " +
       "On macOS add the Tamil voice in System Settings → Accessibility → Spoken Content; on Windows add Tamil in " +

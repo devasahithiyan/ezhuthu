@@ -292,3 +292,14 @@ def test_client_log_is_written(client):
     files = list((m.SESSIONS / "_logs").glob("*.jsonl"))
     assert files and '"e": "boot"' in files[0].read_text(encoding="utf-8")
     assert c.post("/api/log", json={"events": [{}] * 201}).status_code == 422
+
+
+def test_tts_endpoint(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.tts, "engine", lambda: None)
+    assert c.post("/api/tts", json={"text": "வணக்கம்"}).status_code == 204  # browser fallback
+    monkeypatch.setattr(m.tts, "engine", lambda: "fake")
+    monkeypatch.setattr(m.tts, "synth", lambda text, rate, d: b"RIFF....WAVEfake")
+    r = c.post("/api/tts", json={"text": "வணக்கம்", "rate": 1.2})
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content.startswith(b"RIFF")
+    assert c.post("/api/tts", json={"text": "அ" * 3000}).status_code == 422

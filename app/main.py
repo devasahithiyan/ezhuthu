@@ -23,11 +23,11 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import Cookie, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import engines
+from . import engines, tts
 from .papers import PaperError, build_paper, save_new_paper
 from .scribe_core import (ReplayError, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
@@ -126,7 +126,10 @@ def config():
                      "Voice input uses the Wispr Flow app (no key needed) or Chrome speech.")
     if not engines.claude_enabled():
         notes.append("ANTHROPIC_API_KEY not set: edit commands use the built-in rule parser only.")
-    return {"stt": "wispr-api" if engines.wispr_enabled() else "browser",
+    if tts.engine() is None:
+        notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
+                     "which in Chrome on macOS may not speak Tamil.")
+    return {"tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
             "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
             "teacher_pin": bool(TEACHER_PIN)}
 
@@ -388,6 +391,24 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
         with open(utterances_path(body.session_id), "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     return {**c, "uid": rec["uid"]}
+
+
+class TtsIn(BaseModel):
+    text: str = Field(..., max_length=tts.MAX_CHARS)
+    rate: float = 1.0
+
+
+@app.post("/api/tts")
+def speak(body: TtsIn):
+    """Tamil speech made on the server (see app/tts.py). 204 means: use the browser's voice."""
+    if tts.engine() is None or not body.text.strip():
+        return Response(status_code=204)
+    try:
+        audio = tts.synth(body.text, body.rate, SESSIONS / "_tts")
+    except Exception as e:  # any engine failure: the browser falls back to its own voice
+        log.warning("Ezhuthu: server TTS failed: %s", e)
+        return Response(status_code=204)
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
 
 
 class LogIn(BaseModel):
