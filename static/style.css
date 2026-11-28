@@ -2,7 +2,7 @@
   --bg: #0f1115;
   --panel: #191c23;
   --ink: #f4f1e8;
-  --muted: #a9a59a;
+  --muted: #c9c5ba;
   --accent: #ffcc33;
   --live: #ff5a4f;
   --ok: #3ccf7f;
@@ -12,7 +12,7 @@
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --bg: #f3f5f8; --panel: #ffffff; --ink: #0f1115; --muted: #4a5160;
+    --bg: #f3f5f8; --panel: #ffffff; --ink: #0f1115; --muted: #3a404c;
     --accent: #7a4d00; --line: #d5dae3;
   }
 }
