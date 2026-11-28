@@ -257,7 +257,7 @@ PHRASE_INTENTS = {
     "next": ["next one", "the next one", "move on", "skip", "skip this", "skip this one", "skip this question",
              "go on", "go to the next one", "i want to skip this question", "i want to skip this", "let s move on", "can we move on", "இன்னொரு கேள்விக்கு போகலாமா",
              "அடுத்ததுக்கு போ", "அடுத்ததுக்கு போங்க", "அடுத்தது போலாம்", "அடுத்த கேள்விக்கு போகலாமா"],
-    "time": ["what time is it", "what s the time", "what is the time", "how much time do i have left", "how much time is left",
+    "time": ["how much time left", "how much time is there", "how many minutes", "what time is it", "what s the time", "what is the time", "how much time do i have left", "how much time is left",
              "time left", "how many minutes do i have", "how long do i have", "how many minutes left", "how many minutes are left", "how much time do i have", "how long is left",
              "how much time is remaining", "how much time", "எவ்வளவு நேரம் இருக்கு", "இன்னும் எவ்வளவு நேரம்"],
     "finish": ["i finished", "i m finished", "i am finished", "that is all", "that s all", "i m done", "i am done",
@@ -912,8 +912,20 @@ def resolve_choice(text: str, options: list):
     if not toks or not options:
         return None
     exact_opt = [i for i, o in enumerate(options) if words(o) and words(o) == [w for w in toks if w not in CHOICE_FILLERS]]
+    if not exact_opt:
+        exact_opt = [i for i, o in enumerate(options) if words(o)
+                     and [strip_clitic(x) for x in words(o)] == [w for w in toks if w not in CHOICE_FILLERS]]
     if len(exact_opt) == 1:
         return exact_opt[0]  # the option's own words, even "இவை எதுவும் இல்லை"
+    cues = [k for k, w in enumerate(toks) if w in ("no", "sorry", "wait", "actually", "but", "mean")]
+    if cues and cues[-1] < len(toks) - 1 and "not" not in toks:  # "base no acid", "2 no 4", "not sure but acid"
+        got = resolve_choice(" ".join(toks[cues[-1] + 1:]), options)
+        if got is not None:
+            return got
+    if "not" in toks and "but" in toks and toks.index("but") > toks.index("not"):
+        got = resolve_choice(" ".join(toks[toks.index("but") + 1:]), options)  # "not sure but acid"
+        if got is not None:
+            return got
     if "not" in toks:  # "Option B is not correct, A is correct": X is the wrong one
         k = toks.index("not")
         if k > 0 and toks[k - 1] in ("is", "was", "s") and set(toks[k + 1:k + 3]) & {"correct", "right", "answer", "the"}:
@@ -950,7 +962,7 @@ def resolve_choice(text: str, options: list):
         head = text.rsplit(",", 1)  # "அமிலம், காரம் இல்லை" = acid, not base
         return resolve_choice(head[0], options) if len(head) > 1 and head[0].strip() else None
     dtoks = [as_digit(w) for w in toks]
-    opts = [[as_digit(w) for w in words(o)] for o in options]
+    opts = [[as_digit(strip_clitic(w)) for w in words(o)] for o in options]
     exact = [i for i, o in enumerate(opts) if o and o == [w for w in dtoks if w not in CHOICE_FILLERS]]
     if len(exact) == 1:
         return exact[0]
@@ -1003,8 +1015,11 @@ def strip_clitic(w: str) -> str:
 
 
 def _near(w: str, a: str) -> bool:
+    """A close spelling of the same word: similar overall AND the same ending, so a different word
+    with a shared start ("chloroplasm", "குளோரோபில்" = chlorophyll) is not taken for it."""
     import difflib
-    return len(a) >= 4 and len(w) >= 4 and difflib.SequenceMatcher(None, w, a).ratio() >= 0.75
+    return (len(a) >= 4 and len(w) >= 4 and w[-3:] == a[-3:]
+            and difflib.SequenceMatcher(None, w, a).ratio() >= 0.75)
 
 
 def _mark_blank(ans: str, accept: list):

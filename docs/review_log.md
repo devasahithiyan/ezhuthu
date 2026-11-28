@@ -384,3 +384,8 @@ Verified round 21 (number marking, "X is not correct", options by number, option
 - **Fixed:** a close spelling of an accepted word ("க்ளோரோபிளாஸ்ட்", "குளோரோப்ளாஸ்ட்") gives "? check" instead of ✗.
 - **Fixed:** rejections picked the rejected option ("definitely not base", "base is wrong", "காரம் தப்பு", "not the first one", "2 is wrong"): a rejection now names no answer unless a separate part follows ("not acid, base", "base is wrong, acid"); "இல்லைங்க" and "அமிலம், காரம் இல்லை" (acid, not base) handled.
 - **Fixed:** with Groq, the expected Tamil answer "ஓம்" was taken as small talk (it means "yes" in Sri Lankan Tamil): a blank's own expected words and key terms are always answers.
+
+## Round 23 — 82/100 (0 blockers, 0 majors)
+Verified round 22: Tamil joined suffixes (no real word shortened into an accepted one), close-spelling "? check" never ticks, choice rejections (~80 inputs: pick at answering = re-pick on the sheet), both full exams pass integrity.
+- **Fixed (regression from 22):** the blank expected-words shortcut swallowed an unpunctuated command ("ஓம் அடுத்தது", "ohm next", "hundred finish exam" written as the answer). An answer followed by a command is now split (answer written, command run); the shortcut only applies when there is no near-command.
+- **Fixed:** "chloroplast how much time left" left "how much" in the answer; "? check" fired on different words with a shared start ("chloroplasm", "குளோரோபில்"): a close spelling must now also share the ending; corrections between option words ("base no acid", "2 no 4", "not sure but acid"); option texts get the same suffix handling as spoken words.

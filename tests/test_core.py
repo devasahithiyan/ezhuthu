@@ -916,3 +916,22 @@ def test_review22_marking(ans, accept, want):
 ])
 def test_review22_rejections(text, opts, want):
     assert resolve_choice(text, opts) == want
+
+
+# ---------------------------------------------------------------- review 23 fixes
+@pytest.mark.parametrize("ans,want", [("chloroplasm", False), ("chloroplastid", False), ("குளோரோபில்", False),
+                                      ("க்ளோரோபிளாஸ்ட்", None), ("குளோரோப்ளாஸ்ட்", None)])
+def test_near_spelling_needs_same_ending(ans, want):
+    assert _mark_blank(ans, CHLORO) is want
+
+
+@pytest.mark.parametrize("text,opts,want", [
+    ("not sure but acid", EN_OPTS, 0), ("base no acid", EN_OPTS, 0), ("base, no, acid", EN_OPTS, 0),
+    ("base. No. Acid.", EN_OPTS, 0), ("2 no 4", NUM_OPTS, 2), ("no idea", EN_OPTS, None),
+])
+def test_review23_choice_corrections(text, opts, want):
+    assert resolve_choice(text, opts) == want
+
+
+def test_time_question_after_an_answer():
+    assert split_trailing_command("chloroplast how much time left") == ("chloroplast", {"intent": "time", "n": None})

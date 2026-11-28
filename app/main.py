@@ -557,8 +557,15 @@ def intent(body: TextIn):
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": None, "lead": split[0]}
     if it is None and body.state == "answer" and body.qtype == "blank" and body.terms:
-        ws = [strip_clitic(w) for w in words(body.text)]
-        if any(_contains(ws, words(t[:80])) for t in body.terms) and len(ws) <= 8:
+        has_term = lambda txt: any(_contains([strip_clitic(w) for w in words(txt)], words(t[:80])) for t in body.terms)
+        toks = body.text.split()
+        for k in range(len(toks) - 1, 0, -1):  # "ஓம் அடுத்தது", "hundred finish exam": answer, then the command
+            head, tail = " ".join(toks[:k]), " ".join(toks[k:])
+            ti = parse_intent(tail, "answer")
+            if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and has_term(head):
+                return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
+                        "choice": None, "lead": head.rstrip(",")}
+        if has_term(body.text) and len(toks) <= 8 and near_command(body.text) is None:
             # "ஓம்", "ஓம்தான்": the question's own expected word is an answer, never small talk
             return {"intent": None, "edit": None, "reply": None, "near_command": None, "source": "rules", "choice": None}
     choice = None

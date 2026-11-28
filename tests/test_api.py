@@ -493,3 +493,21 @@ def test_expected_blank_word_is_never_small_talk(client, monkeypatch):
     monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: {"kind": "chatter"})  # "ஓம்" = yes in Sri Lankan Tamil
     r = c.post("/api/intent", json={"text": "ஓம்தான்.", "state": "answer", "qtype": "blank", "terms": ["ohm", "ஓம்"]}).json()
     assert r["near_command"] is None and r["intent"] is None
+
+
+@pytest.mark.parametrize("text,lead,intent", [
+    ("ஓம் அடுத்தது", "ஓம்", "next"), ("ohm next", "ohm", "next"), ("ohm, next", "ohm", "next"),
+    ("hundred next", "hundred", "next"), ("நூறு அடுத்தது", "நூறு", "next"), ("hundred finish exam", "hundred", "finish"),
+])
+def test_blank_answer_then_one_word_command(client, text, lead, intent):
+    c, _ = client
+    terms = ["ohm", "ஓம்", "100", "hundred", "நூறு"]
+    r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "blank", "terms": terms}).json()
+    assert r["intent"]["intent"] == intent and r["lead"] == lead
+
+
+def test_command_first_then_term_is_asked_not_written(client):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": "repeat question chloroplast", "state": "answer", "qtype": "blank",
+                                    "terms": ["chloroplast"]}).json()
+    assert r["near_command"] is not None or r["intent"] is not None  # never silently written as the answer
