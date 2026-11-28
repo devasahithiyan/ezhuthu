@@ -57,7 +57,7 @@ async function api(path, body, timeoutMs = 15000, background = false) {
   // never wait forever on flaky school Wi-Fi: a stalled request becomes a spoken error
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
-  if (!background) inflight++;
+  if (!background) { inflight++; document.body.classList.add("working"); }
   try {
     const r = await fetch(path, body === undefined ? { headers, signal: ctl.signal } : {
       method: "POST", headers, body: JSON.stringify(body), signal: ctl.signal,
@@ -76,7 +76,7 @@ async function api(path, body, timeoutMs = 15000, background = false) {
     throw err;
   } finally {
     clearTimeout(timer);
-    if (!background) inflight--;
+    if (!background && --inflight === 0) document.body.classList.remove("working");
   }
 }
 
@@ -137,9 +137,11 @@ async function speakNow(line) {
   S.appSpeech.push(S.lang === "en" || !speaker.hasTamil ? line.en : line.ta);
   S.lastLineStudent = !!line.student;
   recorder.held = true; // do not keep the app's own voice in the student's recordings
+  document.body.classList.add("speaking");
   try {
     await speaker.speak(line);
   } finally {
+    document.body.classList.remove("speaking");
     recorder.held = false;
     S.lastSpeechEnd = Date.now();
   }
@@ -149,20 +151,38 @@ async function speakNow(line) {
 function setState(st) {
   if (S.state !== st) diag("state", { from: S.state, to: st, q: S.q + 1 });
   S.state = st;
-  const labels = {
-    welcome: "Say 'start' / தொடங்கு", answer: "Answering", edit: "Edit: say a command",
-    payload: "Say the new sentence", confirm: "Say yes / no", finished: "Submitted",
+  const labels = S.lang === "en" ? {
+    welcome: "Press any key to begin", answer: "Your turn: speak your answer", edit: "Say what to change",
+    payload: "Say the new words", confirm: "Say yes or no", finished: "Submitted",
+  } : {
+    welcome: "தொடங்க ஒரு விசையை அழுத்துங்கள்", answer: "உங்கள் முறை: விடையைச் சொல்லுங்கள்", edit: "என்ன மாற்ற வேண்டும்?",
+    payload: "புதிய சொற்களைச் சொல்லுங்கள்", confirm: "ஆமாம் அல்லது இல்லை", finished: "சமர்ப்பிக்கப்பட்டது",
   };
   $("state").textContent = labels[st] || st;
+  const key = S.input === "wispr-app" ? (platformKey() === "mac" ? "fn" : "Wispr key") : "space";
+  $("status-hint").textContent = ["answer", "payload", "confirm", "edit"].includes(st)
+    ? (S.lang === "en" ? `hold ${key}, speak, let go` : `${key} விசையை அழுத்திப் பேசுங்கள்`) : "";
   document.body.dataset.state = st;
 }
 
 function render() {
   if (!S.paper) return;
   const q = S.paper.questions[S.q];
-  $("qnum").textContent = `Question ${S.q + 1} of ${S.paper.questions.length} · ${q.marks} marks`;
-  $("qta").textContent = qText(q);
+  const sec = (S.paper.sections || []).find((x) => x.id === q.section);
+  $("qnum").textContent = S.lang === "en"
+    ? `Question ${S.q + 1} of ${S.paper.questions.length} · ${q.marks} ${q.marks === 1 ? "mark" : "marks"}${sec ? " · " + sec.title_en : ""}`
+    : `கேள்வி ${S.q + 1} / ${S.paper.questions.length} · ${q.marks} மதிப்பெண்${sec ? " · " + sec.title_ta : ""}`;
+  $("qta").textContent = qText(q).replace(/_{3,}/g, "______");
   $("qen").textContent = S.lang === "en" ? "" : q.text_en || "";
+  const qo = $("qopts");
+  qo.innerHTML = "";
+  optTexts(q).forEach((o, k) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<b>${LET(k)}</b>`;
+    li.append(o);
+    if (S.answers[S.q].length && S.choices[S.q] === k) li.className = "chosen";
+    qo.appendChild(li);
+  });
   const ol = $("answer");
   ol.innerHTML = "";
   for (const s of S.answers[S.q]) {
@@ -516,6 +536,7 @@ async function record(text) {
 }
 
 async function onWelcome(text) {
+  if (S.starting) return; // the exam is about to start by itself
   const it = await intentOf(text);
   if (it && it.intent === "start") return startExam();
   if (it && it.intent === "help") return say(P.welcome(S.mode, S.input, platformKey()));
@@ -525,6 +546,7 @@ async function onWelcome(text) {
 }
 
 async function startExam() {
+  if (S.state !== "welcome") return; // already started
   if (S.minutes) S.deadline = Date.now() + S.minutes * 60_000;
   log("start", { paper: S.paper.id, input: S.input, mode: S.mode });
   setState("answer");
@@ -1038,13 +1060,16 @@ async function doBegin() {
     } catch (_) { /* off */ }
     return askQuestion();
   }
-  // If the student began by speaking through Wispr, their words are on the way: let them
-  // be handled (onWelcome gives the full instructions if they were not "start").
-  await new Promise((r) => setTimeout(r, 600));
-  if ($("wispr-box").value.trim()) return;
+  // The key press (or the first words through Wispr) starts the exam: a short welcome on how to
+  // answer, then the paper. Words typed to wake the page ("start") are not an answer.
+  S.starting = true;
+  await new Promise((r) => setTimeout(r, 400));
+  $("wispr-box").value = "";
   S.welcomed = true;
-  await say(P.welcome(S.mode, S.input, platformKey()));
+  await say(P.welcomeGo(S.mode, S.input, platformKey()));
   if (S.noticeRecOff) await say(P.recordingsOff);
+  S.starting = false;
+  return startExam();
 }
 
 function platformKey() {
@@ -1055,13 +1080,70 @@ function platformKey() {
 // ---------------------------------------------------------------- boot
 // A session comes from the teacher page (/?session=id&k=token). Opening / directly starts a
 // practice session on the first paper, so anyone can try it at once.
+// Opened without a session: the student picks the language first. One key does it (E or T),
+// or the first letter Wispr types ("English" / "Tamil"); any other key reads the choices aloud.
+// The same key press then starts the exam, so nobody has to find anything on screen.
+function chooseLanguage() {
+  document.body.classList.add("choosing");
+  $("chooser").hidden = false;
+  return new Promise((resolve) => {
+    let talking = false;
+    const done = (lang) => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointer, true);
+      speaker.cancel();
+      diag("language_chosen", { lang });
+      document.body.classList.remove("choosing");
+      $("chooser").hidden = true;
+      resolve(lang);
+    };
+    const readChoices = async () => {
+      if (talking) return;
+      talking = true;
+      speaker.server = S.cfg.tts && S.cfg.tts !== "browser";
+      await speaker.ready;
+      speaker.lang = "en";
+      await speaker.speak({ en: "Ezhuthu. For an English exam, press E.", ta: "" });
+      speaker.lang = "ta";
+      await speaker.speak({ ta: "தமிழ் தேர்வுக்கு T அழுத்துங்கள்.", en: "For a Tamil exam, press T." });
+      talking = false;
+    };
+    const onKey = (e) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = (e.key || "").toLowerCase();
+      if ((k === "e" || k === "t" || k === "த") && !$("choose-box").value) {
+        e.preventDefault();
+        return done(k === "e" ? "en" : "ta");
+      }
+      readChoices();
+    };
+    const onPointer = (e) => {
+      const b = e.target.closest && e.target.closest(".choice");
+      if (b) { e.preventDefault(); done(b.dataset.lang); } else readChoices();
+    };
+    // Wispr Flow types the spoken word into this box: "English", "Tamil", "தமிழ்", "ஆங்கிலம்"
+    const box = $("choose-box");
+    box.focus();
+    box.addEventListener("input", () => {
+      const t = box.value.toLowerCase();
+      if (/english|ஆங்கில|இங்கிலீஷ்/.test(t)) done("en");
+      else if (/tamil|தமிழ்/.test(t)) done("ta");
+      else if (t.trim().length > 2) { box.value = ""; readChoices(); }
+    });
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+  });
+}
+
 async function loadSession() {
   const url = new URL(location.href);
   let sid = url.searchParams.get("session");
   let token = url.searchParams.get("k");
   if (!sid) {
-    const papers = await api("/api/papers");
-    const st = await api("/api/setup", { paper_id: papers[0].id, mode: "practice" });
+    const lang = await chooseLanguage();
+    S.autoBegin = true; // the key that chose the language also starts the exam
+    const papers = (await api("/api/papers")).filter((p) => (p.langs || ["ta"]).includes(lang));
+    const st = await api("/api/setup", { paper_id: papers[0].id, mode: "practice", lang });
     sid = st.id;
     token = st.token;
     url.searchParams.set("session", sid);
@@ -1116,6 +1198,8 @@ async function boot() {
   speaker.lang = S.lang;
   document.documentElement.lang = S.lang;
   document.body.dataset.lang = S.lang;
+  $("lang-badge").textContent = S.lang === "en" ? "English" : "தமிழ்";
+  $("commands").innerHTML = (S.lang === "en" ? P.commandsHtmlEn : P.commandsHtmlTa);
   $("wispr-box").lang = S.lang;
   if (S.lang === "en") {
     $("wispr-how").textContent = "Hold your Wispr Flow key (fn on Mac) and speak English. In Wispr Flow settings: language English, styles and auto-edits off.";
@@ -1135,9 +1219,12 @@ async function boot() {
   $("talk-hint").textContent = S.input === "wispr-app"
     ? "Backup: hold this button (or Esc) to use Chrome speech"
     : "Hold to speak (or hold space)";
-  $("intro-how").textContent = S.input === "wispr-app"
-    ? `Then hold your Wispr Flow key while you speak. You can also start simply by saying “${S.lang === "en" ? "start" : "தொடங்கு"}” through Wispr Flow.`
-    : "Then hold the space bar while you speak and release it when you finish.";
+  $("intro-how").textContent = S.lang === "en"
+    ? (S.input === "wispr-app" ? "Then, after each beep, hold your Wispr Flow key (fn on a Mac), speak, and let go."
+      : "Then, after each beep, hold the space bar, speak, and let go.")
+    : (S.input === "wispr-app" ? "பிறகு ஒவ்வொரு ஒலிக்குப் பின்னும் விஸ்பர் விசையை (Mac-இல் fn) அழுத்திப் பேசி, விடுங்கள்."
+      : "பிறகு ஒவ்வொரு ஒலிக்குப் பின்னும் ஸ்பேஸ் பட்டனை அழுத்திப் பேசி, விடுங்கள்.");
+  if (S.lang === "ta") $("wispr-how").textContent = "Wispr Flow அமைப்பு: மொழி தமிழ், auto-detect off, styles off.";
   // wire the inputs BEFORE waiting for voices, so nothing the student says early is lost
   wireInput();
   wireWisprBox();
@@ -1185,6 +1272,7 @@ async function boot() {
   window.addEventListener("keydown", begin, true);
   window.addEventListener("pointerdown", begin, true);
   if ($("wispr-box").value.trim()) settleTimer = setTimeout(takeUtterance, 300); // typed during boot
+  if (S.autoBegin) begin();
 
   // ?debug=1 exposes a hook that feeds text as if it had been spoken (for automated testing).
   if (new URL(location.href).searchParams.get("debug") === "1") {

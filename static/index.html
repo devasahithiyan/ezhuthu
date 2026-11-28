@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ta">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,78 +9,103 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body data-state="welcome">
-  <header class="top">
-    <div>
-      <h1>எழுத்து <span>Ezhuthu</span></h1>
-      <p class="tag">Write your exam by voice, in Tamil or English, without a scribe. More Indian languages next.</p>
+<body data-state="welcome" class="student">
+  <!-- 1. Choose the exam language (only when the page is opened without a session) -->
+  <section id="chooser" class="chooser" hidden>
+    <h1 class="brand">எழுத்து <span>Ezhuthu</span></h1>
+    <p class="lead">Write your exam by voice, without a scribe.<br>
+      <span lang="ta">குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதுங்கள்.</span></p>
+    <div class="choices">
+      <button id="choose-en" class="choice" data-lang="en">
+        <span class="key">E</span><span class="big">English exam</span><small>Press E, or say “English”</small>
+      </button>
+      <button id="choose-ta" class="choice" data-lang="ta" lang="ta">
+        <span class="key">T</span><span class="big">தமிழ் தேர்வு</span><small>T அழுத்துங்கள், அல்லது “தமிழ்” என்று சொல்லுங்கள்</small>
+      </button>
     </div>
-    <div class="meta">
-      <span id="mode" class="mode"></span>
-      <span id="engine">Speech: …</span>
-      <span id="timer" aria-label="time left">—</span>
-      <span id="progress"></span>
-    </div>
-  </header>
-
-  <ul id="notes" class="notes" aria-label="setup notes"></ul>
-
-  <section id="intro" class="intro">
-    <p><strong>Press any key once to begin.</strong> <span id="intro-how"></span></p>
-    <p lang="ta">தொடங்க ஒருமுறை ஸ்பேஸ் பட்டனை அழுத்துங்கள்.</p>
+    <label class="choose-say">Or hold the Wispr key and say “English” or “தமிழ்”:
+      <textarea id="choose-box" rows="1" autocomplete="off" spellcheck="false" aria-label="Say English or Tamil"></textarea></label>
+    <p class="hint">Press any key to hear these choices. · ஏதேனும் ஒரு விசையை அழுத்தினால் தேர்வுகள் வாசிக்கப்படும்.</p>
+    <p class="hint"><a href="/teacher">Teacher / invigilator page</a></p>
   </section>
 
-  <main>
-    <section class="paper">
-      <p class="paper-title"><span id="paper-title"></span><br><small id="paper-en"></small></p>
-      <p id="qnum" class="qnum"></p>
-      <h2 id="qta" lang="ta"></h2>
-      <p id="qen" class="en"></p>
-      <h3>Answer <small>(every sentence below was spoken by the student)</small></h3>
-      <ol id="answer" lang="ta" class="answer hw"></ol>
-      <h3 class="qp-label">Question paper <small>(answers as written by voice)</small></h3>
+  <!-- 2. The exam -->
+  <div id="exam" class="exam-wrap">
+    <header class="bar">
+      <p class="brand-s">எழுத்து <span>Ezhuthu</span></p>
+      <p class="facts">
+        <span id="lang-badge" class="pill"></span>
+        <span id="mode" class="pill mode"></span>
+        <span id="progress"></span>
+        <span id="timer" aria-label="time left">—</span>
+        <span id="engine" class="engine"></span>
+      </p>
+    </header>
+
+    <ul id="notes" class="notes" aria-label="setup notes"></ul>
+
+    <section id="intro" class="intro">
+      <p class="big"><span class="en-only">Press any key to begin your exam.</span>
+        <span class="ta-only" lang="ta">தேர்வைத் தொடங்க ஏதேனும் ஒரு விசையை அழுத்துங்கள்.</span></p>
+      <p id="intro-how"></p>
+    </section>
+
+    <div id="status" class="status" aria-hidden="true">
+      <span class="dot"></span><strong id="state"></strong><span id="status-hint"></span>
+    </div>
+
+    <main class="exam">
+      <section class="now">
+        <p class="paper-title"><span id="paper-title"></span> <small id="paper-en"></small></p>
+        <p id="qnum" class="qnum"></p>
+        <h2 id="qta"></h2>
+        <p id="qen" class="en"></p>
+        <ol id="qopts" class="qopts"></ol>
+        <h3 class="your"><span class="en-only">Your answer</span><span class="ta-only" lang="ta">உங்கள் விடை</span></h3>
+        <ol id="answer" class="answer hw"></ol>
+      </section>
+
+      <aside class="side">
+        <div id="wispr-panel" class="wispr" hidden>
+          <label for="wispr-box">Wispr Flow writes here
+            <small id="wispr-how">Hold your Wispr Flow key (fn on Mac) and speak.</small>
+          </label>
+          <textarea id="wispr-box" rows="2" autocomplete="off" spellcheck="false"
+            aria-label="Wispr Flow dictation box"></textarea>
+        </div>
+        <div class="said">
+          <p class="label">App said</p>
+          <p id="said-ta"></p>
+          <p id="said-en" class="en"></p>
+          <p class="label">You said</p>
+          <p id="heard">—</p>
+        </div>
+        <button id="talk" class="talk" aria-label="Hold to speak">
+          <span class="mic" aria-hidden="true">●</span>
+          <span id="talk-hint">Hold to speak</span>
+        </button>
+        <p id="busy" class="busy" hidden>Working…</p>
+        <div id="done" class="done" hidden>
+          <p>Exam submitted. <a id="sheet-link" href="#" target="_blank" rel="noopener">Open the answer paper</a>.</p>
+        </div>
+        <details class="cmds">
+          <summary>Voice commands</summary>
+          <div id="commands"></div>
+        </details>
+        <details>
+          <summary>Spoken log</summary>
+          <ol id="log" class="log"></ol>
+        </details>
+        <p class="hint"><a href="/teacher">Teacher / invigilator page</a></p>
+      </aside>
+    </main>
+
+    <section class="paper-wrap">
+      <h3 class="qp-label"><span class="en-only">Question paper</span><span class="ta-only" lang="ta">வினாத்தாள்</span>
+        <small>answers as written by voice</small></h3>
       <div id="paper-view" class="qpaper" aria-hidden="true"></div>
     </section>
-
-    <section class="voice">
-      <p class="state">State: <strong id="state"></strong></p>
-      <div id="wispr-panel" class="wispr" hidden>
-        <label for="wispr-box">Wispr Flow writes here
-          <small id="wispr-how">Hold your Wispr Flow key (fn on Mac) and speak Tamil. In Wispr Flow settings: language Tamil, auto-detect off, styles and auto-edits off.</small>
-        </label>
-        <textarea id="wispr-box" rows="3" lang="ta" autocomplete="off" spellcheck="false"
-          aria-label="Wispr Flow dictation box"></textarea>
-      </div>
-      <button id="talk" class="talk" aria-label="Hold to speak">
-        <span class="mic" aria-hidden="true">●</span>
-        <span><span id="talk-hint">Hold to speak</span><br><small lang="ta">அழுத்திப் பேசுங்கள்</small></span>
-      </button>
-      <p id="busy" class="busy" hidden>Listening to what you said…</p>
-      <div class="said">
-        <p class="label">App says</p>
-        <p id="said-ta" lang="ta"></p>
-        <p id="said-en" class="en"></p>
-        <p class="label">Heard</p>
-        <p id="heard" lang="ta">—</p>
-      </div>
-      <details>
-        <summary>Spoken log</summary>
-        <ol id="log" class="log"></ol>
-      </details>
-      <div id="done" class="done" hidden>
-        <p>Exam submitted. <a id="sheet-link" href="#" target="_blank" rel="noopener">Open the answer sheet</a>
-          (for the teacher or invigilator).</p>
-      </div>
-    </section>
-  </main>
-
-  <footer>
-    <p><a href="/teacher">Teacher / invigilator page</a>: set up an exam with extra time, build a paper, see answer sheets.</p>
-    <p>Commands (say them on their own): தொடங்கு start · மறுபடி repeat · படி read · திருத்தம் edit ·
-      அடுத்த கேள்வி next · முந்தைய கேள்வி previous · கேள்வி 3 · நேரம் time · மெதுவா / வேகமா slower / faster ·
-      எழுத்துக்கூட்டு 2 spell sentence 2 · முடிஞ்சது done. In edit mode: இரண்டாவது வாக்கியத்தை மாற்று · கடைசி வாக்கியத்தை நீக்கு ·
-      இதற்குப் பிறகு சேர் · ரத்து. Every change is confirmed with ஆமாம் / இல்லை.</p>
-  </footer>
+  </div>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>

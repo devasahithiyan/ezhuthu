@@ -154,3 +154,85 @@ body.sheet .en { color: #777; font-size: .85rem; margin: 2px 0 0; }
   body.sheet main.sheet-paper { box-shadow: none; border: 0; padding: 0; max-width: none; }
   .qp-item { break-inside: avoid; }
 }
+
+/* =================================================================== student page (v2)
+   Built for low-vision and blind students: everything is spoken, and what is shown is large,
+   high-contrast and in one language at a time. */
+body.student { font-size: 20px; }
+body.student[data-lang="en"] .ta-only, body.student[data-lang="ta"] .en-only { display: none; }
+body.student:not([data-lang]) .ta-only { display: none; }
+
+/* language chooser */
+.chooser { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 32px 20px; text-align: center; gap: 10px; }
+.chooser .brand { font-size: 3rem; margin: 0; }
+.chooser .brand span { color: var(--muted); font-weight: 500; font-size: 1.6rem; }
+.chooser .lead { font-size: 1.25rem; color: var(--muted); margin: 0 0 18px; }
+.choices { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
+.choice { width: min(360px, 90vw); padding: 28px 24px; border-radius: 22px; border: 3px solid var(--accent);
+  background: var(--panel); color: var(--ink); font: inherit; cursor: pointer; display: grid; gap: 8px; justify-items: center; }
+.choice:hover, .choice:focus-visible { background: var(--accent); color: var(--bg); outline: none; }
+.choice:hover small, .choice:focus-visible small { color: var(--bg); }
+.choice .key { font-size: 1.1rem; font-weight: 800; border: 2px solid currentColor; border-radius: 10px; padding: 2px 12px; }
+.choice .big { font-size: 2rem; font-weight: 800; }
+.choice small { color: var(--muted); font-size: .9rem; }
+body.choosing .exam-wrap { display: none; }
+
+/* top bar */
+.bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 12px 22px; border-bottom: 1px solid var(--line); }
+.brand-s { margin: 0; font-weight: 800; font-size: 1.3rem; }
+.brand-s span { color: var(--muted); font-weight: 500; font-size: 1rem; }
+.facts { margin: 0; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; color: var(--muted); }
+.pill { border: 2px solid var(--line); border-radius: 999px; padding: 1px 12px; font-weight: 700; font-size: .85rem; color: var(--ink); }
+.pill:empty { display: none; }
+body.student #timer { font-size: 1.5rem; font-weight: 800; color: var(--ink); }
+.engine { font-size: .75rem; }
+
+/* intro + status */
+body.student .intro { margin: 18px 22px 0; text-align: center; }
+body.student .intro .big { font-size: 1.6rem; font-weight: 800; margin: 6px 0; }
+.status { display: flex; align-items: center; gap: 14px; margin: 14px 22px 0; padding: 14px 20px; border-radius: 16px;
+  background: var(--panel); border: 3px solid var(--line); font-size: 1.35rem; }
+.status .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--muted); flex: none; }
+#status-hint { color: var(--muted); font-size: 1rem; }
+body[data-state="answer"] .status, body[data-state="payload"] .status { border-color: var(--ok); }
+body[data-state="answer"] .status .dot, body[data-state="payload"] .status .dot { background: var(--ok); }
+body[data-state="confirm"] .status, body[data-state="edit"] .status { border-color: var(--accent); }
+body[data-state="confirm"] .status .dot, body[data-state="edit"] .status .dot { background: var(--accent); }
+body.speaking .status { border-color: #6aa9ff; }
+body.speaking .status .dot { background: #6aa9ff; animation: pulse 1s infinite; }
+body.working .status .dot { background: var(--muted); animation: pulse .6s infinite; }
+body[data-state="welcome"] .status { display: none; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .status .dot { animation: none !important; } }
+
+/* exam area */
+body.student main.exam { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: 22px; padding: 18px 22px; }
+@media (max-width: 860px) { body.student main.exam { grid-template-columns: 1fr; } }
+.now { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px 26px; }
+body.student .paper-title { color: var(--muted); font-size: .9rem; margin: 0 0 6px; }
+body.student .qnum { color: var(--accent); font-weight: 800; font-size: 1.05rem; }
+body.student #qta { font-size: 2.1rem; line-height: 1.35; margin: 8px 0 6px; }
+.qopts { list-style: none; padding: 0; margin: 10px 0 6px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.qopts:empty { display: none; }
+.qopts li { font-size: 1.45rem; padding: 10px 16px; border: 2px solid var(--line); border-radius: 14px; }
+.qopts li b { color: var(--accent); margin-right: 8px; }
+.qopts li.chosen { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok) inset; }
+.your { margin: 22px 0 6px; font-size: 1rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+body.student .answer { font-size: 1.7rem; color: #8fb2ff; padding-left: 1.4em; margin: 0; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) body.student .answer { color: #1d3f9e; } }
+body.student .answer:empty::before { content: "—"; color: var(--muted); }
+.side { display: flex; flex-direction: column; gap: 14px; }
+body.student .wispr textarea { width: 100%; font: inherit; font-size: 1rem; padding: 10px; border-radius: 12px;
+  border: 2px dashed var(--line); background: var(--bg); color: var(--ink); }
+body.student .wispr label { font-size: .85rem; color: var(--muted); font-weight: 600; }
+body.student .said { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 4px 16px 12px; }
+body.student #said-ta { font-size: 1.1rem; }
+body.student .talk { width: 100%; min-height: 64px; font-size: 1rem; }
+.cmds div p { margin: 6px 0; }
+.cmds b { color: var(--accent); }
+.paper-wrap { padding: 0 22px 40px; }
+.choose-say { margin-top: 18px; color: var(--muted); font-size: .95rem; display: grid; gap: 6px; justify-items: center; }
+.choose-say textarea { width: min(420px, 90vw); font: inherit; font-size: 1.1rem; text-align: center; padding: 10px;
+  border-radius: 12px; border: 2px dashed var(--line); background: var(--panel); color: var(--ink); }

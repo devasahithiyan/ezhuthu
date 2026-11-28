@@ -30,6 +30,31 @@ export const P = {
         : "Hold the space bar while you speak and release it when you finish. ") +
       "Say 'start' to begin.",
   }),
+  // Spoken once, right after the first key press: how to answer, then the exam starts.
+  welcomeGo: (mode, input, key) => {
+    const kTa = key === "mac" ? "fn விசையை" : key === "windows" ? "Ctrl மற்றும் Windows விசைகளை" : "விஸ்பர் விசையை";
+    const kEn = key === "mac" ? "the fn key" : key === "windows" ? "Ctrl and the Windows key" : "the Wispr key";
+    return {
+      ta: "எழுத்துக்கு வருக. இந்தத் தேர்வை உங்கள் குரலால், யாருடைய உதவியும் இல்லாமல் எழுதுவீர்கள். " +
+        (input === "wispr-app" ? `ஒவ்வொரு சிறிய ஒலிக்குப் பிறகும் ${kTa} அழுத்திப் பிடித்தபடி பேசுங்கள், பிறகு விடுங்கள். `
+          : "ஒவ்வொரு சிறிய ஒலிக்குப் பிறகும் ஸ்பேஸ் பட்டனை அழுத்திப் பிடித்தபடி பேசுங்கள், பிறகு விடுங்கள். ") +
+        "கட்டளைகளைக் கேட்க எப்போது வேண்டுமானாலும் 'உதவி' என்று சொல்லுங்கள். தொடங்கலாம்.",
+      en: "Welcome to Ezhuthu. You will write this exam by voice, with no one's help. " +
+        (input === "wispr-app" ? `After each short beep, hold ${kEn}, speak, and let go. `
+          : "After each short beep, hold the space bar, speak, and let go. ") +
+        "Say 'help' at any time to hear the commands. Let's begin.",
+    };
+  },
+  commandsHtmlEn: "<p><b>Answer:</b> just speak. For a choice, say A, B, C or D.</p>" +
+    "<p><b>Move:</b> next question · previous question · question 5</p>" +
+    "<p><b>Hear:</b> repeat · read my answer · time left · where am I</p>" +
+    "<p><b>Fix:</b> delete the last sentence · change sentence 2 · undo · change my answer</p>" +
+    "<p><b>Speed:</b> slower · faster · brief · full</p><p><b>Finish:</b> I am done</p>",
+  commandsHtmlTa: "<p><b>விடை:</b> நேரடியாகச் சொல்லுங்கள். தேர்வுக் கேள்விக்கு அ, ஆ, இ, ஈ.</p>" +
+    "<p><b>நகர:</b> அடுத்த கேள்வி · முந்தைய கேள்வி · கேள்வி 5</p>" +
+    "<p><b>கேட்க:</b> மறுபடி · என் பதிலைப் படி · நேரம் · நிலை</p>" +
+    "<p><b>திருத்த:</b> கடைசி வாக்கியத்தை நீக்கு · இரண்டாவது வாக்கியத்தை மாற்று · பழையபடி · பதிலை மாத்தணும்</p>" +
+    "<p><b>வேகம்:</b> மெதுவா · வேகமா · சுருக்கமா · முழுசா</p><p><b>முடிக்க:</b> முடிஞ்சது</p>",
   examIntro: (title, n, minutes, mode) => ({
     ta: `${title}. மொத்தம் ${n} கேள்விகள்.` +
       (minutes ? ` நேரம் ${minutes} நிமிடங்கள். நேரம் முடிந்ததும் பதில்கள் தானாகச் சமர்ப்பிக்கப்படும்.` :
