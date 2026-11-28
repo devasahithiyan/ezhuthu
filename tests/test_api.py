@@ -205,7 +205,7 @@ def test_unrecorded_sentences_are_marked(client):
     ans[0] = u["sentences"]
     save(c, sid, h, ans, [{"type": "dictate", "q": 0, "u": u["uid"]}])
     page = c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
-    assert "no recording" in page and "0 of 1 sentences" in page
+    assert "No recordings were kept" in page and "0 of 1 sentences" in page
 
 
 def test_exam_clock_starts_without_a_start_event(client):

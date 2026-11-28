@@ -47,7 +47,7 @@ _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, blank_answer, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (ReplayError, blank_answer, mark_objective, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -402,7 +402,13 @@ def sessions(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cooki
         if (d / "session.json").exists():
             s = read_json(d / "session.json")
             row.update({"finished": s.get("finished"), "integrity": s["integrity"]["ok"],
-                        "answered": sum(1 for a in s["answers"] if a)})
+                        "answered": sum(1 for a in s["answers"] if a), "lang": cfg.get("lang", "ta")})
+            try:
+                mk = mark_objective(load_paper(cfg["paper_id"]), s["answers"], cfg.get("lang", "ta"))
+                if mk["possible"]:
+                    row["objective"] = f'{mk["got"]}/{mk["possible"]}'
+            except HTTPException:
+                pass
         rows.append(row)
     return rows[:200]
 
@@ -745,13 +751,18 @@ def fmt_time(t):
 
 def render_text(paper_: dict, s: dict, utts: dict) -> str:
     lang = load_setup(s["id"]).get("lang", "ta")
+    mk = mark_objective(paper_, s["answers"], lang)
     lines = [paper_["title"] if lang == "ta" else (paper_.get("title_en") or paper_["title"]),
              f"Session {s['id']} · {s.get('mode', 'practice')} mode · started {fmt_time(s.get('started_server'))}"
              + (f" · student {s['student']}" if s.get("student") else ""),
              f"Audit check: {'PASSED' if s['integrity']['ok'] else 'FAILED'} "
-             f"({s['integrity']['events']} logged events, {len(utts)} utterances received by the server)", ""]
+             f"({s['integrity']['events']} logged events, {len(utts)} utterances received by the server)"]
+    if mk["possible"]:
+        lines.append(f"Objective questions, provisional (teacher to confirm): {mk['got']}/{mk['possible']}")
+    lines.append("")
     for i, q in enumerate(paper_["questions"]):
-        lines.append(f"{i + 1}. {q_text(q, lang)} ({q['marks']})")
+        mark_note = ("  [provisional: correct]" if mk["per"][i] else "  [provisional: not correct]") if i in mk["per"] else ""
+        lines.append(f"{i + 1}. {q_text(q, lang)} ({q['marks']}){mark_note}")
         ans = s["answers"][i]
         if q.get("type") == "choose":
             opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
@@ -839,6 +850,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
             return f'<audio controls preload="none" src="/api/session/{e(sid)}/audio/{e(src)}{e(qs)}"></audio>'
         return '<span class="norec">no recording</span>'
 
+    marks_ = mark_objective(paper_, s["answers"], lang)
     rows = []
     for sec in secs:
         qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]
@@ -870,9 +882,16 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
                 n_lines = max(6 if kind == "long" else 3, len(ans))
                 lines = "".join(f'<p class="hw">{e(ans[j]) if j < len(ans) else "&nbsp;"}</p>' for j in range(n_lines))
                 body = f'<p class="qp-q">{qtext}</p><div class="ruled">{lines}</div>'
+            tick = ""
+            if i in marks_["per"]:
+                ok_ = marks_["per"][i]
+                tick = (f'<span class="tick {"ok" if ok_ else "no"}" title="provisional mark">'
+                        f'{"✓" if ok_ else "✗"} {q["marks"] if ok_ else 0}/{q["marks"]}</span>')
             rows.append(f'<article class="qp-item"><span class="qp-n">{i + 1}.</span><div class="qp-body">{body}'
-                        f'<p class="en">{e(other)}</p></div><span class="qp-m">({q["marks"]})</span>'
+                        f'<p class="en">{e(other)}</p></div><span class="qp-m">({q["marks"]}){tick}</span>'
                         f'<div class="qp-audio">{plays}</div></article>')
+    if recorded == 0:  # no recordings at all: the summary says so once; no chip on every answer
+        rows = [r.replace('<span class="norec">no recording</span>', "") for r in rows]
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
     has_audio = recorded > 0
     status = (f"Audit check passed: every word on this sheet was received by the server through the "
@@ -901,6 +920,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
 <header class="qp-head"><p class="qp-title">{e(title)}</p>
 <p class="qp-meta">{'Student' if lang == 'en' else 'மாணவர்'}: <span class="hw">{e(s.get('student') or '—')}</span> ·
 {'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
+{f'<p class="qp-meta objective">Objective questions (provisional, for the teacher to confirm): <b>{marks_["got"]} / {marks_["possible"]}</b> · written answers: to be marked by the teacher</p>' if marks_["possible"] else ''}
 <p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>
 <section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
 <p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else

@@ -3,74 +3,252 @@
   "title_en": "Class 10 Science — model exam",
   "minutes": 45,
   "sections": [
-    {"id": "A", "type": "blank", "title_ta": "பகுதி அ — கோடிட்ட இடங்களை நிரப்புக", "title_en": "Section A — Fill in the blanks"},
-    {"id": "B", "type": "choose", "title_ta": "பகுதி ஆ — சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக", "title_en": "Section B — Choose the correct answer"},
-    {"id": "C", "type": "short", "title_ta": "பகுதி இ — சுருக்கமாக விடையளி", "title_en": "Section C — Answer briefly"},
-    {"id": "D", "type": "long", "title_ta": "பகுதி ஈ — விரிவாக விடையளி", "title_en": "Section D — Answer in detail"}
+    {
+      "id": "A",
+      "type": "blank",
+      "title_ta": "பகுதி அ — கோடிட்ட இடங்களை நிரப்புக",
+      "title_en": "Section A — Fill in the blanks"
+    },
+    {
+      "id": "B",
+      "type": "choose",
+      "title_ta": "பகுதி ஆ — சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக",
+      "title_en": "Section B — Choose the correct answer"
+    },
+    {
+      "id": "C",
+      "type": "short",
+      "title_ta": "பகுதி இ — சுருக்கமாக விடையளி",
+      "title_en": "Section C — Answer briefly"
+    },
+    {
+      "id": "D",
+      "type": "long",
+      "title_ta": "பகுதி ஈ — விரிவாக விடையளி",
+      "title_en": "Section D — Answer in detail"
+    }
   ],
   "questions": [
     {
-      "id": "q1", "section": "A", "type": "blank", "marks": 1,
+      "id": "q1",
+      "section": "A",
+      "type": "blank",
+      "marks": 1,
       "text_ta": "தாவரங்களில் ஒளிச்சேர்க்கை நடைபெறும் இடம் ________ ஆகும்.",
       "text_en": "Photosynthesis in plants takes place in the ________.",
-      "key_terms": ["பசுங்கணிகம்", "குளோரோபிளாஸ்ட்", "chloroplast"]
+      "key_terms": [
+        "பசுங்கணிகம்",
+        "குளோரோபிளாஸ்ட்",
+        "chloroplast"
+      ],
+      "accept": [
+        "chloroplast",
+        "chloroplasts",
+        "பசுங்கணிகம்",
+        "பசுங்கணிகங்கள்",
+        "குளோரோபிளாஸ்ட்"
+      ]
     },
     {
-      "id": "q2", "section": "A", "type": "blank", "marks": 1,
+      "id": "q2",
+      "section": "A",
+      "type": "blank",
+      "marks": 1,
       "text_ta": "மின்தடையின் SI அலகு ________.",
       "text_en": "The SI unit of electrical resistance is the ________.",
-      "key_terms": ["ஓம்", "ohm"]
+      "key_terms": [
+        "ஓம்",
+        "ohm"
+      ],
+      "accept": [
+        "ohm",
+        "ohms",
+        "ஓம்"
+      ]
     },
     {
-      "id": "q3", "section": "A", "type": "blank", "marks": 1,
+      "id": "q3",
+      "section": "A",
+      "type": "blank",
+      "marks": 1,
       "text_ta": "கடல் மட்டத்தில் நீரின் கொதிநிலை ________ டிகிரி செல்சியஸ்.",
       "text_en": "At sea level, water boils at ________ degrees Celsius.",
-      "key_terms": ["100", "நூறு", "hundred"]
+      "key_terms": [
+        "100",
+        "நூறு",
+        "hundred"
+      ],
+      "accept": [
+        "100",
+        "hundred",
+        "one hundred",
+        "நூறு"
+      ]
     },
     {
-      "id": "q4", "section": "B", "type": "choose", "marks": 1,
+      "id": "q4",
+      "section": "B",
+      "type": "choose",
+      "marks": 1,
       "text_ta": "மனித இதயத்தில் உள்ள அறைகளின் எண்ணிக்கை",
       "text_en": "The number of chambers in the human heart is",
-      "options": [{"ta": "2", "en": "2"}, {"ta": "3", "en": "3"}, {"ta": "4", "en": "4"}, {"ta": "5", "en": "5"}],
-      "key_terms": ["இதயம்", "அறைகள்", "heart"]
+      "options": [
+        {
+          "ta": "2",
+          "en": "2"
+        },
+        {
+          "ta": "3",
+          "en": "3"
+        },
+        {
+          "ta": "4",
+          "en": "4"
+        },
+        {
+          "ta": "5",
+          "en": "5"
+        }
+      ],
+      "key_terms": [
+        "இதயம்",
+        "அறைகள்",
+        "heart"
+      ],
+      "correct": 2
     },
     {
-      "id": "q5", "section": "B", "type": "choose", "marks": 1,
+      "id": "q5",
+      "section": "B",
+      "type": "choose",
+      "marks": 1,
       "text_ta": "நீல லிட்மஸ் தாளைச் சிவப்பாக மாற்றுவது",
       "text_en": "Which of these turns blue litmus paper red?",
-      "options": [{"ta": "அமிலம்", "en": "acid"}, {"ta": "காரம்", "en": "base"}, {"ta": "உப்பு", "en": "salt"}, {"ta": "நீர்", "en": "water"}],
-      "key_terms": ["லிட்மஸ்", "அமிலம்", "காரம்", "litmus"]
+      "options": [
+        {
+          "ta": "அமிலம்",
+          "en": "acid"
+        },
+        {
+          "ta": "காரம்",
+          "en": "base"
+        },
+        {
+          "ta": "உப்பு",
+          "en": "salt"
+        },
+        {
+          "ta": "நீர்",
+          "en": "water"
+        }
+      ],
+      "key_terms": [
+        "லிட்மஸ்",
+        "அமிலம்",
+        "காரம்",
+        "litmus"
+      ],
+      "correct": 0
     },
     {
-      "id": "q6", "section": "B", "type": "choose", "marks": 1,
+      "id": "q6",
+      "section": "B",
+      "type": "choose",
+      "marks": 1,
       "text_ta": "நியூட்டனின் முதல் இயக்க விதி இதனுடன் தொடர்புடையது",
       "text_en": "Newton's first law of motion is related to",
-      "options": [{"ta": "நிலைமம்", "en": "inertia"}, {"ta": "ஈர்ப்பு", "en": "gravity"}, {"ta": "உராய்வு", "en": "friction"}, {"ta": "அழுத்தம்", "en": "pressure"}],
-      "key_terms": ["நியூட்டன்", "நிலைமம்", "inertia"]
+      "options": [
+        {
+          "ta": "நிலைமம்",
+          "en": "inertia"
+        },
+        {
+          "ta": "ஈர்ப்பு",
+          "en": "gravity"
+        },
+        {
+          "ta": "உராய்வு",
+          "en": "friction"
+        },
+        {
+          "ta": "அழுத்தம்",
+          "en": "pressure"
+        }
+      ],
+      "key_terms": [
+        "நியூட்டன்",
+        "நிலைமம்",
+        "inertia"
+      ],
+      "correct": 0
     },
     {
-      "id": "q7", "section": "C", "type": "short", "marks": 2,
+      "id": "q7",
+      "section": "C",
+      "type": "short",
+      "marks": 2,
       "text_ta": "ஓம் விதியைக் கூறுக.",
       "text_en": "State Ohm's law.",
-      "key_terms": ["ஓம்", "மின்னோட்டம்", "மின்னழுத்தம்", "மின்தடை", "current", "voltage", "resistance"]
+      "key_terms": [
+        "ஓம்",
+        "மின்னோட்டம்",
+        "மின்னழுத்தம்",
+        "மின்தடை",
+        "current",
+        "voltage",
+        "resistance"
+      ]
     },
     {
-      "id": "q8", "section": "C", "type": "short", "marks": 2,
+      "id": "q8",
+      "section": "C",
+      "type": "short",
+      "marks": 2,
       "text_ta": "அமிலத்திற்கும் காரத்திற்கும் இடையே உள்ள இரண்டு வேறுபாடுகளை எழுதுக.",
       "text_en": "Write two differences between an acid and a base.",
-      "key_terms": ["அமிலம்", "காரம்", "லிட்மஸ்", "pH", "acid", "base"]
+      "key_terms": [
+        "அமிலம்",
+        "காரம்",
+        "லிட்மஸ்",
+        "pH",
+        "acid",
+        "base"
+      ]
     },
     {
-      "id": "q9", "section": "D", "type": "long", "marks": 5,
+      "id": "q9",
+      "section": "D",
+      "type": "long",
+      "marks": 5,
       "text_ta": "ஒளிச்சேர்க்கை என்றால் என்ன? அதன் படிநிலைகளை விளக்குக.",
       "text_en": "What is photosynthesis? Explain its steps.",
-      "key_terms": ["ஒளிச்சேர்க்கை", "பச்சையம்", "கார்பன் டைஆக்சைடு", "குளுக்கோஸ்", "ஆக்சிஜன்", "சூரிய ஒளி", "photosynthesis", "chlorophyll"]
+      "key_terms": [
+        "ஒளிச்சேர்க்கை",
+        "பச்சையம்",
+        "கார்பன் டைஆக்சைடு",
+        "குளுக்கோஸ்",
+        "ஆக்சிஜன்",
+        "சூரிய ஒளி",
+        "photosynthesis",
+        "chlorophyll"
+      ]
     },
     {
-      "id": "q10", "section": "D", "type": "long", "marks": 5,
+      "id": "q10",
+      "section": "D",
+      "type": "long",
+      "marks": 5,
       "text_ta": "நீரின் சுழற்சியை விவரி.",
       "text_en": "Describe the water cycle.",
-      "key_terms": ["நீர் சுழற்சி", "ஆவியாதல்", "மேகம்", "மழை", "குளிர்தல்", "evaporation", "condensation"]
+      "key_terms": [
+        "நீர் சுழற்சி",
+        "ஆவியாதல்",
+        "மேகம்",
+        "மழை",
+        "குளிர்தல்",
+        "evaporation",
+        "condensation"
+      ]
     }
   ]
 }

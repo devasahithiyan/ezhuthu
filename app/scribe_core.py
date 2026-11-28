@@ -947,6 +947,45 @@ def resolve_choice(text: str, options: list):
     return None
 
 
+# ---------------------------------------------------------------- provisional marking
+def mark_objective(paper: dict, answers: list, lang: str = "ta") -> dict:
+    """Provisional marks for the objective questions (blanks with accepted answers, choices with a
+    correct option). Returns {"per": {index: True/False}, "got": n, "possible": n}. The teacher
+    confirms: this only saves them the counting."""
+    per, got, possible = {}, 0, 0
+    for i, q in enumerate(paper.get("questions", [])):
+        ans = " ".join(answers[i]) if i < len(answers) else ""
+        if q.get("type") == "blank" and q.get("accept"):
+            ws = words(ans)
+            ok = any(_contains(ws, words(a)) for a in q["accept"]) if ws else False
+        elif q.get("type") == "choose" and isinstance(q.get("correct"), int):
+            opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
+            ok = bool(ans) and resolve_choice(ans, opts) == q["correct"]
+        else:
+            continue
+        per[i] = ok
+        possible += q.get("marks", 1)
+        got += q.get("marks", 1) if ok else 0
+    return {"per": per, "got": got, "possible": possible}
+
+
+def _ta_stem(w: str) -> str:
+    """பசுங்கணிகம் -> பசுங்கணிக (drop a final consonant + virama, which case endings replace)."""
+    return w[:-2] if w.endswith("\u0BCD") and len(w) > 4 else w
+
+
+def _contains(ws, term):
+    """The accepted term appears in the answer; a Tamil word may carry a case ending
+    (பசுங்கணிகத்தில்), so Tamil words match by their start."""
+    if not term:
+        return False
+    for k in range(len(ws) - len(term) + 1):
+        if all(a == b or (re.search(r"[\u0B80-\u0BFF]", b) and len(b) > 3 and a.startswith(_ta_stem(b)))
+               for a, b in zip(ws[k:k + len(term)], term)):
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- audit log integrity
 class ReplayError(ValueError):
     pass

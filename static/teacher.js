@@ -99,7 +99,8 @@ async function loadSessions() {
     const integ = r.integrity === undefined ? "not started"
       : r.integrity ? "✔ verified" : "✖ problems";
     const status = r.finished ? "submitted" : r.integrity === undefined ? "" : "in progress";
-    const cells = [when, r.student || "—", r.paper_id, r.mode, r.answered ?? 0, `${integ} ${status}`];
+    const cells = [when, r.student || "—", r.lang === "en" ? "English" : "தமிழ்", r.mode, r.answered ?? 0,
+      r.objective || "—", `${integ} ${status}`];
     for (const c of cells) {
       const td = document.createElement("td");
       td.textContent = c;
