@@ -495,7 +495,15 @@ def client_log(body: LogIn, request: Request):
 # Commands that change or submit answers (edit, undo, finish) are always confirmed first.
 AUTO_INTENTS = {"time", "status", "help", "repeat", "readback", "wait", "slower", "faster", "next", "prev", "goto",
                 "brief", "full"}
-GROQ_MAX_WORDS = 8  # longer utterances are answer text; they are never sent to the model
+GROQ_MAX_WORDS = 8  # short phrases are always checked; longer ones only if they address the app
+GROQ_MAX_ADDRESSED = 20
+APP_CUES = {"you", "your", "answer", "question", "please", "summarize", "summarise", "repeat", "read", "can", "could"}
+
+
+def addresses_app(text: str) -> bool:
+    """'Can you summarize my entire answer so far?' is a request to the app, not answer text."""
+    ws = [w.strip(".,?!") for w in text.lower().split()]
+    return bool(set(ws) & APP_CUES) or any(w.startswith(("பதில", "கேள்வி")) for w in ws)
 
 
 @app.post("/api/intent")
@@ -509,7 +517,8 @@ def intent(body: TextIn):
     near = near_command(body.text) if it is None and edit is None else None
     reply = confirm_reply(body.text, body.action) if body.state == "confirm" else None
     source = "rules"
-    short = 0 < len(body.text.split()) <= GROQ_MAX_WORDS
+    n_words = len(body.text.split())
+    short = 0 < n_words <= GROQ_MAX_WORDS or (n_words <= GROQ_MAX_ADDRESSED and addresses_app(body.text))
     if body.state == "answer" and it is None and edit is None and short and engines.groq_enabled():
         # Any short phrase: let the model understand it, however it is worded
         # ("இன்னொரு கேள்விக்கு போகலாமா" = next question).

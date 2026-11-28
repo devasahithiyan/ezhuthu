@@ -501,7 +501,8 @@ async function onAnswer(text, force = false) {
     // "வணக்கம்", "ஆமாம் சரி": not answer content, so it is only written if the student says yes
     return askConfirm({ kind: "write", text }, P.writeThis(text));
   }
-  if (S.lastNear === "finish" && !force) return command({ intent: "finish" }); // one question, not two
+  // finishing and clearing have their own confirmation (with counts): ask that one question, not two
+  if ((S.lastNear === "finish" || S.lastNear === "clear") && !force) return command({ intent: S.lastNear });
   if (S.lastNear && !force) {
     // short and contains a command word: ask "did you mean <command>?" rather than guessing
     return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text }, P.didYouMean(S.lastNear, text));
@@ -536,6 +537,9 @@ async function command(it) {
       return say(P.editPrompt);
     case "undo":
       return requestUndo();
+    case "clear":
+      if (!sents.length) return say(P.emptyAnswer);
+      return askConfirm({ kind: "clear" }, P.confirmClear(S.q + 1, sents.length));
     case "next":
       if (S.q >= n - 1) return say(P.lastQuestion);
       S.q++;
@@ -740,7 +744,7 @@ async function onConfirm(text) {
   setState("answer");
   render();
   save();
-  await say(P.applied);
+  await say(p.kind === "clear" ? P.cleared(S.q + 1) : P.applied);
   return runAfterConfirm();
 }
 
@@ -763,6 +767,13 @@ function apply(p) {
     S.answers[S.q] = last.snap;
     S.cursor[S.q] = S.answers[S.q].length;
     log("undo", {});
+    return;
+  }
+  if (p.kind === "clear") {
+    snapshot(P.descCleared(sents.length));
+    log("clear", { n: sents.length });
+    S.answers[S.q] = [];
+    S.cursor[S.q] = 0;
     return;
   }
   snapshot(p.kind === "delete" ? P.descDeleted(p.n, sents[p.n - 1])

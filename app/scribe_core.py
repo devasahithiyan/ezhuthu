@@ -229,10 +229,33 @@ WRONG_WORDS = {"தவறு", "தவறா", "தப்பு", "தப்ப�
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
 
 
+# "I want to change my answer", "clear my answer", "பதிலை முழுசா நீக்குங்க": rewrite the WHOLE
+# answer to this question. Needs an answer word AND a delete/change verb, nothing else.
+ANSWER_WORDS = {"answer", "பதில்", "பதிலை", "பதிலையும்", "பதிலைப்", "பதில"}
+CLEAR_PREFIX = ("delete", "clear", "erase", "remove", "change", "rewrite", "redo", "restart", "start",
+                "நீக்க", "நீக்கு", "அழி", "மாத்", "மாற்", "எழுத", "திருத்த")
+CLEAR_FILLERS = {"my", "the", "whole", "entire", "full", "complete", "i", "want", "to", "again", "this", "all",
+                 "please", "can", "you", "let", "me", "over", "fresh", "from", "scratch", "a", "need", "would",
+                 "like", "i'd", "i", "and", "என்", "என்னுடைய", "என்னோட", "இந்த", "முழு", "முழுசா", "முழுவதும்",
+                 "முழுசும்", "மறுபடி", "மறுபடியும்", "திரும்ப", "புதுசா", "நான்", "வேண்டும்", "வேணும்"}
+
+
+def is_clear_answer(toks) -> bool:
+    if not toks or len(toks) > 10 or not set(toks) & ANSWER_WORDS:
+        return False
+    verbs = [w for w in toks if w.startswith(CLEAR_PREFIX)]
+    if not verbs:
+        return False
+    return all(w in ANSWER_WORDS or w in CLEAR_FILLERS or w.startswith(CLEAR_PREFIX) or strip_polite(w) & CLEAR_FILLERS
+               for w in toks)
+
+
 def parse_intent(text: str, state: str = "answer"):
     """Classify a SHORT utterance as a control command, or None if it is answer text.
     Returns {'intent', 'n'}; n is a number (or -1 for 'last' when spelling)."""
     toks = [w for w in words(text) if w not in FILLER_TOKENS]  # "ம் ஆமா" is still "yes"
+    if state == "answer" and is_clear_answer(toks):
+        return {"intent": "clear", "n": None}
     if not toks or len(toks) > COMMAND_MAX_WORDS:
         return None
     if state == "answer" and set(toks) & WRONG_WORDS and (
@@ -318,6 +341,7 @@ ACTION_YES = {
     "insert": ("சேர்", "சேரு", "சேத்து", "சேர்த்து"),
     "undo": ("பழையபடி",),
     "write": ("எழுது", "சேர்", "சேத்து", "write"),
+    "clear": ("நீக்கு", "நீக்கி", "அழி", "அழிச்சு", "delete", "clear", "erase"),
 }
 DO_IT = ("பண்ணுங்க", "பண்ணு", "செய்யுங்க", "செய்யுங்கள்", "செய்")
 # verb roots that belong to the reply itself but decide nothing alone ("நீக்க வேண்டாம்", "ஆமா சமர்ப்பிக்கலாம்")
@@ -545,7 +569,7 @@ def replay(events: list, n_questions: int, utterances: dict):
         if not isinstance(e, dict):
             raise ReplayError(f"event {k} is not an object")
         q, kind = e.get("q"), e.get("type")
-        if kind not in ("dictate", "replace", "delete", "insert", "undo"):
+        if kind not in ("dictate", "replace", "delete", "insert", "undo", "clear"):
             continue
         if not isinstance(q, int) or q not in ans:
             raise ReplayError(f"event {k}: bad question index")
@@ -583,6 +607,9 @@ def replay(events: list, n_questions: int, utterances: dict):
             u, at = utt(), pos("after", 0, len(s))
             s[at:at] = u["sentences"]
             so[at:at] = [u.get("audio")] * len(u["sentences"])
+        elif kind == "clear":  # the whole answer to this question, to be said again
+            s.clear()
+            so.clear()
         elif kind == "undo":
             if not hist[q]:
                 raise ReplayError(f"event {k}: undo with nothing to undo")

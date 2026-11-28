@@ -105,7 +105,7 @@ def claude_parse_command(text: str, n_sentences: int):
 
 # ---------------------------------------------------------------- Groq: understanding unsure phrases
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_INTENTS = ["start", "finish", "edit", "undo", "spell", "status", "time", "help", "readback", "repeat",
+GROQ_INTENTS = ["start", "finish", "clear", "edit", "undo", "spell", "status", "time", "help", "readback", "repeat",
                 "slower", "faster", "prev", "next", "goto", "wait", "brief", "full"]
 
 GROQ_SYSTEM = """You help a BLIND Class 10 student who is writing an exam by voice, in Tamil or English
@@ -116,7 +116,8 @@ current situation. Decide what they meant. Output ONLY a JSON object.
 Situations:
 - "answer": the student is dictating exam answers. Decide whether the words are ANSWER TEXT
   (part of their science answer) or a COMMAND to the app. Commands: start, finish (submit exam),
-  edit (wants to correct the answer), undo, spell (spell a sentence), status (where am I),
+  clear (delete the WHOLE answer to this question to say it again: "I want to change my answer",
+  "let me answer this again", "பதிலை மாத்தணும்"), edit (wants to correct one sentence), undo, spell (spell a sentence), status (where am I),
   time (time left), help, readback (read my answer), repeat (read the question again), slower,
   faster, prev / next (question), goto (a question number), wait, brief (short read-backs from
   now on), full (full read-backs from now on).
@@ -128,7 +129,9 @@ Situations:
   CHATTER is speech that is neither answer content nor a command: greetings ("வணக்கம்"),
   acknowledgements ("ஆமாம் சரி", "ok", "சரி சரி"), asking to begin when the exam is already
   running ("தொடங்கு", "start pannalaama"), thinking aloud ("ம்ம்", "ஒரு நிமிஷம் யோசிக்கிறேன்"),
-  talking to someone else. Use "chatter" for these; never "answer".
+  talking to someone else, remarks about what they will do ("I will repeat the answer again",
+  "let me think"). Use "chatter" for these; never "answer".
+  Questions or requests TO THE APP are commands: "can you summarize my answer so far" = readback.
 - "edit": the student is giving an edit command. op: delete | replace | append | undo;
   target: a sentence number, "last", "current" (this/that sentence) or "end".
 - "confirm": the app asked a yes/no question about an action. reply: yes | no | unclear.

@@ -462,3 +462,38 @@ def test_english_replies(text, action, want):
 @pytest.mark.parametrize("text,want", EN_EDITS)
 def test_english_edits(text, want):
     assert direct_edit(text) == want
+
+
+# ---------------------------------------------------------------- rewriting a whole answer
+@pytest.mark.parametrize("text", [
+    "I want to change my answer", "clear my answer", "delete my whole answer", "rewrite the answer",
+    "I want to change the answer again", "let me redo my answer", "பதிலை முழுசா நீக்குங்க",
+    "என் பதிலை மாத்தணும்", "முழு பதிலையும் அழிச்சிடுங்க", "பதிலை மறுபடி எழுதணும்",
+])
+def test_clear_whole_answer(text):
+    assert parse_intent(text, "answer") == {"intent": "clear", "n": None}
+
+
+@pytest.mark.parametrize("text", [
+    "read my answer", "delete the last sentence", "change sentence two",
+    "The answer is that plants change light into food.", "பதில் என்னவென்றால் நீர் ஆவியாகிறது",
+])
+def test_not_clear_whole_answer(text):
+    r = parse_intent(text, "answer")
+    assert not r or r["intent"] != "clear"
+
+
+def test_replay_clear_and_undo():
+    utts = {"a": {"sentences": ["One.", "Two."], "audio": None}, "b": {"sentences": ["New."], "audio": None}}
+    ev = [{"type": "dictate", "q": 0, "u": "a"}, {"type": "clear", "q": 0}, {"type": "dictate", "q": 0, "u": "b"}]
+    assert replay(ev, 1, utts)[0][0] == ["New."]
+    ev2 = [{"type": "dictate", "q": 0, "u": "a"}, {"type": "clear", "q": 0}, {"type": "undo", "q": 0}]
+    assert replay(ev2, 1, utts)[0][0] == ["One.", "Two."]
+
+
+def test_clear_confirm_replies():
+    assert confirm_reply("yes", "clear")["reply"] == "yes"
+    assert confirm_reply("delete it", "clear")["reply"] == "yes"
+    assert confirm_reply("no keep it", "clear")["reply"] == "no"
+    assert confirm_reply("ஆமா நீக்குங்க", "clear")["reply"] == "yes"
+    assert confirm_reply("வேண்டாம்", "clear")["reply"] == "no"

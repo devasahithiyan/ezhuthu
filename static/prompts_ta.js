@@ -222,6 +222,15 @@ export const P = {
     en: "Please say 'yes' or 'no'.",
   },
   applied: { ta: "சரி, மாற்றிவிட்டேன்.", en: "Done, changed." },
+  confirmClear: (q, n) => ({
+    ta: `கேள்வி ${q} க்கான முழு பதிலையும், ${n} வாக்கியங்களையும், நீக்கவா? பிறகு புதிதாகச் சொல்லலாம். தேவைப்பட்டால் 'பழையபடி' என்று சொல்லித் திரும்பப் பெறலாம்.`,
+    en: `Delete your whole answer to question ${q}, all ${n} sentences, so you can say it again? You can say 'undo' to get it back.`,
+  }),
+  cleared: (q) => ({
+    ta: `கேள்வி ${q} க்கான பதில் நீக்கப்பட்டது. இப்போது புதிய பதிலைச் சொல்லுங்கள்.`,
+    en: `Your answer to question ${q} is deleted. Say your new answer now.`,
+  }),
+  descCleared: (n) => ({ ta: `முழு பதிலும் நீக்கியது, ${n} வாக்கியங்கள்`, en: `deleted the whole answer, ${n} sentences` }),
   cancelled: { ta: "சரி, எதையும் மாற்றவில்லை.", en: "OK, nothing changed." },
   nothingToUndo: { ta: "திரும்பப் பெற மாற்றம் எதுவும் இல்லை.", en: "There is no change to undo." },
   readAnswer: (i, sents) => ({
@@ -231,9 +240,9 @@ export const P = {
   }),
   help: (input) => ({
     ta: (input === "wispr-app" ? "விஸ்பர் விசையை அழுத்திப் பதிலைச் சொல்லுங்கள். " : "ஸ்பேஸ் பட்டனை அழுத்திப் பதிலைச் சொல்லுங்கள். ") +
-      "கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், எழுத்துக்கூட்டு இரண்டு, சுருக்கமா, முழுசா, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
+      "கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், பதிலை மாத்தணும், எழுத்துக்கூட்டு இரண்டு, சுருக்கமா, முழுசா, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
     en: (input === "wispr-app" ? "Hold the Wispr key and speak your answer. " : "Hold space and speak your answer. ") +
-      "Commands: repeat, read, status, edit, spell 2, brief, full, next question, previous question, question 3, time, slower, faster, done.",
+      "Commands: repeat, read, status, edit, change my answer, spell 2, brief, full, next question, previous question, question 3, time, slower, faster, done.",
   }),
   status: (q, total, answered, sents, mins) => ({
     ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
@@ -273,10 +282,10 @@ export const P = {
 };
 
 const CMD_TA = { time: "நேரம்", status: "நிலை", help: "உதவி", repeat: "கேள்வியை மீண்டும் கேட்க", readback: "உங்கள் பதிலைக் கேட்க",
-  edit: "திருத்தம்", spell: "எழுத்துக்கூட்டல்", next: "அடுத்த கேள்வி", prev: "முந்தைய கேள்வி", finish: "தேர்வை முடிக்க",
+  edit: "திருத்தம்", spell: "எழுத்துக்கூட்டல்", next: "அடுத்த கேள்வி", prev: "முந்தைய கேள்வி", finish: "தேர்வை முடிக்க", clear: "முழு பதிலையும் நீக்கி மீண்டும் சொல்ல",
   slower: "மெதுவாகப் பேச", faster: "வேகமாகப் பேச", undo: "பழையபடி", wait: "காத்திருக்க" };
 const CMD_EN = { time: "the time left", status: "where you are", help: "help", repeat: "the question again", readback: "your answer read out",
-  edit: "edit", spell: "spelling", next: "the next question", prev: "the previous question", finish: "to finish the exam",
+  edit: "edit", spell: "spelling", next: "the next question", prev: "the previous question", finish: "to finish the exam", clear: "to delete your whole answer and say it again",
   slower: "slower speech", faster: "faster speech", undo: "undo", wait: "wait" };
 
 // Words sent to Wispr as a dictionary so commands are recognised reliably.
