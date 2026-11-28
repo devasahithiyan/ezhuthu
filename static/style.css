@@ -236,3 +236,6 @@ body.student .talk { width: 100%; min-height: 64px; font-size: 1rem; }
 .choose-say { margin-top: 18px; color: var(--muted); font-size: .95rem; display: grid; gap: 6px; justify-items: center; }
 .choose-say textarea { width: min(420px, 90vw); font: inherit; font-size: 1.1rem; text-align: center; padding: 10px;
   border-radius: 12px; border: 2px dashed var(--line); background: var(--panel); color: var(--ink); }
+
+/* the hidden attribute always wins over a display rule */
+[hidden] { display: none !important; }

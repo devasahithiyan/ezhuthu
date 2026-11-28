@@ -1257,7 +1257,9 @@ async function boot() {
       "Settings → Time & language → Speech; on Android install Google Tamil text-to-speech.");
   }
   const notes = $("notes");
-  for (const n of S.cfg.notes) {
+  // setup notes about API keys are for whoever runs the server, not the student: debug only
+  const debug = new URL(location.href).searchParams.get("debug") === "1";
+  for (const n of S.cfg.notes.filter((x) => debug || !/_KEY not set|API_KEY/.test(x))) {
     const li = document.createElement("li");
     li.textContent = n;
     notes.appendChild(li);
