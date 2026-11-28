@@ -563,8 +563,12 @@ def intent(body: TextIn):
                 near = "chatter"  # "வணக்கம்", "ஆமாம் சரி": ask before writing it into the answer
             elif g["kind"] == "command" and g["intent"] in AUTO_INTENTS and g.get("confidence", 0) >= 0.9 \
                     and (g["intent"] != "goto" or isinstance(g.get("n"), int)) \
-                    and not has_content_words(body.text):  # "Go to the next stage." is an answer: ask
+                    and (not has_content_words(body.text)
+                         or (g["intent"] == "goto" and isinstance(g.get("n"), int))):  # "take me to question five"
+                # "Go to the next stage." has answer content: asked about below, never obeyed
                 it, near = {"intent": g["intent"], "n": g.get("n")}, None
+            elif g["kind"] == "command" and g["intent"] == "goto" and not isinstance(g.get("n"), int):
+                near = None  # "go to a question" with no number: nothing to ask about
             elif g["kind"] == "command":
                 near = g["intent"]  # still asked: "did you mean <this>?"
             elif g["kind"] == "edit" and body.qtype in ("blank", "choose"):
@@ -587,8 +591,6 @@ def intent(body: TextIn):
         g = engines.groq_understand(body.text, "confirm", body.question, body.pending, lang=body.lang)
         if g and g["kind"] == "reply" and g["reply"] in ("yes", "no"):
             reply, source = {"reply": g["reply"], "rest": ""}, "groq"
-    if body.qtype in ("blank", "choose") and near == "chatter" and len(body.text.split()) <= 3:
-        near = None  # one or two words are a normal answer to a blank or a choice question
     return {"intent": it, "edit": edit, "reply": reply, "near_command": near, "source": source, "choice": choice}
 
 

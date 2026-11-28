@@ -128,6 +128,8 @@ export const P = {
   }),
   editOneAnswer: { ta: "இந்தக் கேள்விக்கு, புதிய விடையைச் சொன்னாலே போதும்; பழையது மாறிவிடும்.",
     en: "For this question, just say the new answer; it replaces the old one." },
+  alreadyStarted: { ta: "தேர்வு ஏற்கனவே தொடங்கிவிட்டது. உங்கள் விடையைச் சொல்லுங்கள்.",
+    en: "The exam has already started. Say your answer." },
   nowEmpty: { ta: "சரி. இந்தக் கேள்விக்கு இப்போது விடை இல்லை.", en: "Done. This question has no answer now." },
   noChoiceYet: { ta: "இந்தக் கேள்விக்கு இன்னும் விடை தேர்ந்தெடுக்கவில்லை.", en: "You have not chosen an answer for this question yet." },
   heard: (sents, from) => ({
@@ -245,8 +247,8 @@ export const P = {
     en: `I did not add "${bare(t)}" to your answer.`,
   }),
   changeSkipped: {
-    ta: "சரி, அந்த மாற்றத்தைச் செய்யவில்லை. நீங்கள் சொன்னதைப் பதிலில் சேர்க்கிறேன்.",
-    en: "OK, I did not make that change. I am adding what you said to your answer.",
+    ta: "சரி, அந்த மாற்றத்தைச் செய்யவில்லை.",
+    en: "OK, I did not make that change.",
   },
   brief: {
     ta: "சரி, இனி சுருக்கமாகச் சொல்கிறேன். முழு பதிலைக் கேட்க 'படி' என்று சொல்லுங்கள். முழுதாகக் கேட்க 'முழுசா' என்று சொல்லுங்கள்.",
@@ -350,10 +352,10 @@ export const P = {
 };
 
 const CMD_TA = { time: "நேரம்", status: "நிலை", help: "உதவி", repeat: "கேள்வியை மீண்டும் கேட்க", readback: "உங்கள் பதிலைக் கேட்க",
-  edit: "திருத்தம்", spell: "எழுத்துக்கூட்டல்", next: "அடுத்த கேள்வி", prev: "முந்தைய கேள்வி", finish: "தேர்வை முடிக்க", clear: "முழு பதிலையும் நீக்கி மீண்டும் சொல்ல",
+  edit: "திருத்தம்", spell: "எழுத்துக்கூட்டல்", next: "அடுத்த கேள்வி", prev: "முந்தைய கேள்வி", finish: "தேர்வை முடிக்க", goto: "வேறு கேள்விக்குச் செல்ல", clear: "முழு பதிலையும் நீக்கி மீண்டும் சொல்ல",
   slower: "மெதுவாகப் பேச", faster: "வேகமாகப் பேச", undo: "பழையபடி", wait: "காத்திருக்க" };
 const CMD_EN = { time: "the time left", status: "where you are", help: "help", repeat: "the question again", readback: "your answer read out",
-  edit: "edit", spell: "spelling", next: "the next question", prev: "the previous question", finish: "to finish the exam", clear: "to delete your whole answer and say it again",
+  edit: "edit", spell: "spelling", next: "the next question", prev: "the previous question", finish: "to finish the exam", goto: "to go to another question", clear: "to delete your whole answer and say it again",
   slower: "slower speech", faster: "faster speech", undo: "undo", wait: "wait" };
 
 // Words sent to Wispr as a dictionary so commands are recognised reliably.

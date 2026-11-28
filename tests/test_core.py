@@ -605,3 +605,45 @@ def test_bool_question_index_is_rejected():
 ])
 def test_confirm_review13(text, action, want):
     assert confirm_reply(text, action)["reply"] == want
+
+
+# ---------------------------------------------------------------- review 14 fixes
+@pytest.mark.parametrize("text,want", [
+    ("let's go to the next question", "next"), ("what's the time", "time"), ("how much time do I have left?", "time"),
+    ("one second", "wait"), ("wait a second", "wait"), ("I am done with the exam", "finish"),
+    ("take me to question five", "goto"), ("what have I written so far", "readback"), ("that's it", "finish"),
+    ("I made a mistake", "undo"), ("sorry, what?", "repeat"), ("what are the options", "repeat"),
+    ("பின்னாடி போங்க", "prev"), ("எட்டுக்கு போங்க", "goto"), ("கேள்வி புரியல", "repeat"),
+    ("என்ன கேள்வி சொன்னீங்க", "repeat"),
+])
+def test_review14_phrases(text, want):
+    r = parse_intent(text, "answer")
+    assert r and r["intent"] == want, (text, r)
+
+
+def test_number_goto_carries_the_number():
+    assert parse_intent("எட்டுக்கு போங்க", "answer") == {"intent": "goto", "n": 8}
+    assert parse_intent("take me to question five", "answer") == {"intent": "goto", "n": 5}
+
+
+@pytest.mark.parametrize("text", ["வணக்கம் சார்", "good morning", "okay sir"])
+def test_review14_chatter(text):
+    assert is_chatter(text)
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("It is the chloroplast, actually I am not sure", "chloroplast"),
+    ("chloroplast. no wait, what was the question", "chloroplast."),
+    ("I think it's chloroplast", "chloroplast"),
+])
+def test_review14_blanks(raw, want):
+    assert blank_answer(raw) == want
+
+
+@pytest.mark.parametrize("text", ["Repeat.", "say that again", "திரும்ப சொல்லுங்க", "what?"])
+def test_repeat_during_yes_no_asks_again(text):
+    assert confirm_reply(text, "delete")["reply"] == "unclear"
+
+
+def test_option_please():
+    assert resolve_choice("option A please", EN_OPTS) == 0

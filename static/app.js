@@ -522,6 +522,7 @@ async function intentOf(text) {
     pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
   });
   S.lastNear = r.near_command;
+  S.lastNearN = r.near_n === undefined ? null : r.near_n;
   S.lastEdit = r.edit;
   S.lastReply = r.reply;
   S.lastChoice = r.choice === undefined ? null : r.choice;
@@ -601,7 +602,7 @@ async function onAnswer(text, force = false) {
   if ((S.lastNear === "finish" || S.lastNear === "clear") && !force) return command({ intent: S.lastNear });
   if (S.lastNear && !force) {
     // short and contains a command word: ask "did you mean <command>?" rather than guessing
-    return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text }, P.didYouMean(S.lastNear, text));
+    return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text, n: S.lastNearN }, P.didYouMean(S.lastNear, text));
   }
   // Not a command: it is answer text. The server cleans, guards and records it.
   const c = await record(text, qType(q) === "blank" ? "blank" : "text");
@@ -722,6 +723,8 @@ async function command(it) {
     case "finish":
       return askConfirm({ kind: "finish" },
         P.confirmFinish(S.answers.filter((a) => a.length).length, n));
+    case "start":
+      return say(P.alreadyStarted);
     default:
       return say(P.help(S.input));
   }
@@ -876,7 +879,7 @@ async function onConfirm(text) {
   }
   if (p.kind === "maybeCommand") {
     setState("answer");
-    await command({ intent: p.intent, n: null });
+    await command({ intent: p.intent, n: p.n === undefined ? null : p.n });
     return runAfterConfirm();
   }
   apply(p);
@@ -1128,6 +1131,9 @@ function chooseLanguage() {
     };
     const onKey = (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest(".choice");
+      if (focused && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return done(focused.dataset.lang); }
+      if (e.key === "Tab") return; // moving between the buttons
       const k = (e.key || "").toLowerCase();
       if ((k === "e" || k === "t" || k === "த") && !$("choose-box").value) {
         e.preventDefault();
@@ -1144,8 +1150,8 @@ function chooseLanguage() {
     box.focus();
     box.addEventListener("input", () => {
       const t = box.value.toLowerCase();
-      if (/english|ஆங்கில|இங்கிலீஷ்/.test(t)) done("en");
-      else if (/tamil|தமிழ்/.test(t)) done("ta");
+      if (/english|inglish|ஆங்கில|இங்கிலீஷ்/.test(t)) done("en");
+      else if (/tamil|thamizh|tamizh|thamil|தமிழ்/.test(t)) done("ta");
       else if (t.trim().length > 2) { box.value = ""; readChoices(); }
     });
     window.addEventListener("keydown", onKey, true);

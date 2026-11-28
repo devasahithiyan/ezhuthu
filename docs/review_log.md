@@ -324,3 +324,13 @@ Reviewer simulated a blind student in both languages against the live API, plus 
 - **Fixed:** "Be." (Wispr's spelling of B) regressed; added "the last one", "D for dog", "இ ன்னு நினைக்கிறேன்".
 - **Minors fixed:** "wait" during a yes/no no longer drops the pending change; "absolutely", "of course", "yes I'm done", "கண்டிப்பா" submit; hints after a blank/choice ("say 'next question'", or "say 'I am done'" on the last); "edit" on a blank/choice says to just say the new answer; grammar ("1 sentence"); README Groq claim corrected; `q: true` rejected by the replay.
 - Also this round (from the user's own test): one-key language choice (E/T or say "English"/"தமிழ்") that starts the exam directly; new large high-contrast student screen; Groq-recognised sentence edits go straight to the edit.
+
+## Round 14 — 74/100, not satisfied (0 blockers, 6 majors)
+Stricter reviewer; several majors were side effects of round-13 fixes.
+- **Fixed:** small talk ("okay", "சரி") was written into blanks, replacing a right answer (a round-13 override for blanks). Removed: small talk is asked about on every question type.
+- **Fixed:** a hedge after a blank answer lost the answer ("chloroplast, actually I am not sure" → "am not sure"); a command after a correction cue ("…no wait, what was the question") was written. The earlier answer is kept.
+- **Fixed:** "take me to question five" (Groq goto, content-word guard) became "did you mean a command?" → "no question null". A goto with a number now runs; "did you mean" carries the number; `goto` has a spoken name.
+- **Fixed:** "repeat" / "what?" / "say that again" during a yes/no dropped the pending change and falsely said "I am adding what you said". It now repeats the yes/no question; the false sentence is gone.
+- **Fixed:** everyday variants with no AI key ("let's go to the next question", "what's the time", "one second", "that's it", "I made a mistake", "பின்னாடி போங்க", "எட்டுக்கு போங்க", "கேள்வி புரியல", "வணக்கம் சார்"): contractions, polite endings, number + go-word, more phrases; a command may have up to 5 meaningful words plus fillers.
+- **Fixed:** the language chooser ignored Enter/Space on a focused button (screen-reader activation).
+- **Minors fixed:** "option A please"; "what are the options" re-reads the question; "I think it's chloroplast"; "Thamizh"/"Tamizh"; "start" mid-exam says the exam has started; README now says plainly that without TEACHER_PIN sheets are open, and that typed text passes the integrity check (recordings are the evidence).

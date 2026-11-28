@@ -210,7 +210,9 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 # English exams
                 "i", "i'm", "im", "am", "need", "give", "say", "tell", "speak", "can", "you", "could",
                 "want", "let's", "lets", "move", "on", "out", "aloud", "loud", "up", "do", "we", "are",
-                "remaining", "there", "still", "some", "for", "back"}
+                "remaining", "there", "still", "some", "for", "back",
+                # contractions arrive split ("let's" -> let s, "what's" -> what s)
+                "let", "s", "lets", "have", "with", "take", "bring", "so", "far", "m", "re", "ll", "t"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
@@ -223,7 +225,8 @@ STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட",
                   "காட்டு", "பேசு", "பேசுங்கள்", "பேசுங்க", "again", "once", "more", "என்ன",
                   # English: "how much time is left", "give me a minute", "say that again"
                   "is", "what", "i", "am", "need", "a", "give", "speak", "say", "that", "tell", "can",
-                  "you", "where", "to", "go", "out", "aloud", "now", "remaining", "there", "for", "do", "back"}
+                  "you", "where", "to", "go", "out", "aloud", "now", "remaining", "there", "for", "do", "back",
+                  "s", "have", "m", "left"}
 SELF_CORRECTION = {"நான்", "சொன்னது", "சொன்னேன்", "சொல்லிட்டேன்", "ஐயோ", "மன்னிக்கவும்", "சாரி", "sorry"}
 WRONG_WORDS = {"தவறு", "தவறா", "தப்பு", "தப்பா"}
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
@@ -234,21 +237,30 @@ ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இ�
 PHRASE_INTENTS = {
     "repeat": ["what was the question", "what is the question", "what s the question", "say the question again",
                "read the question", "read the question again", "i didn t hear the question", "repeat that",
-               "என்ன கேட்டாங்க", "என்ன கேட்டீங்க", "கேள்வி என்ன", "கேள்வியை மறுபடி சொல்லுங்க", "என்ன கேள்வி"],
+               "என்ன கேட்டாங்க", "என்ன கேட்டீங்க", "கேள்வி என்ன", "கேள்வியை மறுபடி சொல்லுங்க", "என்ன கேள்வி",
+               "sorry what", "what", "pardon", "come again", "say that again", "what are the options",
+               "say the options again", "read the options", "repeat the options", "கேள்வி புரியல",
+               "கேள்வி புரியவில்லை", "என்ன கேள்வி சொன்னீங்க", "மறுபடி சொல்லுங்க", "திரும்ப சொல்லுங்க"],
     "readback": ["what did i write", "what did i say", "what have i written", "read it back", "read back",
                  "what is my answer", "what s my answer", "நான் என்ன எழுதினேன்", "என்ன எழுதியிருக்கேன்",
-                 "நான் என்ன சொன்னேன்"],
+                 "நான் என்ன சொன்னேன்", "what have i written so far", "what did i answer",
+                 "read what i wrote", "read my answer so far"],
     "prev": ["go back", "go back one", "previous one", "the previous one", "go to the previous one", "last question",
              "முந்தையதுக்கு போ", "முந்தைய கேள்விக்கு போகலாமா", "பின்னாடி போ"],
     "next": ["next one", "the next one", "move on", "skip", "skip this", "skip this one", "skip this question",
              "go on", "go to the next one", "let s move on", "can we move on", "இன்னொரு கேள்விக்கு போகலாமா",
              "அடுத்ததுக்கு போ", "அடுத்ததுக்கு போங்க", "அடுத்தது போலாம்", "அடுத்த கேள்விக்கு போகலாமா"],
-    "time": ["how many minutes left", "how many minutes are left", "how much time do i have", "how long is left",
+    "time": ["what s the time", "what is the time", "how much time do i have left", "how much time is left",
+             "time left", "how many minutes do i have", "how long do i have", "how many minutes left", "how many minutes are left", "how much time do i have", "how long is left",
              "how much time is remaining", "how much time", "எவ்வளவு நேரம் இருக்கு", "இன்னும் எவ்வளவு நேரம்"],
     "finish": ["i finished", "i m finished", "i am finished", "that is all", "that s all", "i m done", "i am done",
-               "i have finished", "முடிச்சாச்சு", "முடிஞ்சு போச்சு", "எல்லாம் முடிஞ்சது"],
+               "i have finished", "முடிச்சாச்சு", "முடிஞ்சு போச்சு", "எல்லாம் முடிஞ்சது", "i am done with the exam",
+               "i m done with the exam", "that s it", "that is it", "i want to submit", "submit my exam",
+               "submit the paper", "தேர்வு முடிஞ்சது"],
     "wait": ["one minute", "one moment", "just a minute", "just a moment", "give me a second", "give me a minute",
-             "hold on", "ஒரு நிமிஷம்", "கொஞ்சம் இருங்க"],
+             "hold on", "one second", "wait a second", "just a second", "a second", "wait a minute",
+             "ஒரு நிமிஷம்", "கொஞ்சம் இருங்க", "ஒரு செகண்ட்"],
+    "undo": ["i made a mistake", "undo that", "take that back", "that was wrong", "தப்பா சொல்லிட்டேன்"],
     "status": ["where am i", "which question is this", "what question am i on", "which question am i on",
                "நான் எங்கே இருக்கேன்", "இது எந்த கேள்வி"],
 }
@@ -261,7 +273,8 @@ CHATTER_WORDS = {"hello", "hi", "hey", "okay", "ok", "yes", "yeah", "yep", "no",
                  "me", "think", "sorry", "thanks", "thank", "you", "fine", "good", "right", "alright", "wait",
                  "i", "see", "got", "it", "sure", "so", "well", "oh", "ah", "start", "begin", "ready", "am",
                  "வணக்கம்", "ஆமாம்", "ஆமா", "சரி", "ஓகே", "இல்லை", "இல்ல", "சாரி", "நன்றி", "யோசிக்கிறேன்",
-                 "தொடங்கு", "ரெடி", "சரிங்க", "ஆமாங்க", "ம்", "ம்ம்", "ஹலோ", "போதும்"}
+                 "தொடங்கு", "ரெடி", "சரிங்க", "ஆமாங்க", "ம்", "ம்ம்", "ஹலோ", "போதும்", "sir", "madam", "ma'am",
+                 "miss", "teacher", "சார்", "மேடம்", "மிஸ்", "டீச்சர்", "good", "morning", "காலை"}
 
 
 APP_TALK = {"can", "we", "could", "would", "like", "to", "go", "one", "on", "move", "which", "am", "was", "let", "s",
@@ -286,8 +299,25 @@ def has_content_words(text: str) -> bool:
 
 
 def phrase_intent(toks):
-    core = tuple(w for w in toks if w not in PHRASE_STRIP)
-    return PHRASE_LOOKUP.get(core)
+    core = [w for w in toks if w not in PHRASE_STRIP]
+    hit = PHRASE_LOOKUP.get(tuple(toks)) or PHRASE_LOOKUP.get(tuple(core))
+    if hit is None and core:  # polite endings: "பின்னாடி போங்க" = "பின்னாடி போ"
+        plain = [min(strip_polite(w), key=len) for w in core]
+        hit = PHRASE_LOOKUP.get(tuple(plain))
+    return hit
+
+
+GO_WORDS = {"போ", "போங்க", "போகலாம்", "போலாம்", "போகணும்", "போங்கள்", "போய்"}
+
+
+def number_goto(toks):
+    """"எட்டுக்கு போங்க" (go to eight): a number with a go-word."""
+    core = [w for w in toks if w not in PHRASE_STRIP and w not in {"please", "go", "to", "the", "number"}]
+    if len(core) == 2:
+        a, b = core
+        if token_number(a) is not None and (b in GO_WORDS or strip_polite(b) & GO_WORDS):
+            return token_number(a)
+    return None
 
 
 def is_chatter(text: str) -> bool:
@@ -326,7 +356,11 @@ def parse_intent(text: str, state: str = "answer"):
         hit = phrase_intent(toks)
         if hit:
             return {"intent": hit, "n": None}
-    if not toks or len(toks) > COMMAND_MAX_WORDS:
+        n_go = number_goto(toks)
+        if n_go:
+            return {"intent": "goto", "n": n_go}
+    # a command has at most 5 meaningful words; fillers ("let's go to the…") do not count
+    if not toks or len(toks) > 9 or sum(1 for w in toks if w not in FILLER_WORDS) > COMMAND_MAX_WORDS:
         return None
     if state == "answer" and set(toks) & WRONG_WORDS and (
             SELF_CORRECTION & set(toks) or sum(1 for w in toks if w in ("இல்லை", "இல்ல")) >= 2):
@@ -505,8 +539,9 @@ def confirm_reply(text: str, action: str = ""):
             return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes
         return {"reply": "yes", "rest": rest if dictation_follows else ""}
     it = parse_intent(text, "answer")
-    if it is not None and it["intent"] == "wait":
-        return {"reply": "unclear", "rest": ""}  # "one minute": the question is asked again later
+    if it is not None and it["intent"] in ("wait", "repeat"):
+        # "one minute", "repeat", "what?": the yes/no question is asked again; nothing is dropped
+        return {"reply": "unclear", "rest": ""}
     if it is not None and not (action == "finish" and it["intent"] == "finish"):
         return {"reply": "move", "rest": ""}
     if direct_edit(text) or looks_like_dictation(text):
@@ -636,7 +671,7 @@ CHOICE_FILLERS = {"option", "options", "answer", "is", "the", "my", "it", "its",
                   # "It's C" ("it s c"), "I'd say B", "maybe A", "I'll go with D"
                   "s", "ll", "maybe", "say", "guess", "probably", "would", "will", "go", "with", "answers",
                   "should", "right", "ok", "okay", "so", "um", "uh", "hmm", "அது", "தான்", "நினைக்கிறேன்",
-                  "ன்னு", "னு", "என்று", "என்"}
+                  "ன்னு", "னு", "என்று", "என்", "please", "sir", "madam"}
 
 
 CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", "change", "to", "make", "instead",
@@ -644,6 +679,8 @@ CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", 
 
 
 BLANK_CUES = {"no", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க"}
+BLANK_HEDGE = {"i", "am", "im", "not", "sure", "dont", "know", "think", "maybe", "hmm", "um", "uh", "what", "was",
+               "the", "question", "is", "it", "that", "right", "correct", "எனக்கு", "தெரியல", "தெரியாது", "சரியா"}
 BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "it's", "i", "think", "maybe", "um", "uh", "so", "a", "an",
               "விடை", "பதில்", "அது", "நினைக்கிறேன்"}
 
@@ -654,9 +691,18 @@ def blank_answer(raw: str) -> str:
     -> "ohm". Words are only dropped from the front, never changed or added (the guard still holds),
     and the full utterance stays in the server's record with its recording."""
     toks = (raw or "").split()
-    normed = [norm(t) for t in toks]
+    normed = [norm(t).replace(" ", "") for t in toks]
     last_cue = max((i for i, w in enumerate(normed) if w in BLANK_CUES), default=-1)
     start = last_cue + 1 if 0 <= last_cue < len(toks) - 1 else 0
+    after = [w for w in normed[start:] if w and w not in BLANK_LEAD]
+    if start and (not after or all(w in BLANK_HEDGE for w in after) or phrase_intent(words(" ".join(toks[start:])))):
+        # "chloroplast, actually I am not sure", "chloroplast. no wait, what was the question":
+        # what follows the cue is not a new answer, so keep what came before it
+        end = last_cue
+        while end > 0 and normed[end - 1] in BLANK_CUES:
+            end -= 1
+        if end > 0:
+            toks, normed, start = toks[:end], normed[:end], 0
     while start < len(toks) - 1 and (normed[start] in BLANK_LEAD or not normed[start]):
         start += 1
     out = " ".join(toks[start:]).strip(" ,;:-")
