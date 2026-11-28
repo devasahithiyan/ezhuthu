@@ -269,6 +269,8 @@ PHRASE_INTENTS = {
              "hold on", "one second", "wait a second", "just a second", "a second", "wait a minute",
              "ஒரு நிமிஷம்", "கொஞ்சம் இருங்க", "ஒரு செகண்ட்"],
     "undo": ["i made a mistake", "undo that", "take that back", "that was wrong", "தப்பா சொல்லிட்டேன்"],
+    "goto": ["go to a question", "go to another question", "i want to go to another question",
+             "வேறு கேள்விக்கு போ"],
     "status": ["what question is this", "how many questions are left", "is this the last question",
                "how many questions left", "where am i", "which question is this", "what question am i on", "which question am i on",
                "நான் எங்கே இருக்கேன்", "இது எந்த கேள்வி"],
@@ -287,6 +289,8 @@ CHATTER_WORDS = {"hello", "hi", "hey", "okay", "ok", "yes", "yeah", "yep", "no",
 
 
 APP_TALK = {"last", "final", "many", "are", "did", "does", "hear", "understand", "say", "said", "more", "times",
+            "get", "got", "look", "looks", "okay", "marks", "mark", "sentences", "sentence", "written", "have", "has",
+            "இது", "அது", "சரியா", "எந்த",
             "can", "we", "could", "would", "like", "to", "go", "one", "on", "move", "which", "am", "was", "let", "s",
             "question", "questions", "please", "the", "next", "previous", "a", "an", "do", "i", "you", "me", "my",
             "again", "is", "are", "what", "how", "many", "much", "left", "time", "minutes", "now", "this", "that",
@@ -717,26 +721,34 @@ BLANK_NOISE = {"i", "am", "im", "not", "sure", "dont", "don", "t", "know", "thin
                "ஒரு", "நிமிஷம்", "என்ன", "கேள்வி", "தப்பு", "தப்பா", "சொல்லிட்டேன்", "இல்ல", "இல்லை"}
 
 
+BLANK_CLOSING = {"that", "s", "thats", "the", "answer", "is", "my", "final", "it", "right", "correct", "yes",
+                 "அதுதான்", "பதில்", "தான்", "என்", "அது", "விடை", "சரி", "சரியா"}
+
+
 def blank_answer(raw: str) -> str:
-    """The word(s) for a fill-in-the-blank, the way students say them. The utterance is split at
-    pauses and correction words; the answer is the LAST part that carries content. Hedges,
-    remarks and requests ("wait a minute", "let me think", "can you repeat the question", "is that
-    right?") never replace it: "Ohm, wait a minute." -> "Ohm"; "no wait, I mean chloroplasts" ->
-    "chloroplasts"; "இல்ல இல்ல பசுங்கணிகம்" -> "பசுங்கணிகம்". Words are only dropped, never
-    changed or added, and the full utterance stays in the server's record with its recording."""
+    """The word(s) for a fill-in-the-blank, the way students say them. The utterance is split into
+    parts at sentence marks and correction words (not at commas: "carbon dioxide, water and
+    sunlight" is one answer). Parts that are hedges, small talk, requests or closing remarks
+    ("that's the answer", "அதுதான் பதில்", "is that right?") never count.
+    - After a correction ("no wait, I mean chloroplasts", "இல்ல இல்ல பசுங்கணிகம்") the answer is
+      the last part with content; if nothing with content follows it, the part before it.
+    - Otherwise it is the FIRST part with content ("Ohm. Ohm is the answer." -> "Ohm").
+    Words are only dropped from the edges of a part, never changed or added, and the full
+    utterance stays in the server's record with its recording."""
     toks = (raw or "").split()
     if not toks:
         return (raw or "").strip()
     normed = [norm(t).replace(" ", "") for t in toks]
-    segs, cur = [], []
+    segs, cur, cue_at = [], [], -1
     for i, t in enumerate(toks):
         if normed[i] in BLANK_CUES:
             if cur:
                 segs.append(cur)
             cur = []
+            cue_at = len(segs)  # parts from here on come after the latest correction
             continue
         cur.append(i)
-        if t[-1] in ".,?!;:।":  # a pause ends a part
+        if t[-1] in ".?!;।":  # a sentence mark ends a part (a comma does not)
             segs.append(cur)
             cur = []
     if cur:
@@ -746,19 +758,42 @@ def blank_answer(raw: str) -> str:
         idx = list(seg)
         while idx and normed[idx[0]] in BLANK_LEAD:  # "the answer is", "I think it's"
             idx = idx[1:]
+        while len(idx) > 1 and normed[idx[-1]] in BLANK_NOISE | BLANK_CLOSING:  # ", that's right"
+            idx = idx[:-1]
         ws = [normed[i] for i in idx if normed[i]]
-        if not ws or all(w in BLANK_NOISE or strip_polite(w) & BLANK_NOISE for w in ws):
+        if not ws or all(w in BLANK_NOISE | BLANK_CLOSING or strip_polite(w) & BLANK_NOISE for w in ws):
             return None
         text = " ".join(toks[i] for i in idx)
         if is_chatter(text) or parse_intent(text, "answer") is not None or phrase_intent(words(text)):
             return None
         return idx
 
-    for seg in reversed(segs):
-        idx = content(seg)
-        if idx:
-            return " ".join(toks[i] for i in idx).strip(" ,;:-")
-    return raw.strip()
+    found = [(k, content(seg)) for k, seg in enumerate(segs)]
+    found = [(k, idx) for k, idx in found if idx]
+    if not found:
+        return raw.strip()
+    if cue_at >= 0:
+        after = [idx for k, idx in found if k >= cue_at]
+        pick = after[-1] if after else found[-1][1]
+    else:
+        pick = found[0][1]
+    return " ".join(toks[i] for i in pick).strip(" ,;:-")
+
+
+def split_trailing_command(text: str):
+    """"Ohm. Next question." / "பசுங்கணிகம், அடுத்த கேள்வி": an answer followed by a command.
+    Returns (answer_words, intent) or None. The answer is written first, then the command runs."""
+    t = (text or "").strip()
+    parts = re.split(r"(?<=[.,!?;।])\s+", t)
+    if len(parts) < 2:
+        return None
+    for cut in range(len(parts) - 1, 0, -1):
+        head, tail = " ".join(parts[:cut]).strip(), " ".join(parts[cut:]).strip()
+        it = parse_intent(tail, "answer")
+        if it and it["intent"] not in ("yes", "no", "clear") and has_content_words(head) \
+                and parse_intent(head, "answer") is None and not is_chatter(head):
+            return head.rstrip(","), it
+    return None
 
 
 def option_letter(i: int, lang: str = "ta") -> str:

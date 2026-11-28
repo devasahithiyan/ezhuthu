@@ -341,3 +341,10 @@ Verified from round 14: small talk asked on every question type; repeat/what/one
 - **Fixed:** with no key, questions to the app were written ("What time is it?", "Could you repeat that?", "Can we go back"). More phrases, and any short question-shaped utterance with no answer content is asked about, never written.
 - **Fixed:** "go to the last/final question" was written as text. It now goes to the final question (rules and Groq); "go to a question" with no number asks which one.
 - **Minors fixed:** a Groq "goto N" runs at once only for short phrases (a long answer that names a question is asked about); modifier keys on the language chooser no longer start reading the choices.
+
+## Round 16 — 77/100, not satisfied (0 blockers, 2 majors)
+Verified from round 15: hesitations on blanks, no-key questions to the app, last/final question, Groq goto only for short phrases, integrity.
+- **Fixed:** a closing remark replaced the blank's answer ("Chloroplast. That's the answer." → "That's the answer.", "பசுங்கணிகம். அதுதான் பதில்."), a regression from round 15. Rule now: after a correction word, the last part with content; otherwise the FIRST part with content; closing remarks ("that's right", "அதுதான் பதில்", "is the answer") are trimmed; commas no longer split an answer ("carbon dioxide, water and sunlight").
+- **Fixed:** "answer + command" lost the answer ("Ohm. Next question." → moved on without writing Ohm). The server now returns the answer part separately; the app writes and reads it back, then runs the command.
+- **Added:** "I am done" names the questions that still have no answer before asking to submit, so a lost answer can still be noticed.
+- **Minors fixed:** more no-key questions to the app ("Did you get that?", "How many marks?", "எந்த கேள்வி இது?", "சரியா?"); "go to a question" with no number asks which one.

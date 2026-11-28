@@ -47,7 +47,7 @@ _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import PaperError, build_paper, save_new_paper
-from .scribe_core import (ReplayError, blank_answer, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (ReplayError, blank_answer, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -536,6 +536,11 @@ def intent(body: TextIn):
     right command for the "did you mean" question. It never writes or changes answer text, and
     it can never submit the exam."""
     it = parse_intent(body.text, body.state)
+    if it is None and body.state == "answer":
+        split = split_trailing_command(body.text)
+        if split:  # "Ohm. Next question.": write "Ohm." first, then go on
+            return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
+                    "choice": None, "lead": split[0]}
     choice = None
     if body.state == "answer" and body.qtype == "choose":
         choice = resolve_choice(body.text, [o[:120] for o in body.options])

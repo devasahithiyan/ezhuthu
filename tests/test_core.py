@@ -691,3 +691,32 @@ def test_last_question(text):
 ])
 def test_question_to_app(text, want):
     assert is_question_to_app(text) is want
+
+
+# ---------------------------------------------------------------- review 16 fixes
+from app.scribe_core import split_trailing_command  # noqa: E402
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("Chloroplast. That's the answer.", "Chloroplast."), ("பசுங்கணிகம். அதுதான் பதில்.", "பசுங்கணிகம்."),
+    ("பசுங்கணிகம், அது தான் என் பதில்", "பசுங்கணிகம்"), ("Chloroplast. That's right.", "Chloroplast."),
+    ("Ohm. Ohm is the answer.", "Ohm."), ("Carbon dioxide, water and sunlight.", "Carbon dioxide, water and sunlight."),
+    ("கார்பன் டை ஆக்சைடு, நீர்", "கார்பன் டை ஆக்சைடு, நீர்"),
+])
+def test_blank_closing_remarks_and_commas(raw, want):
+    assert blank_answer(raw) == want
+
+
+@pytest.mark.parametrize("text,lead,intent", [
+    ("Ohm. Next question.", "Ohm.", "next"), ("Chloroplast, next question.", "Chloroplast", "next"),
+    ("பசுங்கணிகம். அடுத்த கேள்வி.", "பசுங்கணிகம்.", "next"), ("Water evaporates. Read my answer.", "Water evaporates.", "readback"),
+])
+def test_answer_then_command(text, lead, intent):
+    got = split_trailing_command(text)
+    assert got and got[0] == lead and got[1]["intent"] == intent
+
+
+@pytest.mark.parametrize("text", ["next question", "The next step is evaporation.", "Evaporation, then condensation.",
+                                  "Yes. Next question.", "Water goes up. Then it comes back again."])
+def test_not_answer_then_command(text):
+    assert split_trailing_command(text) is None

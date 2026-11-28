@@ -468,3 +468,9 @@ def test_groq_edit_on_a_blank_is_the_answer(client, monkeypatch):
     monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: {"kind": "edit", "op": "replace", "target": "last"})
     r = c.post("/api/intent", json={"text": "no wait, I mean chloroplasts", "state": "answer", "qtype": "blank"}).json()
     assert r["edit"] is None and r["near_command"] is None and r["intent"] is None  # written as the blank's answer
+
+
+def test_intent_returns_the_answer_before_a_command(client):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": "Ohm. Next question.", "state": "answer", "qtype": "blank"}).json()
+    assert r["intent"]["intent"] == "next" and r["lead"] == "Ohm."

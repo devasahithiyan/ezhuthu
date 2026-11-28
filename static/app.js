@@ -526,6 +526,7 @@ async function intentOf(text) {
   S.lastEdit = r.edit;
   S.lastReply = r.reply;
   S.lastChoice = r.choice === undefined ? null : r.choice;
+  S.lastLead = r.lead || null; // "Ohm. Next question.": the answer part, written before the command
   diag("classified", { state: S.state, intent: r.intent ? r.intent.intent : null, edit: r.edit ? r.edit.op : null,
     near: r.near_command, reply: r.reply ? r.reply.reply : null, source: r.source });
   return r.intent;
@@ -579,6 +580,12 @@ async function askQuestion() {
 
 async function onAnswer(text, force = false) {
   const it = await intentOf(text);
+  if (it && S.lastLead && !force) {
+    // an answer followed by a command: write (and read back) the answer, then do the command
+    const lead = S.lastLead;
+    await onAnswer(lead, true);
+    return command(it);
+  }
   if (it) return command(it);
   const q = S.paper.questions[S.q];
   if (qType(q) === "choose") {
@@ -724,7 +731,8 @@ async function command(it) {
       return say(P.speed(speaker.adjust(+0.2)));
     case "finish":
       return askConfirm({ kind: "finish" },
-        P.confirmFinish(S.answers.filter((a) => a.length).length, n));
+        P.confirmFinish(S.answers.filter((a) => a.length).length, n,
+          S.answers.map((a, i) => (a.length ? null : i + 1)).filter((x) => x !== null)));
     case "start":
       return say(P.alreadyStarted);
     default:

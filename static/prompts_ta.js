@@ -336,10 +336,17 @@ export const P = {
     en: `There is no question ${n}. There are ${total} questions.`,
   }),
   speed: (r) => ({ ta: `வேகம் ${r}.`, en: `Speed ${r}.` }),
-  confirmFinish: (answered, total) => ({
-    ta: `${total} கேள்விகளில் ${answered} கேள்விகளுக்குப் பதில் சொல்லியுள்ளீர்கள். தேர்வை முடித்துச் சமர்ப்பிக்கவா?`,
-    en: `You have answered ${answered} of ${total} questions. Finish and submit the exam?`,
-  }),
+  confirmFinish: (answered, total, empty = []) => {
+    const list = (xs, and) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + ` ${and} ` + xs[xs.length - 1] : String(xs[0]));
+    return {
+      ta: `${total} கேள்விகளில் ${answered} கேள்விகளுக்குப் பதில் சொல்லியுள்ளீர்கள். ` +
+        (empty.length ? `கேள்வி ${list(empty, "மற்றும்")} க்கு இன்னும் விடை இல்லை. ` : "") +
+        "தேர்வை முடித்துச் சமர்ப்பிக்கவா?",
+      en: `You have answered ${answered} of ${total} questions. ` +
+        (empty.length ? `Question${empty.length > 1 ? "s" : ""} ${list(empty, "and")} ${empty.length > 1 ? "have" : "has"} no answer yet. ` : "") +
+        "Finish and submit the exam?",
+    };
+  },
   finished: (words, ok) => ({
     ta: `தேர்வு சமர்ப்பிக்கப்பட்டது. மொத்தம் ${words} சொற்கள். ` +
       (ok ? "உங்கள் பதில்கள் சரியாகச் சேமிக்கப்பட்டன." : "சேமிப்பில் சிக்கல் உள்ளது. ஆசிரியரிடம் தெரிவியுங்கள்."),
