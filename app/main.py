@@ -407,7 +407,7 @@ def sessions(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cooki
             try:
                 mk = mark_objective(load_paper(cfg["paper_id"]), s["answers"], cfg.get("lang", "ta"))
                 if mk["possible"]:
-                    row["objective"] = f'{mk["got"]}/{mk["possible"]}'
+                    row["objective"] = f'{mk["got"]}/{mk["possible"]}' + (f' +{mk["unsure"]}?' if mk["unsure"] else '')
             except HTTPException:
                 pass
         rows.append(row)
@@ -765,10 +765,12 @@ def render_text(paper_: dict, s: dict, utts: dict) -> str:
              f"Audit check: {'PASSED' if s['integrity']['ok'] else 'FAILED'} "
              f"({s['integrity']['events']} logged events, {len(utts)} utterances received by the server)"]
     if mk["possible"]:
-        lines.append(f"Objective questions, provisional (teacher to confirm): {mk['got']}/{mk['possible']}")
+        lines.append(f"Objective questions, provisional (teacher to confirm): {mk['got']}/{mk['possible']}"
+                     + (f", {mk['unsure']} to check" if mk["unsure"] else ""))
     lines.append("")
     for i, q in enumerate(paper_["questions"]):
-        mark_note = ("  [provisional: correct]" if mk["per"][i] else "  [provisional: not correct]") if i in mk["per"] else ""
+        mark_note = ({True: "  [provisional: correct]", False: "  [provisional: not correct]",
+                      None: "  [provisional: teacher to check]"}[mk["per"][i]]) if i in mk["per"] else ""
         lines.append(f"{i + 1}. {q_text(q, lang)} ({q['marks']}){mark_note}")
         ans = s["answers"][i]
         if q.get("type") == "choose":
@@ -892,8 +894,11 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
             tick = ""
             if i in marks_["per"]:
                 ok_ = marks_["per"][i]
-                tick = (f'<span class="tick {"ok" if ok_ else "no"}" title="provisional mark">'
-                        f'{"✓" if ok_ else "✗"} {q["marks"] if ok_ else 0}/{q["marks"]}</span>')
+                if ok_ is None:
+                    tick = '<span class="tick maybe" title="the teacher should check this one">? check</span>'
+                else:
+                    tick = (f'<span class="tick {"ok" if ok_ else "no"}" title="provisional mark">'
+                            f'{"✓" if ok_ else "✗"} {q["marks"] if ok_ else 0}/{q["marks"]}</span>')
             rows.append(f'<article class="qp-item"><span class="qp-n">{i + 1}.</span><div class="qp-body">{body}'
                         f'<p class="en">{e(other)}</p></div><span class="qp-m">({q["marks"]}){tick}</span>'
                         f'<div class="qp-audio">{plays}</div></article>')
@@ -927,7 +932,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
 <header class="qp-head"><p class="qp-title">{e(title)}</p>
 <p class="qp-meta">{'Student' if lang == 'en' else 'மாணவர்'}: <span class="hw">{e(s.get('student') or '—')}</span> ·
 {'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
-{f'<p class="qp-meta objective">Objective questions (provisional, for the teacher to confirm): <b>{marks_["got"]} / {marks_["possible"]}</b> · written answers: to be marked by the teacher</p>' if marks_["possible"] else ''}
+{f'<p class="qp-meta objective">Objective questions (provisional, for the teacher to confirm): <b>{marks_["got"]} / {marks_["possible"]}</b>{f' · {marks_["unsure"]} to check (?)' if marks_["unsure"] else ''} · written answers: to be marked by the teacher</p>' if marks_["possible"] else ''}
 <p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>
 <section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
 <p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else

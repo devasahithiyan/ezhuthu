@@ -2,9 +2,12 @@
 
 Chrome on macOS cannot speak Tamil script with the system's Tamil voice (it stays silent or reads
 only the punctuation, e.g. "comma"), so the app makes the audio on the server and the browser
-plays it as an ordinary sound file. Engines, best first:
-  - macOS `say` with the Tamil voice "Vani" (when the server runs on a Mac),
-  - `espeak-ng` with its Tamil voice (installed in the Docker image; works anywhere, offline).
+plays it as an ordinary sound file. First, every fixed line of the bundled paper (questions, options, prompts) is served from
+natural-voice audio made ahead of time (data/tts/, see tools/prebake_tts.py; normal speed only).
+Anything else (the student's own words in a read-back, other speeds) is made live; engines, best first:
+  - macOS `say` with "Vani" (Tamil) or an Indian-English voice (when the server runs on a Mac),
+  - `espeak-ng` (installed in the Docker image; works anywhere, offline). In Docker a read-back can
+    therefore switch from the natural voice to espeak for the student's own words.
 If neither is available the browser's own speech is used, as before.
 """
 import hashlib

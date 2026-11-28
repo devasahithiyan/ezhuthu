@@ -266,3 +266,4 @@ body[data-state="finished"] #answer, body[data-state="finished"] #qopts { displa
 body.pre-choose #chooser[hidden] { display: flex !important; }
 .chooser { justify-content: safe center; }
 @media (max-width: 600px) { .chooser .brand { font-size: 2.2rem; } .choice { padding: 18px 16px; } .choice .big { font-size: 1.6rem; } }
+.tick.maybe { color: #a35c00; }

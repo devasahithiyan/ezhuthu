@@ -39,7 +39,7 @@ async function loadPapers(selectId) {
   if (!sel.options.length) {
     const o = document.createElement("option");
     o.value = "";
-    o.textContent = "No paper in this language yet: build one in step 2";
+    o.textContent = "No paper in this language yet";
     sel.appendChild(o);
   }
   if (selectId) sel.value = selectId;

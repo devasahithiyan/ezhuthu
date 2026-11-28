@@ -837,3 +837,34 @@ def test_mark_objective_tamil_with_case_endings():
 def test_mark_objective_no_false_matches():
     m = mark_objective(PAPER, [["பசுமை"], ["ஓமேகா"], [], [], [], [], [], [], [], []], "ta")
     assert m["got"] == 0
+
+
+# ---------------------------------------------------------------- review 20: strict marking
+from app.scribe_core import _mark_blank  # noqa: E402
+
+CHLORO = ["chloroplast", "chloroplasts", "பசுங்கணிகம்", "குளோரோபிளாஸ்ட்"]
+HUNDRED = ["100", "hundred", "one hundred", "நூறு"]
+
+
+@pytest.mark.parametrize("ans,accept,want", [
+    ("chloroplast.", CHLORO, True), ("in the chloroplast", CHLORO, True), ("பசுங்கணிகத்தில்.", CHLORO, True),
+    ("not chloroplast", CHLORO, False), ("பசுங்கணிகம் அல்ல", CHLORO, False),
+    ("mitochondria or chloroplast", CHLORO, None),
+    ("100 degrees.", HUNDRED, True), ("100°C", HUNDRED, True), ("one hundred", HUNDRED, True), ("நூறு டிகிரி", HUNDRED, True),
+    ("two hundred", HUNDRED, False), ("hundred and ten", HUNDRED, False), ("1000", HUNDRED, False), ("110", HUNDRED, False),
+])
+def test_strict_blank_marking(ans, accept, want):
+    assert _mark_blank(ans, accept) is want
+
+
+@pytest.mark.parametrize("text,opts,want", [
+    ("not acid", EN_OPTS, None), ("The answer is not acid, it is base", EN_OPTS, 1),
+    ("அமிலம் இல்ல, காரம்", TA_OPTS, 1), ("அமிலம் இல்ல", TA_OPTS, None),
+])
+def test_choice_negations(text, opts, want):
+    assert resolve_choice(text, opts) == want
+
+
+@pytest.mark.parametrize("raw,want", [("பசுங்கணிகம் இல்ல", "பசுங்கணிகம் இல்ல"), ("hmm, let me think, chloroplast", "chloroplast")])
+def test_review20_blanks(raw, want):
+    assert blank_answer(raw) == want

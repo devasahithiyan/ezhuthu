@@ -716,7 +716,7 @@ CHOICE_CORRECTION = {"no", "not", "mean", "meant", "sorry", "actually", "wait", 
 
 BLANK_CUES = {"no", "wait", "sorry", "mean", "actually", "rather", "இல்ல", "இல்லை", "சாரி", "ஸாரி", "இல்லீங்க",
               "இருங்க", "இரு"}
-BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "i", "think", "maybe", "um", "uh", "so", "a", "an", "okay",
+BLANK_LEAD = {"the", "answer", "is", "it", "s", "its", "i", "think", "maybe", "um", "uh", "hmm", "so", "a", "an", "okay",
               "ok", "and", "says", "என்றால்", "என்னா", "would", "be", "should", "விடை", "பதில்", "அது", "நினைக்கிறேன்", "என்னன்னா"}
 # words that never make a blank's answer on their own: hedges, remarks, and talk to the app
 BLANK_NOISE = {"i", "am", "im", "not", "sure", "dont", "don", "t", "know", "think", "maybe", "hmm", "um", "uh",
@@ -734,7 +734,8 @@ BLANK_CLOSING = {"that", "s", "thats", "the", "answer", "is", "my", "final", "it
 
 TA_NEG = {"இல்ல", "இல்லை", "அல்ல", "இல்லீங்க"}
 HEDGE_PHRASES = [("i", "m", "not", "sure"), ("i", "am", "not", "sure"), ("not", "sure"), ("isn", "t", "it"),
-                 ("is", "it", "not"), ("i", "don", "t", "know"), ("i", "do", "not", "know"), ("i", "think")]
+                 ("is", "it", "not"), ("i", "don", "t", "know"), ("i", "do", "not", "know"), ("i", "think"),
+                 ("let", "me", "think"), ("let", "me", "see"), ("one", "second"), ("யோசிக்கிறேன்",)]
 
 
 def _drop_hedges(toks):
@@ -801,6 +802,9 @@ def blank_answer(raw: str) -> str:
     if not toks:
         return (raw or "").strip()
     toks = _drop_negated(_drop_hedges(toks))
+    tail = norm(toks[-1]).replace(" ", "") if toks else ""
+    if len(toks) > 1 and tail in TA_NEG and not any(norm(t).replace(" ", "") in TA_NEG for t in toks[:-1]):
+        return " ".join(toks).strip(" ,;:-")  # "பசுங்கணிகம் இல்ல" (not chloroplast): kept as said
     normed = [norm(t).replace(" ", "") for t in toks]
     segs, cur, cue_at = [], [], -1
     for i, t in enumerate(toks):
@@ -906,6 +910,24 @@ def resolve_choice(text: str, options: list):
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
     if not toks or not options:
         return None
+    if "not" in toks:  # "B, not C" / "It is B, not A": what follows "not" is what it is NOT
+        k = toks.index("not")
+        before = [w for w in toks[:k] if w not in CHOICE_FILLERS]
+        if before:
+            got = resolve_choice(" ".join(toks[:k]), options)
+            if got is not None:
+                return got
+        else:  # "Not A. It is B." / "not A, B"; "not acid" alone names no answer
+            rest = toks[k + 1:]
+            if len(rest) > 1:
+                got = resolve_choice(" ".join(rest[1:]), options)
+                if got is not None:
+                    return got
+            return None
+    neg = [k for k, w in enumerate(toks) if w in TA_NEG]
+    if neg:  # Tamil puts "not" after: "அமிலம் இல்ல, காரம்" = not acid, base
+        after = toks[neg[-1] + 1:]
+        return resolve_choice(" ".join(after), options) if after else None
     dtoks = [as_digit(w) for w in toks]
     opts = [[as_digit(w) for w in words(o)] for o in options]
     exact = [i for i, o in enumerate(opts) if o and o == [w for w in dtoks if w not in CHOICE_FILLERS]]
@@ -914,19 +936,6 @@ def resolve_choice(text: str, options: list):
     inside = [i for i, o in enumerate(opts) if o and all(w in dtoks for w in o)]
     if len(inside) == 1 and len(toks) <= 8:
         return inside[0]
-    if "not" in toks:  # "B, not C" / "It is B, not A": what follows "not" is what it is NOT
-        k = toks.index("not")
-        before = [w for w in toks[:k] if w not in CHOICE_FILLERS]
-        if before:
-            got = resolve_choice(" ".join(toks[:k]), options)
-            if got is not None:
-                return got
-        else:  # "Not A. It is B." / "not A, B"
-            rest = toks[k + 1:]
-            if len(rest) > 1:
-                got = resolve_choice(" ".join(rest[1:]), options)
-                if got is not None:
-                    return got
     core = [w for w in toks if w not in CHOICE_FILLERS]
     if core in (["last"], ["last", "one"], ["final", "one"], ["கடைசி"], ["கடைசியது"]):
         return len(options) - 1
@@ -948,16 +957,49 @@ def resolve_choice(text: str, options: list):
 
 
 # ---------------------------------------------------------------- provisional marking
+MARK_NEG = {"not", "no", "isn", "never", "அல்ல", "இல்ல", "இல்லை", "கிடையாது", "இல்லாத"}
+MARK_IGNORE = {"the", "a", "an", "in", "inside", "of", "is", "it", "its", "s", "called", "answer", "my", "i", "think",
+               "degrees", "degree", "celsius", "c", "per", "unit", "units", "டிகிரி", "செல்சியஸ்", "விடை", "பதில்",
+               "அது", "தான்"}
+
+
+def _mark_blank(ans: str, accept: list):
+    """True / False / None (unsure: the teacher looks). Strict on purpose:
+    - a negation near the answer ("not chloroplast", "பசுங்கணிகம் அல்ல") is not correct;
+    - a number answer must be that whole number ("two hundred" is not "hundred");
+    - an accepted word with another candidate ("mitochondria or chloroplast") is unsure."""
+    ws = words(ans)
+    if not ws:
+        return False
+    hits = [a for a in accept if _contains(ws, words(a))]
+    if not hits:
+        return False
+    if MARK_NEG & set(ws):
+        return False
+    numeric = all(re.fullmatch(r"\d+", w) or w in CARD or w in ("hundred", "thousand", "நூறு", "ஆயிரம்")
+                  for a in accept for w in words(a))
+    core = [w for w in ws if w not in MARK_IGNORE]
+    if numeric:
+        return any(core == words(a) for a in accept)
+    covered = set()
+    for a in hits:
+        aw = words(a)
+        for k in range(len(core) - len(aw) + 1):
+            if _contains(core[k:k + len(aw)], aw):
+                covered |= set(range(k, k + len(aw)))
+    extra = [w for i, w in enumerate(core) if i not in covered]
+    return True if not extra else None
+
+
 def mark_objective(paper: dict, answers: list, lang: str = "ta") -> dict:
     """Provisional marks for the objective questions (blanks with accepted answers, choices with a
-    correct option). Returns {"per": {index: True/False}, "got": n, "possible": n}. The teacher
-    confirms: this only saves them the counting."""
-    per, got, possible = {}, 0, 0
+    correct option). Returns {"per": {index: True/False/None}, "got", "possible", "unsure"}.
+    None means "the teacher should look". The teacher confirms everything: this only saves counting."""
+    per, got, possible, unsure = {}, 0, 0, 0
     for i, q in enumerate(paper.get("questions", [])):
         ans = " ".join(answers[i]) if i < len(answers) else ""
         if q.get("type") == "blank" and q.get("accept"):
-            ws = words(ans)
-            ok = any(_contains(ws, words(a)) for a in q["accept"]) if ws else False
+            ok = _mark_blank(ans, q["accept"])
         elif q.get("type") == "choose" and isinstance(q.get("correct"), int):
             opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
             ok = bool(ans) and resolve_choice(ans, opts) == q["correct"]
@@ -966,7 +1008,8 @@ def mark_objective(paper: dict, answers: list, lang: str = "ta") -> dict:
         per[i] = ok
         possible += q.get("marks", 1)
         got += q.get("marks", 1) if ok else 0
-    return {"per": per, "got": got, "possible": possible}
+        unsure += 1 if ok is None else 0
+    return {"per": per, "got": got, "possible": possible, "unsure": unsure}
 
 
 def _ta_stem(w: str) -> str:

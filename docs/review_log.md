@@ -364,3 +364,11 @@ Verified from round 17: number answers before commands, unpunctuated answer + co
 - **Fixed:** "A. Next question." lost the choice A ("A" read as the article).
 - **Fixed:** "Yes, next question" to "did you mean next?" moved twice; "Yes, delete it" / "Yes, undo it" started a second confirmation. A yes that repeats the command is just a yes (a different command after yes still runs).
 - **Fixed:** "I don't know. Next question." wrote "I don't know" without asking; it is now small talk (asked first). "Mean free path" kept whole.
+
+## Round 19 — 79/100, no blockers, no majors
+Verified round 18. Said parser work alone would no longer move the score and named the product-level gaps: a real blind-user session, measured accuracy, a demo video (these need a human), natural voices in Docker, auto-marking, a one-screen README. Code fixes: lead-ins before a letter/number answer ("The answer is A. Next question."), "B, not C" on choices, hedges containing "not" ("Ohm, I'm not sure."), small talk before a command ("I don't know. Next question." just moves on).
+
+## Round 20 — 82/100, no blockers, no majors (not satisfied: score < 85; the rest needs a human)
+Since round 19: provisional auto-marking of blanks and choices (answer paper, text sheet, teacher table); natural-voice pre-made audio for every fixed line (Docker no longer espeak-only, verified on a fresh clone); README cut to one screen; teacher page redesigned; student "submitted" summary; chooser shown at once and phone-friendly. All verified by the reviewer.
+- **Fixed:** the auto-marker gave confident wrong ticks ("not chloroplast", "two hundred", "mitochondria or chloroplast", "பசுங்கணிகம் அல்ல" all ✓). Now: a negation means not correct; a number answer must be that whole number; an extra candidate gives "? check" for the teacher instead of a tick.
+- **Fixed:** "not acid" on a choice picked acid (now asks again); Tamil "அமிலம் இல்ல, காரம்" picks காரம்; a lone Tamil negation in a blank ("பசுங்கணிகம் இல்ல") is kept as said; "let me think" dropped from blanks; outdated texts in tts.py and the teacher page.
