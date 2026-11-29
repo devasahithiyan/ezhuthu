@@ -607,7 +607,10 @@ async function onAnswer(text, force = false) {
   if (it && S.lastLead && !force) {
     // an answer followed by a command: write (and read back) the answer, then do the command
     const lead = S.lastLead;
+    const before = S.answers[S.q].join(" ");
     await onAnswer(lead, true);
+    // a choice that was not understood stays on this question (the app has asked "which option?")
+    if (qType(S.paper.questions[S.q]) === "choose" && S.answers[S.q].join(" ") === before) return;
     return command(it);
   }
   if (it) return command(it);

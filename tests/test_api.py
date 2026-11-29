@@ -3,6 +3,10 @@ import base64
 import struct
 import time
 
+import json as _json_n
+from pathlib import Path as _Path_n
+N_Q = len(_json_n.loads((_Path_n(__file__).parent.parent / "data/papers/class10_science.json").read_text(encoding="utf-8"))["questions"])
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -47,7 +51,7 @@ def save(c, sid, h, answers, events, finished=False):
 
 
 def blank():
-    return [[] for _ in range(10)]  # the bundled paper has 10 questions
+    return [[] for _ in range(N_Q)]
 
 
 def test_starts_without_keys_and_says_so(client):
@@ -221,7 +225,7 @@ def test_reads_need_key_or_teacher_pin(client, monkeypatch):
     c, m = client
     sid, h = setup(c)
     u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
-    save(c, sid, h, [u["sentences"]] + [[]] * 9, [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    save(c, sid, h, [u["sentences"]] + [[]] * (N_Q - 1), [{"type": "dictate", "q": 0, "u": u["uid"]}])
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")
     assert c.get(f"/sheet/{sid}").status_code == 401
     assert c.get(f"/sheet/{sid}", params={"pin": "4321"}).status_code == 401  # never via the URL
@@ -273,7 +277,7 @@ def test_teacher_pin_cookie_works_for_sheets(client, monkeypatch):
     c, m = client
     sid, h = setup(c)
     u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
-    save(c, sid, h, [u["sentences"]] + [[]] * 9, [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    save(c, sid, h, [u["sentences"]] + [[]] * (N_Q - 1), [{"type": "dictate", "q": 0, "u": u["uid"]}])
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")
     c.cookies.set("ezpin", "4321")
     assert c.get(f"/sheet/{sid}").status_code == 200

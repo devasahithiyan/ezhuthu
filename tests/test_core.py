@@ -823,19 +823,19 @@ from app.scribe_core import mark_objective  # noqa: E402
 
 
 def test_mark_objective_english():
-    ans = [["chloroplast."], ["Newton."], ["100 degrees."], ["C."], ["B."], ["inertia."], ["x"], [], [], []]
+    ans = [["chloroplast."], ["Newton."], ["B."], ["inertia."], ["x"], []]
     m = mark_objective(PAPER, ans, "en")
-    assert m["per"] == {0: True, 1: False, 2: True, 3: True, 4: False, 5: True} and (m["got"], m["possible"]) == (4, 6)
+    assert m["per"] == {0: True, 1: False, 2: False, 3: True} and (m["got"], m["possible"]) == (2, 4)
 
 
 def test_mark_objective_tamil_with_case_endings():
-    ans = [["பசுங்கணிகத்தில்."], ["ஓம்."], ["நூறு."], ["இ."], ["அமிலம்."], ["ஈர்ப்பு."], [], [], [], []]
+    ans = [["பசுங்கணிகத்தில்."], ["ஆக்சிஜன்தான்."], ["அமிலம்."], ["ஈர்ப்பு."], [], []]
     m = mark_objective(PAPER, ans, "ta")
-    assert m["got"] == 5 and m["per"][5] is False
+    assert m["got"] == 3 and m["per"][3] is False
 
 
 def test_mark_objective_no_false_matches():
-    m = mark_objective(PAPER, [["பசுமை"], ["ஓமேகா"], [], [], [], [], [], [], [], []], "ta")
+    m = mark_objective(PAPER, [["பசுமை"], ["ஆக்"], [], [], [], []], "ta")
     assert m["got"] == 0
 
 

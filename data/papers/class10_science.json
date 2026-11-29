@@ -1,7 +1,7 @@
 {
   "title": "பத்தாம் வகுப்பு அறிவியல் — மாதிரித் தேர்வு",
   "title_en": "Class 10 Science — model exam",
-  "minutes": 45,
+  "minutes": 30,
   "sections": [
     {
       "id": "A",
@@ -54,71 +54,22 @@
       "section": "A",
       "type": "blank",
       "marks": 1,
-      "text_ta": "மின்தடையின் SI அலகு ________.",
-      "text_en": "The SI unit of electrical resistance is the ________.",
+      "text_ta": "நாம் உயிர்வாழ சுவாசிக்கும் வாயு ________.",
+      "text_en": "The gas we breathe in to stay alive is ________.",
       "key_terms": [
-        "ஓம்",
-        "ohm"
+        "ஆக்சிஜன்",
+        "பிராணவாயு",
+        "oxygen"
       ],
       "accept": [
-        "ohm",
-        "ohms",
-        "ஓம்"
+        "oxygen",
+        "ஆக்சிஜன்",
+        "பிராணவாயு",
+        "ஆக்ஸிஜன்"
       ]
     },
     {
       "id": "q3",
-      "section": "A",
-      "type": "blank",
-      "marks": 1,
-      "text_ta": "கடல் மட்டத்தில் நீரின் கொதிநிலை ________ டிகிரி செல்சியஸ்.",
-      "text_en": "At sea level, water boils at ________ degrees Celsius.",
-      "key_terms": [
-        "100",
-        "நூறு",
-        "hundred"
-      ],
-      "accept": [
-        "100",
-        "hundred",
-        "one hundred",
-        "நூறு"
-      ]
-    },
-    {
-      "id": "q4",
-      "section": "B",
-      "type": "choose",
-      "marks": 1,
-      "text_ta": "மனித இதயத்தில் உள்ள அறைகளின் எண்ணிக்கை",
-      "text_en": "The number of chambers in the human heart is",
-      "options": [
-        {
-          "ta": "2",
-          "en": "2"
-        },
-        {
-          "ta": "3",
-          "en": "3"
-        },
-        {
-          "ta": "4",
-          "en": "4"
-        },
-        {
-          "ta": "5",
-          "en": "5"
-        }
-      ],
-      "key_terms": [
-        "இதயம்",
-        "அறைகள்",
-        "heart"
-      ],
-      "correct": 2
-    },
-    {
-      "id": "q5",
       "section": "B",
       "type": "choose",
       "marks": 1,
@@ -151,7 +102,7 @@
       "correct": 0
     },
     {
-      "id": "q6",
+      "id": "q4",
       "section": "B",
       "type": "choose",
       "marks": 1,
@@ -183,7 +134,7 @@
       "correct": 0
     },
     {
-      "id": "q7",
+      "id": "q5",
       "section": "C",
       "type": "short",
       "marks": 2,
@@ -200,23 +151,7 @@
       ]
     },
     {
-      "id": "q8",
-      "section": "C",
-      "type": "short",
-      "marks": 2,
-      "text_ta": "அமிலத்திற்கும் காரத்திற்கும் இடையே உள்ள இரண்டு வேறுபாடுகளை எழுதுக.",
-      "text_en": "Write two differences between an acid and a base.",
-      "key_terms": [
-        "அமிலம்",
-        "காரம்",
-        "லிட்மஸ்",
-        "pH",
-        "acid",
-        "base"
-      ]
-    },
-    {
-      "id": "q9",
+      "id": "q6",
       "section": "D",
       "type": "long",
       "marks": 5,
@@ -231,23 +166,6 @@
         "சூரிய ஒளி",
         "photosynthesis",
         "chlorophyll"
-      ]
-    },
-    {
-      "id": "q10",
-      "section": "D",
-      "type": "long",
-      "marks": 5,
-      "text_ta": "நீரின் சுழற்சியை விவரி.",
-      "text_en": "Describe the water cycle.",
-      "key_terms": [
-        "நீர் சுழற்சி",
-        "ஆவியாதல்",
-        "மேகம்",
-        "மழை",
-        "குளிர்தல்",
-        "evaporation",
-        "condensation"
       ]
     }
   ]
