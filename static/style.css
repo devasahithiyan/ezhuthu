@@ -267,3 +267,6 @@ body.pre-choose #chooser[hidden] { display: flex !important; }
 .chooser { justify-content: safe center; }
 @media (max-width: 600px) { .chooser .brand { font-size: 2.2rem; } .choice { padding: 18px 16px; } .choice .big { font-size: 1.6rem; } }
 .tick.maybe { color: #a35c00; }
+.reset { align-self: flex-start; font: inherit; font-size: .9rem; padding: 8px 14px; border-radius: 10px; cursor: pointer;
+  background: transparent; color: var(--muted); border: 1.5px solid var(--line); }
+.reset:hover, .reset:focus-visible { color: var(--ink); border-color: var(--accent); }

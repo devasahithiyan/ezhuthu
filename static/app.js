@@ -1039,6 +1039,27 @@ setInterval(async () => {
   }
 }, 1000);
 
+// ---------------------------------------------------------------- start over (testing)
+// Leaves this exam (it stays saved for the teacher) and goes back to the language chooser.
+// A click only, with a confirmation, so a student can never trigger it by voice or by accident.
+function wireReset() {
+  const b = $("reset");
+  if (!b) return;
+  b.addEventListener("pointerdown", (e) => e.stopPropagation(), true);
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!confirm("Start over with a new exam? This one stays saved on the teacher page.")) return;
+    try {
+      for (const k of Object.keys(localStorage)) if (k.startsWith(`ezhuthu:${S.sid}`)) localStorage.removeItem(k);
+      sessionStorage.removeItem("ezhuthu:reloaded");
+    } catch (_) { /* storage off */ }
+    speaker.cancel();
+    diag("reset", {});
+    const debug = new URL(location.href).searchParams.get("debug") === "1";
+    location.href = debug ? "/?debug=1" : "/";
+  });
+}
+
 // ---------------------------------------------------------------- input wiring
 function wireInput() {
   const btn = $("talk");
@@ -1062,6 +1083,11 @@ function wireInput() {
 
 // ---------------------------------------------------------------- begin
 let beginning = null;
+// any click begins the exam, except on the "Start over" button
+function beginOnPointer(e) {
+  if (e && e.target && e.target.closest && e.target.closest("#reset")) return;
+  begin();
+}
 function begin() {
   if (!beginning) beginning = doBegin();
   return beginning;
@@ -1071,7 +1097,7 @@ async function doBegin() {
   S.begun = true;
   diag("begin", { input: S.input, mode: S.mode, resumed: !!S.resumed, audio_ctx: typeof AudioContext !== "undefined" });
   window.removeEventListener("keydown", begin, true);
-  window.removeEventListener("pointerdown", begin, true);
+  window.removeEventListener("pointerdown", beginOnPointer, true);
   $("intro").hidden = true;
   if (S.input === "wispr-app") {
     // Recordings are a bonus: never let a missed microphone prompt block the exam.
@@ -1288,6 +1314,7 @@ async function boot() {
   // wire the inputs BEFORE waiting for voices, so nothing the student says early is lost
   wireInput();
   wireWisprBox();
+  wireReset();
   await speaker.ready;
   speaker.server = S.cfg.tts && S.cfg.tts !== "browser"; // Tamil audio made on the server
   if (speaker.server) {
@@ -1333,7 +1360,7 @@ async function boot() {
   // Browsers only allow audio after a user gesture. Any key, tap, or the first words Wispr
   // types count, so a blind student never has to find a "start" control on screen.
   window.addEventListener("keydown", begin, true);
-  window.addEventListener("pointerdown", begin, true);
+  window.addEventListener("pointerdown", beginOnPointer, true);
   if ($("wispr-box").value.trim()) settleTimer = setTimeout(takeUtterance, 300); // typed during boot
   if (S.autoBegin) begin();
 
