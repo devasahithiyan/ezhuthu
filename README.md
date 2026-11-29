@@ -4,6 +4,9 @@
 
 The app reads a real question paper aloud: fill in the blanks, choose the answer, 2-mark and 5-mark answers. The student holds one key, speaks, hears back exactly what was written, and fixes it by voice. Every change is confirmed with yes or no. The teacher gets the paper filled in, **in handwriting**, with provisional marks for the objective questions, an audit trail the server checks, and the microphone recording behind every answer.
 
+**▶ Live demo: <https://ezhuthu-devasahithiyans-projects.vercel.app>** (Chrome; press **E** for English or **T** for Tamil) · teacher page: <https://ezhuthu-devasahithiyans-projects.vercel.app/teacher>
+<sub>The live demo is for trying it out: exams there are temporary and public, and read-backs of your own words use the browser's voice (questions and prompts use the natural voices). For real use, run it yourself with Docker below.</sub>
+
 Built for the Scaler × Wispr Flow "India Runs on Voice" hackathon, theme **Inclusive education**. Languages today: **Tamil and English**; the goal is every Indian language (a language is a set of prompts, command words and a voice).
 
 ## Why
