@@ -18,16 +18,49 @@ Open <http://localhost:3000> in **Chrome**, allow the microphone, and press **E*
 ## Try it in 30 seconds
 | Say | What happens |
 |---|---|
-| "chloroplast" / "பசுங்கணிகம்" | fills the blank, read back: "Blank filled with: chloroplast" |
+| "oxygen" / "ஆக்சிஜன்" | fills the blank, read back: "Blank filled with: oxygen" |
+| "carbon dioxide, no wait, I mean oxygen" | keeps only the corrected word |
 | "B", "option B", "ஆ", "the second one", "acid" | picks the option; "no, I mean A" changes it |
 | a sentence | written and read back: "I heard. Sentence 1: …" |
 | "delete the last sentence" → "yes" | every change is read out and confirmed |
-| "Ohm. Next question." | writes "Ohm", then moves on |
+| "Oxygen. Next question." | writes "Oxygen", then moves on |
 | "what was the question", "how much time is left", "என்ன கேட்டாங்க" | repeats the question, says the time |
 | "I want to change my answer" | deletes this answer after a yes, so you can say it again ("undo" brings it back) |
 | "I am done" | names any unanswered question, then submits on a plain "yes" |
 
 All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATURES.md).
+
+## Features today
+**For the student (all by voice, nothing to see)**
+- **One key to start:** press E (English) or T (Tamil), or say "English" / "தமிழ்"; the exam starts by itself.
+- **A real question paper, read aloud:** section headings, the question, its options and marks. One question per section in the bundled Class 10 Science paper: fill in the blank, choose the answer, a 2-mark and a 5-mark answer.
+- **Every answer is read back** ("I heard. Sentence 1: …"); "brief" switches to short confirmations, "full" back.
+- **Fix anything by voice:** change or delete a sentence, add after it, undo, rewrite the whole answer ("I want to change my answer"); every change is read out and confirmed with yes or no.
+- **Speaks the way students talk:** corrections ("no wait, I mean oxygen", "base, no, acid"), answer + command in one breath ("Oxygen. Next question."), spoken Tamil forms (ஆக்சிஜன்தான், polite -ங்க), Tamil yes/no read the Tamil way (negation comes last: "நீக்காதீங்க" = don't delete).
+- **Never lost:** where am I, what was the question, how much time is left, read my answer, slower / faster, help.
+- **Small talk is never written in** ("hello", "okay", "வணக்கம்") without asking; submitting needs a plain "yes", and "I am done" first names any unanswered question.
+- **Exam mode:** server-timed clock with compensatory extra time, a time warning and auto-submit; practice mode has no timer. Closing or reloading the tab resumes where it stopped.
+- **Natural Tamil and Indian-English voices**, and a large, high-contrast screen for low-vision students.
+
+**For the teacher / invigilator**
+- Start an exam in Tamil or English, practice or timed, with extra time and the student's name.
+- **The answer paper in handwriting:** words in the blanks, chosen options circled, sentences on ruled lines; **provisional marks** for blanks and choices (✓ / ✗ / "? check"); written answers left for the teacher.
+- **▶ the student's own voice** behind every answer, recorded when it was spoken.
+- **Audit check:** the server keeps its own record of every word and replays the log; any sheet that does not match says "Audit check FAILED".
+- Print or save the paper as PDF; a list of all papers with status and objective score; optional teacher PIN.
+
+**For whoever runs it**
+- One command, no keys: `docker compose up`. Optional free Groq key to understand any wording.
+- A diagnostic log (no answer text unless debugging) and an accuracy tool for real speech (`tools/accuracy/`).
+
+## What we will add
+- **More Indian languages:** Hindi, Telugu, Kannada, Malayalam, Bengali, Marathi. A language is a set of prompts, command words and a voice.
+- **Teachers build their own papers by dictation** with Wispr Flow (blanks, choices, short and long answers); the builder is written and switched off until it is finished.
+- **More subjects and papers:** Maths (spoken formulas), Social Science, languages; past board papers.
+- **Offline mode** with open-source speech recognition (AI4Bharat IndicConformer) for exam halls without internet.
+- **A locked kiosk mode** for exam centres, so the device can only run the exam.
+- **Fuller marking help:** key-point hints for teachers on written answers (the teacher always decides).
+- **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
 - **716 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
@@ -40,12 +73,6 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Tamil speech recognition is not perfect.** One independent study reports about 30% word error for leading Tamil engines, so the app reads back every answer and makes correction easy. Our own measured numbers will be published here once recorded: `tools/accuracy/wispr_accuracy.py` measures word error rate and command understanding on real speech through Wispr Flow (20 lines per language, about 5 minutes).
 - **Not yet tested with a blind student.** The demo was run by a sighted builder with eyes closed.
 - **Prompts may not sound natural.** The Tamil prompts were written by the team and need review by more native speakers and teachers.
-
-## Next
-- Offline mode with open-source AI4Bharat IndicConformer, for exam halls with no internet.
-- More Indian languages (Hindi, Telugu, Kannada, Malayalam, Bengali, Marathi…); Tamil and English are done.
-- A locked kiosk mode for exam centres.
-- A pilot with a Tamil Nadu school for the visually impaired.
 
 ## Built with Wispr Flow
 - **In the product:** the Wispr Flow app is the student's voice input. The student holds the Wispr key, Wispr types the Tamil or English words, and Ezhuthu turns them into answers, commands and confirmations.

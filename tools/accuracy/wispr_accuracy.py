@@ -2,7 +2,7 @@
 spoken commands were understood. Nothing is invented: every number comes from your own session.
 
 1. Start the app, open http://localhost:3000/?debug=1 (debug keeps the words in the log), press E or T.
-2. Wait for question 1, say "question five" (the 2-mark question), then read every line of reference_<lang>.txt in order:
+2. Wait for question 1, say "question three" (the 2-mark question), then read every line of reference_<lang>.txt in order:
    A lines exactly as written, C lines as written. Answer the app's questions if it asks any ("no").
 3. Run:  python3 tools/accuracy/wispr_accuracy.py --lang en   (or ta)  [--session ID] [--data DIR]
    It reads the newest session's log (or --session) and writes tools/accuracy/results_<lang>.md.

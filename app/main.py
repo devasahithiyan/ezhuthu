@@ -53,7 +53,8 @@ from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, ma
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 BUILTIN_PAPERS = ROOT / "data" / "papers"
-SESSIONS = Path(os.environ.get("DATA_DIR", ROOT / "sessions"))
+# On Vercel the code folder is read-only: data goes to /tmp there (a demo; Docker keeps it in a volume)
+SESSIONS = Path(os.environ.get("DATA_DIR") or ("/tmp/ezhuthu" if os.environ.get("VERCEL") else ROOT / "sessions"))
 USER_PAPERS = SESSIONS / "_papers"
 USER_PAPERS.mkdir(parents=True, exist_ok=True)
 SID = re.compile(r"^[a-z0-9]{16}$")

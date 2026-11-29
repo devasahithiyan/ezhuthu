@@ -1,7 +1,7 @@
 {
   "title": "பத்தாம் வகுப்பு அறிவியல் — மாதிரித் தேர்வு",
   "title_en": "Class 10 Science — model exam",
-  "minutes": 30,
+  "minutes": 20,
   "sections": [
     {
       "id": "A",
@@ -34,26 +34,6 @@
       "section": "A",
       "type": "blank",
       "marks": 1,
-      "text_ta": "தாவரங்களில் ஒளிச்சேர்க்கை நடைபெறும் இடம் ________ ஆகும்.",
-      "text_en": "Photosynthesis in plants takes place in the ________.",
-      "key_terms": [
-        "பசுங்கணிகம்",
-        "குளோரோபிளாஸ்ட்",
-        "chloroplast"
-      ],
-      "accept": [
-        "chloroplast",
-        "chloroplasts",
-        "பசுங்கணிகம்",
-        "பசுங்கணிகங்கள்",
-        "குளோரோபிளாஸ்ட்"
-      ]
-    },
-    {
-      "id": "q2",
-      "section": "A",
-      "type": "blank",
-      "marks": 1,
       "text_ta": "நாம் உயிர்வாழ சுவாசிக்கும் வாயு ________.",
       "text_en": "The gas we breathe in to stay alive is ________.",
       "key_terms": [
@@ -69,7 +49,7 @@
       ]
     },
     {
-      "id": "q3",
+      "id": "q2",
       "section": "B",
       "type": "choose",
       "marks": 1,
@@ -102,39 +82,7 @@
       "correct": 0
     },
     {
-      "id": "q4",
-      "section": "B",
-      "type": "choose",
-      "marks": 1,
-      "text_ta": "நியூட்டனின் முதல் இயக்க விதி இதனுடன் தொடர்புடையது",
-      "text_en": "Newton's first law of motion is related to",
-      "options": [
-        {
-          "ta": "நிலைமம்",
-          "en": "inertia"
-        },
-        {
-          "ta": "ஈர்ப்பு",
-          "en": "gravity"
-        },
-        {
-          "ta": "உராய்வு",
-          "en": "friction"
-        },
-        {
-          "ta": "அழுத்தம்",
-          "en": "pressure"
-        }
-      ],
-      "key_terms": [
-        "நியூட்டன்",
-        "நிலைமம்",
-        "inertia"
-      ],
-      "correct": 0
-    },
-    {
-      "id": "q5",
+      "id": "q3",
       "section": "C",
       "type": "short",
       "marks": 2,
@@ -151,7 +99,7 @@
       ]
     },
     {
-      "id": "q6",
+      "id": "q4",
       "section": "D",
       "type": "long",
       "marks": 5,

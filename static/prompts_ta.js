@@ -105,8 +105,10 @@ export const P = {
     };
   },
   section: (sec, count, marks) => ({
-    ta: `${sec.title_ta}. ${count} கேள்விகள், ஒவ்வொன்றுக்கும் ${marks} மதிப்பெண்.`,
-    en: `${sec.title_en}. ${count} questions, ${marks} ${marks === 1 ? "mark" : "marks"} each.`,
+    ta: count === 1 ? `${sec.title_ta}. ஒரு கேள்வி, ${marks} மதிப்பெண்.`
+      : `${sec.title_ta}. ${count} கேள்விகள், ஒவ்வொன்றுக்கும் ${marks} மதிப்பெண்.`,
+    en: count === 1 ? `${sec.title_en}. One question, ${marks} ${marks === 1 ? "mark" : "marks"}.`
+      : `${sec.title_en}. ${count} questions, ${marks} ${marks === 1 ? "mark" : "marks"} each.`,
   }),
   chose: (k, o, last = false) => ({
     student: true,
