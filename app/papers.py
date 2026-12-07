@@ -52,7 +52,8 @@ NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "se
              "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
              "ஒரு": 1, "ஒன்று": 1, "இரண்டு": 2, "ரெண்டு": 2, "மூன்று": 3, "மூணு": 3, "நான்கு": 4,
              "நாலு": 4, "ஐந்து": 5, "அஞ்சு": 5, "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "ஒன்பது": 9,
-             "பத்து": 10, "பன்னிரண்டு": 12, "பதினைந்து": 15, "இருபது": 20}
+             "பத்து": 10, "பதினொன்று": 11, "பன்னிரண்டு": 12, "பதிமூன்று": 13, "பதினான்கு": 14,
+             "பதினைந்து": 15, "பதினாறு": 16, "பதினேழு": 17, "பதினெட்டு": 18, "பத்தொன்பது": 19, "இருபது": 20}
 NUM_RE = r"\d{1,3}(?:[.,]\d+)?|" + "|".join(sorted(NUM_WORDS, key=len, reverse=True))
 MARK_WORD = r"marks?|மதிப்பெண்[\w஀-௿]*|மார்க்[\w஀-௿]*"
 MARKS_RE = re.compile(rf"(?P<num>{NUM_RE})\s*(?:{MARK_WORD})", re.I)
@@ -74,7 +75,11 @@ FIELD_RE = re.compile(r"(?:^|(?<=[\s.,;!?]))(?:the\s+)?(" + "|".join(f"(?P<{k}>{
 IS_FIELD_RE = re.compile(r"((?:^|[.?!;,])\s*)(?:the\s+)?(" + "|".join(FIELDS.values()) + r")\s+(?:is|are)\s+", re.I)
 # a second question on the same line: ". Short, 2 marks: …" (only with a colon, to be safe)
 KIND_NC = re.sub(r"\?P<\w+>", "?:", KIND_RE)  # the same, without groups (for re.split)
-NEXT_Q_RE = re.compile(rf"(?<=[^\d\s][.?!।])\s+(?=(?:{KIND_NC})(?:[\s,]+(?:{NUM_RE})\s*(?:{MARK_WORD}))?\s*[:：])", re.I)
+NEXT_Q_RE = re.compile(rf"(?<=[.?!।])\s+(?=(?:{KIND_NC})(?:(?:[\s,]+(?:{NUM_RE})\s*(?:{MARK_WORD}))?\s*[:：]"
+                       rf"|[\s,.]+(?:{NUM_RE})\s*(?:{MARK_WORD})))", re.I)
+TA_W = "\\w\u0B80-\u0BFF"  # word characters, Tamil vowel signs included (Python's \\b stops at them)
+QNUM_RE = re.compile(rf"^(?:(?:question|q|கேள்வி)\s*(?:\d{{1,2}}|{'|'.join(NUM_WORDS)})(?![{TA_W}])\s*[.):,\-–]?"
+                     rf"|\d{{1,2}}\s*[.)])\s+", re.I)
 BLANK_WORD_RE = re.compile(r"_{2,}|\.{3,}|\bblank\b|கோடிட்ட\s*இடம்|கோடிட்ட\s*இடத்தில்|\bdash dash\b", re.I)
 LABEL_RE = re.compile(r"^\s*(?:option\s+)?\(?([a-fA-F]|[அஆஇஈஉஊ]|[1-6])\s*[).:]\s+")
 TA_LETTERS = "அஆஇஈஉஊஎஏ"
@@ -152,6 +157,8 @@ def _choice_index(ans: str, options: list, where: str):
     low = [o.casefold() for o in options]
     by_text = low.index(a.casefold()) if a.casefold() in low else None
     # options that are themselves letters or numbers ("3, 4, 5, 6"): "Answer: 4" means the option "4"
+    if by_text is None and by_label is not None and any(re.fullmatch(r"[\dA-Fa-f]", o.strip()) for o in options):
+        return None  # options that are numbers or letters: "3" must be one of them
     k = by_text if by_text is not None else by_label
     return k if k is not None and k < len(options) else None
 
@@ -171,12 +178,12 @@ def _question(line: str, lang: str, n: int) -> dict:
     kind, marks, body = h if h else ("short", None, line)
     if marks is not None and not 1 <= marks <= 100:
         raise PaperError(f"{where}: marks must be from 1 to 100")
-    if h is None and re.match(rf"^\s*(?:{MARK_WORD})\b", line, re.I):
+    if h is None and re.match(rf"^\s*(?:{MARK_WORD})(?![{TA_W}])", line, re.I):
         raise PaperError(f"{where}: say the number of marks, e.g. “Short, 2 marks: …”")
     text, f = _fields(body)
     if not text:
         raise PaperError(f"{where}: the question itself is missing")
-    if re.search(rf"\b(?:{MARK_WORD})\b", text.split(":")[0][:30], re.I) and h is not None and marks is None:
+    if re.search(rf"(?<![{TA_W}])(?:{MARK_WORD})(?![{TA_W}])", text.split(":")[0][:40], re.I) and marks is None:
         raise PaperError(f"{where}: I could not hear how many marks; say e.g. “2 marks”")
     q = {"type": kind, "marks": marks or DEFAULT_MARKS[kind]}
     missing_colon = lambda word: re.search(rf"\b{word}\b", text, re.I)
@@ -224,12 +231,12 @@ def _question(line: str, lang: str, n: int) -> dict:
 def _lines(text: str) -> list:
     out = []
     for raw in (text or "").splitlines():
-        for line in NEXT_Q_RE.split(raw.strip()):
-            line = line.strip()
+        # "1. ", "Q2) ", "Question 3: ", "Question one.", "கேள்வி 4 -" (removed before splitting, so
+        # "2. Choose: …" is not cut after "2.")
+        for line in NEXT_Q_RE.split(QNUM_RE.sub("", raw.strip())):
+            line = QNUM_RE.sub("", line.strip()).strip()
             if not line:
                 continue
-            # "1. ", "Q2) ", "Question 3: ", "கேள்வி 4 -"
-            line = re.sub(r"^(?:(?:question|q|கேள்வி)\s*\d{1,2}\s*[.):\-–]?|\d{1,2}\s*[.)])\s+", "", line, flags=re.I)
             if len(line) > MAX_LINE:
                 raise PaperError(f"line too long: {line[:40]}…")
             out.append(line)
@@ -254,13 +261,22 @@ def _sections(questions: list) -> list:
     """A new section each time the kind of question changes, in the teacher's order."""
     if not any(q.get("type") for q in questions):
         return []
+    runs = sum(1 for i, q in enumerate(questions) if i == 0 or q.get("type") != questions[i - 1].get("type"))
+    if runs > len(TA_LETTERS):  # kinds alternate a lot: one section per kind instead
+        order = list(dict.fromkeys(q.get("type") or "short" for q in questions))
+        secs = []
+        for i, k in enumerate(order):
+            ta, en = SECTION_TITLES[k]
+            secs.append({"id": "ABCDEFGH"[i], "type": k, "title_ta": f"பகுதி {TA_LETTERS[i]} — {ta}",
+                         "title_en": f"Section {'ABCDEFGH'[i]} — {en}"})
+        for q in questions:
+            q["section"] = "ABCDEFGH"[order.index(q.get("type") or "short")]
+        return secs
     secs = []
     for q in questions:
         k = q.get("type") or "short"
         if not secs or secs[-1]["type"] != k:
             i = len(secs)
-            if i >= len(TA_LETTERS):
-                raise PaperError("too many sections: group questions of the same kind together")
             ta, en = SECTION_TITLES[k]
             letter = "ABCDEFGH"[i]
             secs.append({"id": letter, "type": k, "title_ta": f"பகுதி {TA_LETTERS[i]} — {ta}",

@@ -814,7 +814,7 @@ def intent(body: TextIn):
         if split:  # "Ohm. Next question.": write "Ohm." first, then go on ("" = nothing to write)
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": None, "lead": split[0]}
-    if it is None and body.state == "answer" and body.qtype == "blank" and body.terms:
+    if it is None and body.state == "answer" and body.qtype == "blank":
         has_term = lambda txt: any(_contains([strip_clitic(w) for w in words(txt)], words(t[:80])) for t in body.terms)
         toks = body.text.split()
         for k in range(len(toks) - 1, 0, -1):  # "ஓம் அடுத்தது", "hundred finish exam": answer, then the command
@@ -824,7 +824,9 @@ def intent(body: TextIn):
                 continue  # "volt no ohm next": the correction belongs to the answer
             if ti and ti["intent"] != "goto" and ti.get("n") is not None:
                 continue  # a number belongs to the answer, not to "next"
-            if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and has_term(head):
+            # any short head (not only the expected word): the reply must never reveal whether a
+            # guess is right
+            if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and 0 < len(head.split()) <= 4:
                 return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
                         "choice": None, "lead": head.rstrip(",")}
         if has_term(body.text) and len(toks) <= 8 and near_command(body.text) is None:
@@ -1092,6 +1094,14 @@ def reader_ok(sid: str, k: str | None, pin: str | None):
     require_teacher(pin)
 
 
+def marks_visible(sid: str, pin: str | None) -> bool:
+    """Provisional marks (✓ / ✗) are for the teacher, and for the student only after submitting:
+    during the exam they would tell a student which guess is right."""
+    p = session_dir(sid) / "session.json"
+    finished = p.exists() and bool(read_json(p).get("finished"))
+    return finished or teacher_ok(pin)  # (a DEMO_OPEN install with no PIN shows them to everyone)
+
+
 def access_qs(k: str | None, pin: str | None) -> str:
     from urllib.parse import urlencode
     q = {x: y for x, y in (("k", k), ("pin", pin)) if y}
@@ -1114,6 +1124,8 @@ def download(sid: str, name: str, k: str | None = Query(None), ezpin: str | None
     reader_ok(sid, k, ezpin)
     if name not in ("answer_sheet.txt", "audit.jsonl", "utterances.jsonl"):
         raise HTTPException(404, "not found")
+    if name == "answer_sheet.txt" and not marks_visible(sid, ezpin):
+        raise HTTPException(403, "the answer sheet with provisional marks is available once the exam is submitted")
     p = session_dir(sid) / name
     if not p.exists():
         raise HTTPException(404, "not found")
@@ -1154,6 +1166,8 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
         return '<span class="norec">no recording</span>'
 
     marks_ = mark_objective(paper_, s["answers"], lang)
+    if not marks_visible(sid, ezpin):
+        marks_ = {"per": {}, "got": 0, "possible": 0, "unsure": 0}  # no ✓ / ✗ while the exam is open
     rows = []
     for sec in secs:
         qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]

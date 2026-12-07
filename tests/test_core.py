@@ -1115,3 +1115,31 @@ def test_model_answer_is_kept_for_the_teacher():
 def test_interleaved_kinds_keep_the_teacher_order():
     p = build_paper("T", None, "Blank: a is blank. Answer: x\nChoose: Q? Options: p, q. Answer: p\nBlank: b is blank. Answer: y", "en")
     assert [q["section"] for q in p["questions"]] == ["A", "B", "C"]
+
+
+# ---------------------------------------------------------------- round 30
+@pytest.mark.parametrize("text,expect", [
+    ("Blank, 1 mark: Gandhi was born in blank. Answer: 1869. Long, 5 marks: Write about him.", [("blank", 1), ("long", 5)]),
+    ("Short, 2 marks: Define Class 10. Long, 5 marks: Explain it.", [("short", 2), ("long", 5)]),
+    ("Question 1, blank, 1 mark. The gas is blank. Answer: oxygen.", [("blank", 1)]),
+    ("Question one. Blank, 1 mark: The gas is blank. Answer: oxygen", [("blank", 1)]),
+    ("கோடிட்ட இடம்: தலைநகரம் கோடிட்ட இடம். விடை: டெல்லி. சுருக்கமாக. இரண்டு மதிப்பெண். ஓம் விதி என்ன?", [("blank", 1), ("short", 2)]),
+    ("சுருக்கமாக, பதினொன்று மார்க்: ஓம் விதி", [("short", 11)]),
+])
+def test_round30_dictations(text, expect):
+    p = build_paper("T", None, text, "ta" if "விதி" in text else "en")
+    assert [(q["type"], q["marks"]) for q in p["questions"]] == expect
+    if expect[0][0] == "blank":
+        assert len(p["questions"][0]["accept"]) == 1
+
+
+@pytest.mark.parametrize("text", ["சுருக்கமாக, ஒன்றரை மார்க்: ஓம் விதி", "சுருக்கமாக, மார்க்: ஓம் விதி",
+                                  "Choose: Q? Options: 6, 7, 8, 9. Answer: 3"])
+def test_round30_errors(text):
+    with pytest.raises(PaperError):
+        build_paper("T", None, text, "ta")
+
+
+def test_many_alternating_kinds_still_save():
+    p = build_paper("T", None, "\n".join(["Blank: a is blank. Answer: x", "Choose: Q? Options: p, q. Answer: p"] * 5), "en")
+    assert len(p["questions"]) == 10 and len(p["sections"]) == 2

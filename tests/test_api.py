@@ -750,3 +750,28 @@ def test_student_never_gets_the_answer_key(client):
     r = c.post("/api/intent", json={"text": "oxygen next", "state": "answer", "qtype": "blank",
                                     "session_id": ses["id"], "qi": 0}).json()
     assert r["intent"]["intent"] == "next" and r["lead"] == "oxygen"
+
+
+def test_no_answer_oracle_for_blanks(client):
+    c, m = client
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "practice"}).json()
+    replies = []
+    for guess in ("oxygen", "nitrogen", "helium"):
+        r = c.post("/api/intent", json={"text": f"{guess} next", "state": "answer", "qtype": "blank",
+                                        "session_id": ses["id"], "qi": 0}).json()
+        replies.append((r["intent"], r.get("near_command"), (r.get("lead") or "").replace(guess, "X")))
+    assert replies[0] == replies[1] == replies[2]
+
+
+def test_marks_hidden_from_the_student_until_submitted(tmp_path, monkeypatch):
+    c, m = _locked_client(tmp_path, monkeypatch)
+    c.post("/api/teacher/pin", json={"pin": "246810"})
+    h = {"X-Teacher-Pin": "246810"}
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "practice"}, headers=h).json()
+    k = ses["token"]
+    body = {"id": ses["id"], "paper_id": "class10_science", "answers": [["oxygen"], [], [], []], "events": [], "q": 0}
+    c.post("/api/session", json=body, headers={"X-Session-Token": k})
+    sheet = c.get(f"/sheet/{ses['id']}", params={"k": k}).text
+    assert "✓" not in sheet and "Objective questions" not in sheet
+    assert c.get(f"/api/session/{ses['id']}/file/answer_sheet.txt", params={"k": k}).status_code in (403, 404)
+    assert "Objective" in c.get(f"/sheet/{ses['id']}", headers={"Cookie": "ezpin=246810"}).text  # the teacher sees them
