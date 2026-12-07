@@ -34,7 +34,7 @@ The bundled paper is laid out like a Class 10 board paper, in Tamil or English: 
 - **Choose the answer:** the student says the letter ("B", "option B", "ஆ", "பி"), the position ("the second one", "இரண்டாவது") or the option itself ("acid", "காரம்"), and can correct it ("no, I mean option A"). Anything else is asked again, never written. A new choice or blank answer replaces the old one.
 - **Short and long answers:** sentences, with read-back and editing as before.
 
-The student's screen and the teacher's answer paper show the paper with the answers **in handwriting**: words inside the blanks, the chosen option circled, sentences on ruled lines. Each answer line has its microphone recording beside it, and the audit check sits at the top. Teachers open submitted papers from the teacher page and can **print or save them as PDF**. Building new papers by dictation is **in development** (switched off unless `PAPER_BUILDER=1`).
+The student's screen and the teacher's answer paper show the paper with the answers **in handwriting**: words inside the blanks, the chosen option circled, sentences on ruled lines. Each answer line has its microphone recording beside it, and the audit check sits at the top. Teachers open submitted papers from the teacher page and can **print or save them as PDF**. Teachers can also **make their own papers by dictation** (below).
 
 ## Exam language: Tamil or English
 On the teacher page, pick **Exam language**. In an English exam every prompt, question, read-back and confirmation is in English, and English commands work the same way: "next question", "repeat the question", "read my answer", "how much time is left", "go to question three", "delete the last sentence", "change sentence two", "I am done". Replies like "yes", "sure", "go ahead", "no", "don't delete it", "not yet" are understood, and submitting still needs a plain yes. With a Groq key, any other wording ("can we move on to the next one") is understood too. The bundled paper has both Tamil and English text.
@@ -107,7 +107,13 @@ pip install -r requirements-dev.txt && python -m pytest
 
 **Teacher / invigilator (`/teacher`)**
 - Start an exam on the device: choose the paper, exam or practice mode, voice input (Wispr Flow app or Chrome speech), extra time, and the student's name.
-- **Build a paper by dictation (in development, off unless `PAPER_BUILDER=1`):** one question per line, `question | marks | key terms`, dictated with Wispr Flow. Key terms are passed to speech recognition when the optional Wispr Voice API is used.
+- **Make a question paper by voice** (teacher page, section 3; `PAPER_BUILDER=0` hides it). One question per line, dictated with Wispr Flow; start with the kind and marks, then a colon:
+  - `Blank, 1 mark: The gas we breathe in is blank. Answer: oxygen, ஆக்சிஜன்` (the word "blank" marks the blank; several accepted answers)
+  - `Choose: Which turns blue litmus red? Options: acid, base, salt, water. Answer: A` (answer by letter, அ/ஆ, number or the option's words)
+  - `Short, 2 marks: State Ohm's law. Key words: current, voltage, resistance`
+  - `Long, 5 marks: What is photosynthesis? Explain its steps.`
+  - Tamil: கோடிட்ட இடம் / தேர்ந்தெடு / சுருக்கமாக / விரிவாக, `2 மதிப்பெண்`, `தேர்வுகள்:`, `விடை:`, `முக்கியச் சொற்கள்:`.
+  Marks default to 1 / 1 / 2 / 5. Sections are made from the kinds of question, in order. "Check the paper" lists every question with its options, the correct one and the accepted answers, and names any mistake by question number ("question 3: say which option is right"). Saved papers can be loaded back, corrected and deleted; each exam keeps a copy of the paper it was taken on, so answer sheets never change afterwards. The older `question | marks | key terms` lines still work.
 - See all answer sheets with their audit status, and download the answer sheet and audit log.
 
 ## How it is built

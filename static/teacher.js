@@ -83,6 +83,13 @@ async function loadPapers(selectId) {
     sel.appendChild(o);
   }
   if (selectId) sel.value = selectId;
+  const ed = $("pedit");
+  if (ed) {
+    const keep = ed.value;
+    ed.length = 1;
+    for (const p of papers.filter((x) => x.by_teacher)) ed.add(new Option(p.title, p.id));
+    ed.value = [...ed.options].some((o) => o.value === keep) ? keep : "";
+  }
   updateHint();
 }
 
@@ -111,18 +118,63 @@ async function startExam() {
   }
 }
 
+// ---------------------------------------------------------------- paper builder
+const paperBody = () => ({
+  title: $("ptitle").value.trim() || "Untitled paper", lang: $("plang").value,
+  minutes: Number($("pminutes").value) || null, text: $("ptext").value,
+  replace: $("pedit").value || null,
+});
+function showLines(lines) {
+  const ol = $("pview");
+  ol.innerHTML = "";
+  for (const l of lines) {
+    const li = document.createElement("li");
+    li.textContent = l;
+    ol.appendChild(li);
+  }
+}
+async function checkPaper() {
+  $("pmsg").textContent = "";
+  try {
+    const r = await api("/api/papers/preview", paperBody());
+    showLines(r.lines);
+    $("pmsg").textContent = `Looks right: ${r.questions} questions, ${r.marks} marks. Read the list below, then Save.`;
+  } catch (e) { showLines([]); $("pmsg").textContent = "Please fix: " + e.message; }
+}
 async function savePaper() {
   $("pmsg").textContent = "";
   try {
-    const r = await api("/api/papers", {
-      title: $("ptitle").value, lang: $("plang").value, minutes: Number($("pminutes").value) || null, text: $("ptext").value,
-    });
-    $("pmsg").textContent = `Saved with ${r.questions} questions. It is now selected in step 1.`;
+    const r = await api("/api/papers", paperBody());
+    showLines(r.lines);
+    $("pmsg").textContent = `Saved: ${r.questions} questions. It is now selected in step 1.`;
     $("lang").value = $("plang").value;
     await loadPapers(r.id);
-  } catch (e) {
-    $("pmsg").textContent = "Not saved: " + e.message;
-  }
+    $("pedit").value = r.id;
+    $("pdelete").hidden = false;
+  } catch (e) { $("pmsg").textContent = "Not saved: " + e.message; }
+}
+async function editPaper() {
+  const id = $("pedit").value;
+  $("pdelete").hidden = !id;
+  $("pmsg").textContent = "";
+  showLines([]);
+  if (!id) { $("ptitle").value = $("ptext").value = $("pminutes").value = ""; return; }
+  try {
+    const d = await api(`/api/papers/${id}/source`);
+    $("ptitle").value = d.title; $("plang").value = d.lang; $("pminutes").value = d.minutes || ""; $("ptext").value = d.text;
+    $("pmsg").textContent = "Loaded. Change it, then Check and Save. Exams already taken keep the old version.";
+  } catch (e) { $("pmsg").textContent = "Could not load: " + e.message; }
+}
+async function deletePaper() {
+  const id = $("pedit").value;
+  if (!id || !confirm(`Delete the paper “${$("ptitle").value}”? Exams already taken on it are kept.`)) return;
+  try {
+    await api(`/api/papers/${id}`, undefined, "DELETE");
+    $("pedit").value = "";
+    await editPaper();
+    await loadPapers();
+    $("status-msg").textContent = "Paper deleted.";
+  } catch (e) { $("pmsg").textContent = "Not deleted: " + e.message; }
 }
 
 async function loadSessions() {
@@ -215,9 +267,13 @@ if ($("find")) $("find").addEventListener("input", () => {
 });
 $("export").addEventListener("click", backup);
 $("changepin").addEventListener("click", () => showSetPin(true));
-if ($("psave")) $("psave").addEventListener("click", savePaper); // paper builder: in development
+$("psave").addEventListener("click", savePaper);
+$("pcheck").addEventListener("click", checkPaper);
+$("pedit").addEventListener("change", editPaper);
+$("pdelete").addEventListener("click", deletePaper);
 fetch("/api/config").then((r) => r.json()).then((c) => {
   cfg = c;
   if (!cfg.teacher_pin && !cfg.demo_open) showSetPin();
+  if (!cfg.paper_builder) $("builder").hidden = true;
   return loadPapers().then(loadSessions);
 }).catch((e) => alert(e.message));

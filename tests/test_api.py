@@ -422,16 +422,16 @@ def test_mac_voice_listing(monkeypatch):
     assert tts.mac_voice("ta") == "Vani" and tts.mac_voice("en") == "Aman"
 
 
-def test_paper_builder_is_locked_by_default(tmp_path, monkeypatch):
+def test_paper_builder_can_be_switched_off(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("PAPER_BUILDER", "")
+    monkeypatch.setenv("PAPER_BUILDER", "0")
     for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN"):
         monkeypatch.setenv(k, "")
     import importlib
     import app.main as m
     importlib.reload(m)
     c = TestClient(m.app)
-    assert c.post("/api/papers", json={"title": "T", "text": "q"}).status_code == 403
+    assert c.post("/api/papers", json={"title": "T", "text": "q"}).status_code in (401, 403)
     assert [p["id"] for p in c.get("/api/papers").json()] == ["class10_science"]
     assert c.get("/api/config").json()["paper_builder"] is False
 
@@ -708,3 +708,29 @@ def test_lockout_counts_every_address(tmp_path, monkeypatch):
     with pytest.raises(m.HTTPException) as e:
         m.require_teacher("246810")
     assert e.value.status_code == 429
+
+
+def test_build_preview_save_edit_delete(client):
+    c, m = client
+    from tests.test_core import DICTATED_EN
+    body = {"title": "Unit test 1", "lang": "en", "minutes": 20, "text": DICTATED_EN}
+    r = c.post("/api/papers/preview", json=body).json()
+    assert r["questions"] == 4 and r["marks"] == 9 and "(correct)" in r["lines"][1]
+    assert not any(p["id"] == "unit-test-1" for p in c.get("/api/papers").json())  # preview saves nothing
+    pid = c.post("/api/papers", json=body).json()["id"]
+    assert "source" not in c.get(f"/api/papers/{pid}").json()  # students never get the dictated text
+    assert c.get(f"/api/papers/{pid}/source").json()["text"] == DICTATED_EN
+    # an exam taken on it keeps its own copy when the teacher edits or deletes the paper
+    ses = c.post("/api/setup", json={"paper_id": pid, "lang": "en", "mode": "practice"}).json()
+    h = {"X-Session-Token": ses["token"]}
+    edited = DICTATED_EN.replace("Answer: A", "Answer: B")
+    assert c.post("/api/papers", json={**body, "text": edited, "replace": pid}).json()["id"] == pid
+    load = c.get(f"/api/papers/{pid}").json()
+    assert load["questions"][1]["correct"] == 1
+    assert c.delete(f"/api/papers/{pid}").status_code == 200
+    got = c.get(f"/api/session/{ses['id']}", headers=h).json()
+    assert got["paper"]["questions"][1]["correct"] == 0
+    # the bundled paper can never be replaced or deleted
+    assert c.delete("/api/papers/class10_science").status_code == 404
+    assert c.post("/api/papers", json={**body, "replace": "class10_science"}).status_code == 404
+    assert c.post("/api/papers/preview", json={**body, "text": "Choose: X? Options: a, b"}).status_code == 400

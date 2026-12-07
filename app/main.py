@@ -53,7 +53,7 @@ def _load_local_env():
 _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
-from .papers import PaperError, build_paper, save_new_paper
+from .papers import PaperError, build_paper, describe, save_new_paper
 from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
@@ -308,13 +308,22 @@ def choices_for(paper_: dict, answers: list, lang: str) -> dict:
 
 def load_paper(paper_id: str) -> dict:
     d = read_json(paper_path(paper_id))
+    d.pop("source", None)  # the teacher's dictated text: only on the teacher's edit route
     d["id"] = paper_id
     return d
 
 
-# Building papers by dictation is in development: off unless PAPER_BUILDER=1. For now the school
-# uses the one bundled paper, in Tamil or English.
-PAPER_BUILDER = os.environ.get("PAPER_BUILDER", "").strip() == "1"
+def exam_paper(sid: str) -> dict:
+    """The paper exactly as it was when this exam started (a teacher may edit or delete theirs
+    later); older sessions without a copy use the paper by id."""
+    p = session_dir(sid) / "paper.json"
+    if p.exists():
+        return read_json(p)
+    return load_paper(load_setup(sid)["paper_id"])
+
+
+# Teachers build their own papers by dictation (on by default in the product; PAPER_BUILDER=0 hides it).
+PAPER_BUILDER = os.environ.get("PAPER_BUILDER", "1").strip() != "0"
 
 
 @app.get("/api/papers")
@@ -340,21 +349,66 @@ class PaperIn(BaseModel):
     lang: Literal["ta", "en"] = "ta"
     minutes: int | None = None
     text: str = Field(..., max_length=30_000)
+    replace: str | None = Field(None, max_length=60)  # id of a paper built here, to save over it
+
+
+def _builder(pin):
+    if not PAPER_BUILDER:
+        raise HTTPException(403, "building papers is switched off on this server (PAPER_BUILDER=0)")
+    require_teacher(pin)
+
+
+def _teacher_paper(paper_id: str) -> Path:
+    """Only papers built on this server can be edited or deleted, never the bundled ones."""
+    if not re.fullmatch(r"[a-z0-9_-]{1,60}", paper_id or "") or not (USER_PAPERS / f"{paper_id}.json").exists():
+        raise HTTPException(404, "no paper built here with that id")
+    return USER_PAPERS / f"{paper_id}.json"
+
+
+def _build(body: PaperIn) -> dict:
+    try:
+        return build_paper(body.title, body.minutes, body.text, body.lang)
+    except PaperError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/papers/preview")
+def preview_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """What the dictated text becomes, question by question, without saving it."""
+    _builder(x_teacher_pin or ezpin)
+    p = _build(body)
+    return {"lines": describe(p), "questions": len(p["questions"]), "marks": sum(q["marks"] for q in p["questions"])}
 
 
 @app.post("/api/papers")
 def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
-    """Teacher builds a paper from dictated text (one question per line). In development."""
-    if not PAPER_BUILDER:
-        raise HTTPException(403, "building papers is in development")
-    require_teacher(x_teacher_pin or ezpin)
-    try:
-        p = build_paper(body.title, body.minutes, body.text, body.lang)
-    except PaperError as e:
-        raise HTTPException(400, str(e))
+    """Teacher builds a paper from dictated text (one question per line; see app/papers.py)."""
+    _builder(x_teacher_pin or ezpin)
+    if body.replace:
+        _teacher_paper(body.replace)
+    p = _build(body)
     with LOCK:
-        pid = save_new_paper(USER_PAPERS, p)
-    return {"id": pid, "questions": len(p["questions"])}
+        pid = save_new_paper(USER_PAPERS, p, replace=body.replace)
+    return {"id": pid, "questions": len(p["questions"]), "lines": describe(p)}
+
+
+@app.get("/api/papers/{paper_id}/source")
+def paper_source(paper_id: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """The dictated text of a paper built here, so the teacher can correct it."""
+    _builder(x_teacher_pin or ezpin)
+    d = read_json(_teacher_paper(paper_id))
+    return {"id": paper_id, "title": d["title"], "lang": d.get("lang", "ta"), "minutes": d.get("minutes"),
+            "text": d.get("source", "")}
+
+
+@app.delete("/api/papers/{paper_id}")
+def delete_paper(paper_id: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """Remove a paper built here. Exams already taken on it keep their own copy of the questions."""
+    _builder(x_teacher_pin or ezpin)
+    path = _teacher_paper(paper_id)
+    with LOCK:
+        path.unlink()
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- sessions: setup + access
@@ -400,7 +454,7 @@ def finalize_if_over(cfg: dict):
             s.update(finished=dl, auto_submitted=True)
             write_json(p, s)
             (p.parent / "answer_sheet.txt").write_text(
-                render_text(load_paper(s["paper_id"]), s, load_utterances(cfg["id"])), encoding="utf-8")
+                render_text(exam_paper(cfg["id"]), s, load_utterances(cfg["id"])), encoding="utf-8")
 
 
 def start_clock(cfg: dict):
@@ -460,6 +514,7 @@ def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(No
     cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "readback": body.readback,
            "lang": body.lang, "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
            "created": time.time(), "token_hash": hash_token(token)}
+    write_json(d / "paper.json", paper_)
     write_json(d / "setup.json", cfg)
     return {**public(cfg), "token": token}
 
@@ -473,6 +528,7 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
     """Setup plus saved progress, so a reloaded tab resumes where it was (needs the session key)."""
     cfg = authorised(sid, x_session_token)
     out = public(cfg)
+    out["paper"] = exam_paper(sid)
     dl = deadline(cfg)
     out["seconds_left"] = max(0, round(dl - time.time())) if dl else None
     p = session_dir(sid) / "session.json"
@@ -480,7 +536,7 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
         s = read_json(p)
         out.update({k: s[k] for k in ("answers", "events", "finished", "q") if k in s})
         if "answers" in s:
-            out["choices"] = choices_for(load_paper(cfg["paper_id"]), s["answers"], cfg.get("lang", "ta"))
+            out["choices"] = choices_for(exam_paper(sid), s["answers"], cfg.get("lang", "ta"))
     return out
 
 
@@ -515,7 +571,7 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
                         "answered": sum(1 for a in s["answers"] if a), "total": len(s["answers"]),
                         "lang": cfg.get("lang", "ta")})
             try:
-                mk = mark_objective(load_paper(cfg["paper_id"]), s["answers"], cfg.get("lang", "ta"))
+                mk = mark_objective(exam_paper(cfg["id"]), s["answers"], cfg.get("lang", "ta"))
                 if mk["possible"]:
                     row["objective"] = f'{mk["got"]}/{mk["possible"]}' + (f' +{mk["unsure"]}?' if mk["unsure"] else '')
             except HTTPException:
@@ -927,7 +983,7 @@ def save_session(s: SessionIn, x_session_token: str | None = Header(None)):
         ensure_writable(cfg)
         if cfg["paper_id"] != s.paper_id:
             raise HTTPException(400, "paper does not match setup")
-        paper_ = load_paper(s.paper_id)
+        paper_ = exam_paper(s.id)
         if len(s.answers) != len(paper_["questions"]):
             raise HTTPException(400, "answer count does not match paper")
         if any(len(a) > 300 or any(len(t) > 3000 for t in a) for a in s.answers):
@@ -1045,7 +1101,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
         finalize_if_over(load_setup(sid))
     qs = access_qs(k, None)  # only the student's own key is carried in links, never the PIN
     s = load_saved(sid)
-    paper_ = load_paper(s["paper_id"])
+    paper_ = exam_paper(sid)
     utts = load_utterances(sid)
     lang = load_setup(sid).get("lang", "ta")
     e = html.escape

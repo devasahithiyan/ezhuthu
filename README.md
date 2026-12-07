@@ -56,6 +56,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Audit check:** the server keeps its own record of every word and replays the log; any sheet that does not match says "Audit check FAILED".
 - Print or save the paper as PDF; a list of all papers with status and objective score, a search by student, delete, and a one-click backup (ZIP) of every paper.
 - **A teacher PIN** set on first use; five wrong tries lock it for five minutes.
+- **Make a question paper by voice:** dictate fill-in-the-blank, choose-the-answer, short and long questions with their marks, answers and key words, in Tamil or English. "Check the paper" lists every question as students will get it before saving; papers can be edited or deleted later, and exams already taken keep the version they were taken on.
 
 **For whoever runs it**
 - One command, no keys: `docker compose up`. Optional free Groq key to understand any wording.
@@ -63,7 +64,6 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 
 ## What we will add
 - **More Indian languages:** Hindi, Telugu, Kannada, Malayalam, Bengali, Marathi. A language is a set of prompts, command words and a voice.
-- **Teachers build their own papers by dictation** with Wispr Flow (blanks, choices, short and long answers); the builder is written and switched off until it is finished.
 - **More subjects and papers:** Maths (spoken formulas), Social Science, languages; past board papers.
 - **Offline mode** with open-source speech recognition (AI4Bharat IndicConformer) for exam halls without internet.
 - **A locked kiosk mode** for exam centres, so the device can only run the exam.
@@ -71,7 +71,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **763 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
+- **781 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
 - **28 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".
 - **Optional AI:** with a free `GROQ_API_KEY`, any wording is understood ("can we move on?"); it never writes answer text, never submits, and answer content is never obeyed as a command. Without it, built-in rules cover the common phrasings. See `.env.example` for all optional keys, and the teacher PIN: set `TEACHER_PIN`, or let the first teacher create one on the teacher page. Until a PIN exists the teacher side is locked (a public demo can set `DEMO_OPEN=1` to leave it open).
@@ -84,5 +84,5 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 
 ## Built with Wispr Flow
 - **In the product:** the Wispr Flow app is the student's voice input. The student holds the Wispr key, Wispr types the Tamil or English words, and Ezhuthu turns them into answers, commands and confirmations.
-- **On the teacher side (in development):** teachers will dictate their own question papers with the Wispr Flow app.
+- **On the teacher side:** teachers dictate their own question papers with the Wispr Flow app, in Tamil or English ("Choose: … Options: acid, base, salt, water. Answer: A").
 - **While building:** requirements, prompts to the AI coding tool, this README and the pitch deck were dictated with Wispr Flow.

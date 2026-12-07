@@ -207,7 +207,7 @@ def test_malformed_events_do_not_crash():
 # ---------------------------------------------------------------- paper builder
 def test_parse_paper_text():
     qs = parse_paper_text("ஒளிச்சேர்க்கை என்றால் என்ன? | 2 | ஒளிச்சேர்க்கை, பச்சையம்\n\nஓம் விதி | 3\nநீர் சுழற்சி")
-    assert [q["marks"] for q in qs] == [2, 3, 1]
+    assert [q["marks"] for q in qs] == [2, 3, 2]  # a line with no kind or marks is a 2-mark short answer
     assert qs[0]["key_terms"] == ["ஒளிச்சேர்க்கை", "பச்சையம்"]
 
 
@@ -988,3 +988,58 @@ def test_flag_with_a_number():
 def test_stop_during_a_yes_no_changes_nothing(text):
     from app.scribe_core import confirm_reply
     assert confirm_reply(text, "delete")["reply"] == "no"
+
+
+DICTATED_EN = """Blank, 1 mark: The gas we breathe in to stay alive is blank. Answer: oxygen, ஆக்சிஜன் or பிராணவாயு
+2. Choose: Which turns blue litmus red? Options: A) acid, B) base, C) salt, D) water. Answer: A
+Short, 2 marks: State Ohm's law. Key words: current, voltage, resistance
+Long, five marks: What is photosynthesis? Explain its steps."""
+DICTATED_TA = """கோடிட்ட இடம்: நாம் உயிர்வாழ சுவாசிக்கும் வாயு கோடிட்ட இடம். விடை: ஆக்சிஜன்
+தேர்ந்தெடு, 1 மதிப்பெண்: நீல லிட்மஸ் தாளைச் சிவப்பாக மாற்றுவது. தேர்வுகள்: அமிலம், காரம், உப்பு, நீர். விடை: அமிலம்
+சுருக்கமாக, இரண்டு மதிப்பெண்: ஓம் விதியைக் கூறுக.
+விரிவாக, 5 மதிப்பெண்: ஒளிச்சேர்க்கை என்றால் என்ன? முக்கியச் சொற்கள்: பச்சையம், குளுக்கோஸ்"""
+
+
+@pytest.mark.parametrize("text,lang", [(DICTATED_EN, "en"), (DICTATED_TA, "ta")])
+def test_dictated_paper_has_all_four_kinds(text, lang):
+    p = build_paper("T", 30, text, lang)
+    qs = p["questions"]
+    assert [q["type"] for q in qs] == ["blank", "choose", "short", "long"]
+    assert [q["marks"] for q in qs] == [1, 1, 2, 5]
+    assert "________" in qs[0][f"text_{lang}"] and qs[0]["accept"][0] in ("oxygen", "ஆக்சிஜன்")
+    assert qs[1]["correct"] == 0 and len(qs[1]["options"]) == 4 and all(lang in o for o in qs[1]["options"])
+    assert [s["type"] for s in p["sections"]] == ["blank", "choose", "short", "long"]
+    assert all(q["section"] for q in qs) and p["source"] == text
+    from app.scribe_core import mark_objective
+    right = [["oxygen" if lang == "en" else "ஆக்சிஜன்"], ["acid" if lang == "en" else "அமிலம்"], [], []]
+    assert mark_objective(p, right, lang)["got"] == 2
+
+
+@pytest.mark.parametrize("text", [
+    "Choose: X? Options: a, b. Answer: c",          # answer not an option
+    "Choose: X? Options: a, b",                     # no answer
+    "Choose: X? Options: a. Answer: a",             # one option
+    "Choose: X? Options: a, a. Answer: a",          # same option twice
+    "Blank: The sky is blank.",                     # no answer for the blank
+    "Short: X? Options: a, b",                      # options on a written answer
+    "Long, 500 marks: X?",
+])
+def test_dictated_mistakes_are_named(text):
+    with pytest.raises(PaperError):
+        build_paper("T", None, text, "en")
+
+
+@pytest.mark.parametrize("answer,k", [("B", 1), ("option b", 1), ("2", 1), ("base", 1), ("ஆ", 1), ("D.", 3)])
+def test_choice_answer_by_letter_number_or_word(answer, k):
+    p = build_paper("T", None, f"Choose: Q? Options: acid, base, salt, water. Answer: {answer}", "en")
+    assert p["questions"][0]["correct"] == k
+
+
+def test_question_with_a_colon_is_not_a_header():
+    q = build_paper("T", None, "Explain the short circuit in this sentence: the wire melts.", "en")["questions"][0]
+    assert q["type"] == "short" and q["text_en"].startswith("Explain the short circuit")
+
+
+def test_blank_goes_at_the_end_when_not_said():
+    q = build_paper("T", None, "Blank: The SI unit of current is. Answer: ampere", "en")["questions"][0]
+    assert q["text_en"].endswith("________")

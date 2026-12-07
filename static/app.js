@@ -1492,7 +1492,7 @@ async function boot() {
   diag("session", { mode: ses.mode, input: ses.input, minutes: ses.minutes, resumed_events: (ses.events || []).length });
   S.mode = ses.mode;
   S.minutes = ses.minutes;
-  S.paper = await api(`/api/papers/${ses.paper_id}`);
+  S.paper = ses.paper || await api(`/api/papers/${ses.paper_id}`); // the copy taken when the exam started
   S.answers = ses.answers || S.paper.questions.map(() => []);
   S.history = S.paper.questions.map(() => []); // undo covers changes made in this tab
   S.cursor = S.paper.questions.map(() => 0);
