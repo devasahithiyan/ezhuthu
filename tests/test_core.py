@@ -935,3 +935,20 @@ def test_review23_choice_corrections(text, opts, want):
 
 def test_time_question_after_an_answer():
     assert split_trailing_command("chloroplast how much time left") == ("chloroplast", {"intent": "time", "n": None})
+
+
+# ---------------------------------------------------------------- flag / unflag / review
+@pytest.mark.parametrize("text,intent", [
+    ("flag this question", "flag"), ("Flag.", "flag"), ("ஃபிளாக்", "flag"), ("இந்த கேள்வியை குறியிடுங்க", "flag"),
+    ("unflag this question", "unflag"), ("unflag", "unflag"),
+    ("review", "review"), ("review my answers", "review"), ("சரிபார்", "review"),
+])
+def test_flag_review_commands(text, intent):
+    assert parse_intent(text, "answer")["intent"] == intent
+
+
+@pytest.mark.parametrize("text", [
+    "the flag of india", "let us review the experiment", "the answers are correct", "flag 2 is red",
+])
+def test_flag_review_words_inside_answers_are_answers(text):
+    assert parse_intent(text, "answer") is None

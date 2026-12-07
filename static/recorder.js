@@ -17,6 +17,14 @@ export class WavRecorder {
     this.chunks = [];
     this.recording = false;
     this.node.onaudioprocess = (e) => {
+      // loudness of every buffer, even while the app speaks: used to notice the student starting
+      // to talk over the app (barge-in). Nothing is kept from this.
+      if (this.onLevel) {
+        const d = e.inputBuffer.getChannelData(0);
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += d[i] * d[i];
+        this.onLevel(Math.sqrt(sum / (d.length / 4)));
+      }
       if (!this.recording || this.held) return; // held: the app itself is speaking
       this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
       if (this.rolling) {
@@ -125,7 +133,42 @@ function toBase64(buf) {
   return btoa(bin);
 }
 
-// Short audio cues so a blind user always knows the state without speech.
+// Short audio cues so a blind user always knows the state without speech. Each cue has its own
+// shape, so they are never confused: a rising pair means "saved", a falling pair "error", etc.
+const CUES = {
+  turn: [[520, 110]],                       // your turn to speak
+  received: [[660, 70], [660, 70]],         // the app heard you
+  saved: [[600, 80], [900, 120]],           // written into your answer (rising)
+  flag: [[880, 60], [880, 60], [880, 60]],  // question flagged for review
+  error: [[440, 120], [300, 180]],          // not understood / problem (falling)
+  warn: [[760, 90], [760, 90], [760, 220]], // time warning
+  done: [[523, 120], [659, 120], [784, 260]], // exam submitted (major chord)
+  tick: [[330, 35]],                        // still working
+};
+let cuesOn = true;
+export function setCues(on) { cuesOn = !!on; }
+export function cue(name) {
+  if (!cuesOn && name !== "turn") return; // the turn tone always plays: it is how the student knows to speak
+  const seq = CUES[name] || CUES.turn;
+  beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)();
+  let t = beepCtx.currentTime;
+  for (const [f, ms] of seq) {
+    tone(f, ms, t);
+    t += ms / 1000 + 0.05;
+  }
+}
+function tone(freq, ms, t) {
+  const o = beepCtx.createOscillator();
+  const g = beepCtx.createGain();
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.22, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+  o.connect(g).connect(beepCtx.destination);
+  o.start(t);
+  o.stop(t + ms / 1000 + 0.02);
+}
+
 let beepCtx;
 export function beep(freq = 880, ms = 120, times = 1) {
   beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)();

@@ -106,7 +106,7 @@ def claude_parse_command(text: str, n_sentences: int):
 # ---------------------------------------------------------------- Groq: understanding unsure phrases
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_INTENTS = ["start", "finish", "clear", "edit", "undo", "spell", "status", "time", "help", "readback", "repeat",
-                "slower", "faster", "prev", "next", "goto", "wait", "brief", "full"]
+                "slower", "faster", "prev", "next", "goto", "wait", "brief", "full", "flag", "unflag", "review"]
 
 GROQ_SYSTEM = """You help a BLIND Class 10 student who is writing an exam by voice, in Tamil or English
 (exam_language says which).
@@ -120,7 +120,9 @@ Situations:
   "let me answer this again", "பதிலை மாத்தணும்"), edit (wants to correct one sentence), undo, spell (spell a sentence), status (where am I),
   time (time left), help, readback (read my answer), repeat (read the question again), slower,
   faster, prev / next (question), goto (a question number), wait, brief (short read-backs from
-  now on), full (full read-backs from now on).
+  now on), full (full read-backs from now on), flag (mark this question to come back to it:
+  "flag this", "I'll come back to this", "இதை அப்புறம் பார்க்கணும்"), unflag (remove that mark),
+  review (go over unanswered and flagged questions before submitting).
   Science words like நிலை (state), படி (step), நேரம் (time), உதவி (help) inside a factual
   phrase are ANSWER TEXT. Only call it a command if the student is clearly talking TO THE APP.
   The words come from speech recognition, which often MIS-HEARS: judge by how the words SOUND.

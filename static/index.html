@@ -59,6 +59,8 @@
       <span class="dot"></span><strong id="state"></strong><span id="status-hint"></span>
     </div>
 
+    <ol id="dots" class="dots" aria-label="questions"></ol>
+
     <main class="exam">
       <section class="now">
         <p class="paper-title"><span id="paper-title"></span> <small id="paper-en"></small></p>
@@ -93,6 +95,19 @@
         <div id="done" class="done" hidden>
           <p>Exam submitted. <a id="sheet-link" href="#" target="_blank" rel="noopener">Open the answer paper</a>.</p>
         </div>
+        <details class="prefs" id="prefs">
+          <summary>Settings <small>(remembered on this computer)</small></summary>
+          <div class="pref-row"><span>Speaking speed</span>
+            <span class="stepper"><button id="pref-slower" type="button" aria-label="Slower">−</button>
+              <output id="pref-rate">1.0×</output>
+              <button id="pref-faster" type="button" aria-label="Faster">+</button></span></div>
+          <label class="pref-row"><span>Read back everything I say<small>Off = short confirmations (“brief”)</small></span>
+            <input id="pref-readback" type="checkbox"></label>
+          <label class="pref-row"><span>Sound cues<small>Saved, flagged, error, time warning</small></span>
+            <input id="pref-cues" type="checkbox"></label>
+          <label class="pref-row"><span>Stop the voice when I start speaking<small>Any key press always stops it</small></span>
+            <input id="pref-voice" type="checkbox"></label>
+        </details>
         <details class="cmds">
           <summary>Voice commands</summary>
           <div id="commands"></div>

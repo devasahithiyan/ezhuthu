@@ -6,7 +6,7 @@
 
 import { P, COMMAND_WORDS } from "./prompts_ta.js";
 import { Speaker, BrowserSTT } from "./voice.js";
-import { WavRecorder, beep } from "./recorder.js";
+import { WavRecorder, beep, cue, setCues } from "./recorder.js";
 import { diag, setSession, flush as flushDiag } from "./diag.js";
 
 const $ = (id) => document.getElementById(id);
@@ -41,7 +41,27 @@ const S = {
   appSpeech: [],
   lang: "ta", // exam language: "ta" or "en" (set by the teacher)
   choices: {}, // question index -> chosen option (for "choose" questions)
+  flags: new Set(), // 1-based question numbers the student flagged to come back to
+  prefs: loadPrefs(),
 };
+
+// ---------------------------------------------------------------- remembered settings
+// The student's own settings stay on this device across exams: speaking speed, short or full
+// read-backs, sound cues, and stopping the app by speaking.
+const PREFS_KEY = "ezhuthu:prefs";
+function loadPrefs() {
+  const d = { rate: 1.0, readback: null, cues: true, voiceInterrupt: true };
+  try { return { ...d, ...JSON.parse(localStorage.getItem("ezhuthu:prefs") || "{}") }; } catch (_) { return d; }
+}
+function savePref(k, v) {
+  S.prefs[k] = v;
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(S.prefs)); } catch (_) { /* private mode */ }
+  renderPrefs();
+}
+const emptyList = () => S.answers.map((a, i) => (a.length ? null : i + 1)).filter((x) => x !== null);
+function saveFlags() {
+  try { localStorage.setItem(`ezhuthu:${S.sid}:flags`, JSON.stringify([...S.flags])); } catch (_) { /* off */ }
+}
 
 // The question in the exam's language, and the line as it is spoken in that language.
 const qText = (q) => (S.lang === "en" ? q.text_en || q.text_ta : q.text_ta || q.text_en) || "";
@@ -85,7 +105,7 @@ async function api(path, body, timeoutMs = 15000, background = false) {
 let inflight = 0;
 setInterval(() => {
   if (inflight > 0 && !speaker.speaking && S.ready && S.state !== "finished" &&
-      Date.now() - (S.lastTurnTone || 0) > 3000) beep(330, 35);
+      Date.now() - (S.lastTurnTone || 0) > 3000) cue("tick");
 }, 3000);
 
 // ---------------------------------------------------------------- output
@@ -115,7 +135,7 @@ function scheduleTurnTone() {
   turnTimer = setTimeout(() => {
     if (S.ready && S.state !== "finished" && !S.busy && sayQueued === 0 && !speaker.speaking) {
       S.lastTurnTone = Date.now();
-      beep(520, 110);
+      cue("turn");
     }
   }, 700);
 }
@@ -124,6 +144,32 @@ function hush() {
   sayGen++;
   speaker.cancel();
 }
+
+// ---------------------------------------------------------------- interrupting the app
+// The student can stop the app talking at any time, without waiting for it to finish:
+// 1. any key press (Wispr's Ctrl+Win shortcut on Windows included; a Mac's fn key is not
+//    visible to browsers, so on a Mac the microphone does it);
+// 2. speaking: while the app talks, the microphone first learns how loud the app's own voice
+//    leaks into it, then stops the app when it hears something clearly louder for ~1/3 s.
+// "repeat" brings back anything that was cut off.
+function interrupt(how) {
+  if (!speaker.speaking && sayQueued === 0) return;
+  diag("barge_in", { how });
+  hush();
+}
+const barge = { n: 0, base: 0, loud: 0 };
+recorder.onLevel = (lvl) => {
+  if (!speaker.speaking || !S.prefs.voiceInterrupt) { barge.n = 0; barge.base = 0; barge.loud = 0; return; }
+  barge.n++;
+  if (barge.n <= 5) { barge.base = Math.max(barge.base, lvl); return; } // ~0.4 s: learn the leak
+  if (lvl > Math.max(barge.base * 4, 0.03)) barge.loud++;
+  else barge.loud = 0;
+  if (barge.loud >= 4) { barge.loud = 0; barge.n = 0; interrupt("voice"); }
+};
+document.addEventListener("keydown", (e) => {
+  if (!S.begun || e.repeat) return;
+  if (speaker.speaking || sayQueued > 0) interrupt("key:" + (e.key.length === 1 ? "char" : e.key));
+}, true);
 
 async function speakNow(line) {
   clearTimeout(turnTimer);
@@ -134,7 +180,8 @@ async function speakNow(line) {
   $("log").prepend(li);
   // remember what the app says for echo removal (see stripLeadingEcho), but never read-backs of
   // the student's own words: repeating your own sentence must not be mistaken for an echo
-  S.appSpeech.push(S.lang === "en" || !speaker.hasTamil ? line.en : line.ta);
+  // (practice prompts ask the student to repeat them, so they are never treated as echo either)
+  if (!line.noEcho) S.appSpeech.push(S.lang === "en" || !speaker.hasTamil ? line.en : line.ta);
   S.lastLineStudent = !!line.student;
   recorder.held = true; // do not keep the app's own voice in the student's recordings
   document.body.classList.add("speaking");
@@ -153,14 +200,14 @@ function setState(st) {
   S.state = st;
   const labels = S.lang === "en" ? {
     welcome: "Press any key to begin", answer: "Your turn: speak your answer", edit: "Say what to change",
-    payload: "Say the new words", confirm: "Say yes or no", finished: "Submitted",
+    payload: "Say the new words", confirm: "Say yes or no", finished: "Submitted", practice: "Practice: nothing is recorded",
   } : {
     welcome: "தொடங்க ஒரு விசையை அழுத்துங்கள்", answer: "உங்கள் முறை: விடையைச் சொல்லுங்கள்", edit: "என்ன மாற்ற வேண்டும்?",
-    payload: "புதிய சொற்களைச் சொல்லுங்கள்", confirm: "ஆமாம் அல்லது இல்லை", finished: "சமர்ப்பிக்கப்பட்டது",
+    payload: "புதிய சொற்களைச் சொல்லுங்கள்", confirm: "ஆமாம் அல்லது இல்லை", finished: "சமர்ப்பிக்கப்பட்டது", practice: "பயிற்சி: எதுவும் பதிவாகாது",
   };
   $("state").textContent = labels[st] || st;
   const key = S.input === "wispr-app" ? (platformKey() === "mac" ? "fn" : "Wispr key") : "space";
-  $("status-hint").textContent = ["answer", "payload", "confirm", "edit"].includes(st)
+  $("status-hint").textContent = ["answer", "payload", "confirm", "edit", "practice"].includes(st)
     ? (S.lang === "en" ? `hold ${key}, speak, let go` : `${key} விசையை அழுத்திப் பேசுங்கள்`) : "";
   document.body.dataset.state = st;
 }
@@ -193,7 +240,48 @@ function render() {
   }
   $("progress").textContent =
     `${S.answers.filter((a) => a.length).length}/${S.answers.length} answered`;
+  if (S.flags.has(S.q + 1)) $("qnum").append(Object.assign(document.createElement("span"),
+    { className: "flag-badge", textContent: S.lang === "en" ? "⚑ flagged" : "⚑ குறியிட்டது" }));
+  renderDots();
   renderPaper();
+}
+
+// One dot per question: filled = answered, ⚑ = flagged, ring = the question you are on.
+function renderDots() {
+  const ol = $("dots");
+  if (!ol || !S.paper) return;
+  ol.innerHTML = "";
+  S.paper.questions.forEach((_, i) => {
+    const li = document.createElement("li");
+    li.textContent = i + 1;
+    li.className = [S.answers[i] && S.answers[i].length ? "done" : "", S.flags.has(i + 1) ? "flagged" : "",
+      i === S.q && S.state !== "finished" ? "cur" : ""].filter(Boolean).join(" ");
+    li.title = `Question ${i + 1}${S.answers[i] && S.answers[i].length ? ", answered" : ", no answer yet"}${S.flags.has(i + 1) ? ", flagged" : ""}`;
+    ol.appendChild(li);
+  });
+}
+
+// The settings panel mirrors the spoken commands (slower / faster, brief / full) and adds the
+// two switches that have no voice command. Everything is remembered on this device.
+function renderPrefs() {
+  if (!$("pref-rate")) return;
+  $("pref-rate").textContent = `${speaker.rate.toFixed(1)}×`;
+  $("pref-readback").checked = S.readback !== "brief";
+  $("pref-cues").checked = !!S.prefs.cues;
+  $("pref-voice").checked = !!S.prefs.voiceInterrupt;
+}
+function wirePrefs() {
+  const step = (d) => { savePref("rate", speaker.adjust(d)); };
+  $("pref-slower").addEventListener("click", () => step(-0.2));
+  $("pref-faster").addEventListener("click", () => step(+0.2));
+  $("pref-readback").addEventListener("change", (e) => {
+    S.readback = e.target.checked ? "full" : "brief";
+    try { localStorage.setItem(`ezhuthu:${S.sid}:readback`, S.readback); } catch (_) { /* off */ }
+    savePref("readback", S.readback);
+  });
+  $("pref-cues").addEventListener("change", (e) => { setCues(e.target.checked); savePref("cues", e.target.checked); });
+  $("pref-voice").addEventListener("change", (e) => savePref("voiceInterrupt", e.target.checked));
+  renderPrefs();
 }
 
 // After submitting: the card becomes a summary; the filled paper stays below.
@@ -208,6 +296,7 @@ function renderFinished() {
   $("qopts").innerHTML = "";
   $("answer").innerHTML = "";
   $("progress").textContent = `${answered}/${total} answered`;
+  renderDots();
   renderPaper();
 }
 
@@ -298,7 +387,7 @@ async function saveNow(finished) {
       if (S.state !== "finished") await showFinished(null);
       return null;
     }
-    await say(P.saveError);
+    cue("error"); await say(P.saveError);
     return null;
   }
 }
@@ -465,11 +554,12 @@ async function takeUtterance() {
   S.echoRisk = false;
   text = kept;
   if (!text) return say(P.echoRemoved(removed));
-  beep(660, 70, 2); // received
+  cue("received");
   S.busy = true;
   $("busy").hidden = false;
   try {
-    S.lastAudio = await uploadCut();
+    if (S.state === "practice") { if (S.rolling) recorder.cut(); S.lastAudio = null; } // practice is never kept
+    else S.lastAudio = await uploadCut();
     if (removed) await say(P.echoRemoved(removed));
     await handle(text);
   } finally {
@@ -524,10 +614,10 @@ function stripLeadingEcho(text, appSpeech, minRun = 4) {
 async function handle(text) {
   $("heard").textContent = text || "—";
   if (!text || !text.trim()) {
-    await say(P.notHeard);
+    cue("error"); await say(P.notHeard);
     return;
   }
-  const handlers = { welcome: onWelcome, answer: onAnswer, edit: onEdit, payload: onPayload, confirm: onConfirm };
+  const handlers = { welcome: onWelcome, practice: onPractice, answer: onAnswer, edit: onEdit, payload: onPayload, confirm: onConfirm };
   try {
     await (handlers[S.state] || (() => {}))(text);
   } catch (e) {
@@ -540,7 +630,7 @@ async function intentOf(text) {
   const action = S.state === "confirm" && S.pending ? S.pending.kind : "";
   const q = S.paper ? S.paper.questions[S.q] : null;
   const r = await api("/api/intent", {
-    text, state: S.state, action, question: q ? qText(q) : "", lang: S.lang,
+    text, state: S.state === "practice" ? "answer" : S.state, action, question: q ? qText(q) : "", lang: S.lang,
     qtype: qType(q), options: optTexts(q),
     terms: q && qType(q) === "blank" ? [...(q.accept || []), ...(q.key_terms || [])].slice(0, 40) : [],
     pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
@@ -617,15 +707,15 @@ async function onAnswer(text, force = false) {
   const q = S.paper.questions[S.q];
   if (qType(q) === "choose") {
     // "B", "option B", "ஆ", "the second one", "acid": anything else is asked again, never written
-    if (S.lastChoice === null) return say(P.whichOption(q.options.length));
+    if (S.lastChoice === null) return cue("error"), say(P.whichOption(q.options.length));
     const k = S.lastChoice;
     const c = await record(text);
-    if (!c.sentences.length || !c.uid) return say(P.notHeard);
+    if (!c.sentences.length || !c.uid) return cue("error"), say(P.notHeard);
     writeOne(c);
     S.choices[S.q] = k;
     render();
     save();
-    return say(P.chose(k, q.options[k], S.q === S.paper.questions.length - 1));
+    return cue("saved"), say(P.chose(k, q.options[k], S.q === S.paper.questions.length - 1));
   }
   if (S.lastEdit && !force) return runEdit(S.lastEdit); // "கடைசி வாக்கியத்தை நீக்கு" said straight away
   if (S.lastNear === "chatter" && !force) {
@@ -640,12 +730,12 @@ async function onAnswer(text, force = false) {
   }
   // Not a command: it is answer text. The server cleans, guards and records it.
   const c = await record(text, qType(q) === "blank" ? "blank" : "text");
-  if (!c.sentences.length || !c.uid) return say(P.notHeard);
+  if (!c.sentences.length || !c.uid) return cue("error"), say(P.notHeard);
   if (oneAnswer(q)) {
     writeOne(c);
     render();
     save();
-    return say(P.filled(c.sentences.join(" "), S.q === S.paper.questions.length - 1));
+    return cue("saved"), say(P.filled(c.sentences.join(" "), S.q === S.paper.questions.length - 1));
   }
   snapshot(P.descAdded(c.sentences.join(" ")));
   const from = S.answers[S.q].length + 1;
@@ -656,6 +746,7 @@ async function onAnswer(text, force = false) {
   save();
   if (!c.guard_ok) await say(P.guardFallback);
   // full read-back by default (safest check of what Wispr heard); "சுருக்கமா" makes it short
+  cue("saved");
   await say(S.readback === "brief" ? P.added(from, c.sentences.length) : P.heard(c.sentences, from));
 }
 
@@ -750,16 +841,31 @@ async function command(it) {
     case "full":
       S.readback = it.intent;
       try { localStorage.setItem(`ezhuthu:${S.sid}:readback`, it.intent); } catch (_) { /* off */ }
+      savePref("readback", it.intent);
       diag("readback_mode", { mode: it.intent });
       return say(it.intent === "brief" ? P.brief : P.full);
     case "slower":
-      return say(P.speed(speaker.adjust(-0.2)));
-    case "faster":
-      return say(P.speed(speaker.adjust(+0.2)));
+    case "faster": {
+      const r = speaker.adjust(it.intent === "slower" ? -0.2 : +0.2);
+      savePref("rate", r);
+      return say(P.speed(r));
+    }
+    case "flag":
+    case "unflag": {
+      const k = S.q + 1;
+      if (it.intent === "unflag" && !S.flags.has(k)) return say(P.notFlagged(k));
+      if (it.intent === "flag") S.flags.add(k); else S.flags.delete(k);
+      saveFlags();
+      diag("flag", { q: k, on: it.intent === "flag" });
+      render();
+      return cue(it.intent === "flag" ? "flag" : "saved"), say(it.intent === "flag" ? P.flagged(k) : P.unflagged(k));
+    }
+    case "review":
+      return say(P.review(emptyList(), [...S.flags].sort((a, b) => a - b), n));
     case "finish":
       return askConfirm({ kind: "finish" },
-        P.confirmFinish(S.answers.filter((a) => a.length).length, n,
-          S.answers.map((a, i) => (a.length ? null : i + 1)).filter((x) => x !== null)));
+        P.confirmFinish(S.answers.filter((a) => a.length).length, n, emptyList(),
+          [...S.flags].sort((a, b) => a - b)));
     case "start":
       return say(P.alreadyStarted);
     default:
@@ -842,7 +948,7 @@ async function onPayload(text) {
     return say(P.cancelled);
   }
   const c = await record(text);
-  if (!c.sentences.length || !c.uid) return say(P.notHeard);
+  if (!c.sentences.length || !c.uid) return cue("error"), say(P.notHeard);
   const p = { ...S.pending, u: c.uid, sentences: c.sentences };
   const joined = c.sentences.join(" ");
   if (p.kind === "replace") return askConfirm(p, P.confirmReplace(p.n, joined));
@@ -1010,6 +1116,7 @@ async function showFinished(r) {
   $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
   $("done").hidden = false;
   const words = S.answers.flat().join(" ").split(/\s+/).filter(Boolean).length;
+  cue("done");
   await say(P.finished(words, r ? r.integrity.ok : true));
 }
 
@@ -1024,6 +1131,7 @@ setInterval(async () => {
   const warnAt = Math.min(5 * 60_000, (S.minutes || 0) * 60_000 / 2); // 5 min, or half of a short exam
   if (left <= warnAt && left > 0 && !S.warned && quiet) {
     S.warned = true; // spoken only while the student is quiet, so Wispr cannot type it
+    cue("warn");
     await say(P.timeWarn(Math.max(1, Math.ceil(left / 60_000))));
   }
   if (left <= 0 && !S.listening && !S.timeUpSaid) {
@@ -1148,7 +1256,66 @@ async function doBegin() {
   // no microphone recordings matters to the teacher, not the student: shown, not spoken
   if (S.noticeRecOff) showNote("Microphone access is off, so no recordings are kept. The exam works as normal.");
   S.starting = false;
+  if (!S.prefs.practiced) return offerPractice();
   return startExam();
+}
+
+// ---------------------------------------------------------------- practice round
+// Offered once per device, before the first exam. Runs only in this tab: nothing is recorded,
+// saved or sent as an answer, and the exam clock has not started. "skip" ends it at any step.
+const YES_RE = /^(yes|yeah|yep|ok|okay|sure|ஆமாம்|ஆமா|ஆம்|சரி|ஓகே|எஸ்)\b/i;
+const NO_RE = /^(no|nope|skip|later|வேண்டாம்|வேணாம்|இல்லை|இல்ல|ஸ்கிப்|நோ)\b/i;
+const SKIP_RE = /\b(skip|stop practice|start (the )?exam)\b|ஸ்கிப்|தேர்வைத் தொடங்கு|வேண்டாம்/i;
+
+async function offerPractice() {
+  S.practice = { step: 0, tries: 0 };
+  setState("practice");
+  diag("practice", { step: "offer" });
+  await say(P.practiceOffer);
+}
+
+async function endPractice(done) {
+  diag("practice", { step: done ? "done" : "skipped", at: S.practice ? S.practice.step : null });
+  S.practice = null;
+  savePref("practiced", true);
+  setState("welcome");
+  if (done) await say(P.practiceDone);
+  return startExam();
+}
+
+async function onPractice(raw) {
+  const text = raw.trim();
+  const pr = S.practice || { step: 0, tries: 0 };
+  if (pr.step === 0) {
+    if (YES_RE.test(text)) { pr.step = 1; pr.tries = 0; cue("saved"); return say(P.practiceSay); }
+    if (NO_RE.test(text) || SKIP_RE.test(text)) return endPractice(false);
+    return say(P.practiceOffer);
+  }
+  if (SKIP_RE.test(text)) return endPractice(false);
+  if (pr.step === 1) { // say a sentence: hear it read back
+    pr.step = 2; pr.tries = 0;
+    cue("saved");
+    await say({ student: true, ta: `நான் கேட்டது: ${text}`, en: `I heard: ${text}` });
+    return say(P.practiceDelete);
+  }
+  const it = await intentOf(text); // classified as if answering, so it behaves as in the exam
+  if (pr.step === 2) { // a command: delete the last sentence
+    const ok = (S.lastEdit && S.lastEdit.op === "delete") || (it && ["edit", "undo", "clear"].includes(it.intent));
+    if (ok || ++pr.tries >= 2) {
+      pr.step = 3; pr.tries = 0;
+      if (ok) cue("saved");
+      return say(ok ? P.practiceDeleteOk : P.practiceMoveOn), say(P.practiceRepeat);
+    }
+    cue("error");
+    return say(P.practiceTryDelete(text));
+  }
+  if (pr.step === 3) { // a question to the app: what was the question
+    const ok = it && ["repeat", "status", "help", "readback"].includes(it.intent);
+    if (ok || ++pr.tries >= 2) return endPractice(true);
+    cue("error");
+    return say(P.practiceTryRepeat);
+  }
+  return endPractice(false);
 }
 
 function showNote(text) {
@@ -1294,7 +1461,11 @@ async function boot() {
     $("wispr-how").textContent = "Hold your Wispr Flow key (fn on Mac) and speak English. In Wispr Flow settings: language English, styles and auto-edits off.";
   }
   S.readback = ses.readback === "brief" ? "brief" : "full";
+  if (S.prefs.readback) S.readback = S.prefs.readback; // the student's own choice beats the default
   try { S.readback = localStorage.getItem(`ezhuthu:${ses.id}:readback`) || S.readback; } catch (_) { /* off */ }
+  try { S.flags = new Set(JSON.parse(localStorage.getItem(`ezhuthu:${ses.id}:flags`) || "[]")); } catch (_) { S.flags = new Set(); }
+  speaker.rate = S.prefs.rate;
+  setCues(S.prefs.cues);
   document.body.dataset.input = S.input;
   S.sttMode = S.cfg.stt === "wispr-api" ? "wispr-api" : "browser";
   if (BrowserSTT.available()) S.browserStt = new BrowserSTT(S.lang === "en" ? "en-IN" : "ta-IN");
@@ -1318,6 +1489,7 @@ async function boot() {
   wireInput();
   wireWisprBox();
   wireReset();
+  wirePrefs();
   await speaker.ready;
   speaker.server = S.cfg.tts && S.cfg.tts !== "browser"; // Tamil audio made on the server
   if (speaker.server) {

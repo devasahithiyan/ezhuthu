@@ -63,7 +63,13 @@ pip install -r requirements-dev.txt && python -m pytest
   - நேரம் time left
   - மெதுவா / வேகமா slower / faster
   - உதவி help
-  - முடிஞ்சது finish
+  - குறியிடு / அன்ஃபிளாக் flag / unflag this question, to come back to it
+  - சரிபார் review: names unanswered and flagged questions
+  - முடிஞ்சது finish (also names any flagged question before asking yes or no)
+- **Stop the app talking:** press any key, or just start speaking (the microphone first learns how loud the app's own voice is, so it does not stop itself). "repeat" brings back anything cut off.
+- **Practice round:** the first time on a device, the app offers a one-minute practice before the exam: say a sentence and hear it read back, delete it by voice, ask for the question. Nothing in practice is recorded or saved, and the exam clock has not started. "skip" ends it.
+- **Settings remembered on the device:** speaking speed, full or short read-backs, sound cues, and stopping the voice by speaking. Spoken "slower", "faster", "brief", "full" are remembered too.
+- **Sound cues:** different short sounds for "your turn", received, saved, flagged, error, time warning and submitted.
 - **Editing:** say திருத்தம் (edit), then one of:
   - இரண்டாவது வாக்கியத்தை மாற்று (replace sentence 2)
   - கடைசி வாக்கியத்தை நீக்கு (delete the last sentence)

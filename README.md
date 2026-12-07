@@ -41,6 +41,10 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Fix anything by voice:** change or delete a sentence, add after it, undo, rewrite the whole answer ("I want to change my answer"); every change is read out and confirmed with yes or no.
 - **Speaks the way students talk:** corrections ("no wait, I mean oxygen", "base, no, acid"), answer + command in one breath ("Oxygen. Next question."), spoken Tamil forms (ஆக்சிஜன்தான், polite -ங்க), Tamil yes/no read the Tamil way (negation comes last: "நீக்காதீங்க" = don't delete).
 - **Never lost:** where am I, what was the question, how much time is left, read my answer, slower / faster, help.
+- **Come back later:** "flag this question", then "review" names every unanswered and flagged question; "I am done" names them too before asking yes or no.
+- **Stop the app talking at any time:** press any key, or just start speaking.
+- **A one-minute practice round** the first time, before the exam: nothing in it is recorded and the clock has not started.
+- **Settings remembered on the device:** speed, short or full read-backs, sound cues; distinct sounds for saved, flagged, error, time warning and submitted.
 - **Small talk is never written in** ("hello", "okay", "வணக்கம்") without asking; submitting needs a plain "yes", and "I am done" first names any unanswered question.
 - **Exam mode:** server-timed clock with compensatory extra time, a time warning and auto-submit; practice mode has no timer. Closing or reloading the tab resumes where it stopped.
 - **Natural Tamil and Indian-English voices**, and a large, high-contrast screen for low-vision students.
@@ -66,7 +70,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **716 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
+- **729 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
 - **25 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".
 - **Optional AI:** with a free `GROQ_API_KEY`, any wording is understood ("can we move on?"); it never writes answer text, never submits, and answer content is never obeyed as a command. Without it, built-in rules cover the common phrasings. See `.env.example` for all optional keys, and set `TEACHER_PIN` for real use (without it, answer sheets are open to anyone on the network).

@@ -50,12 +50,16 @@ export const P = {
     "<p><b>Move:</b> next question · previous question · question 5</p>" +
     "<p><b>Hear:</b> repeat · read my answer · time left · where am I</p>" +
     "<p><b>Fix:</b> delete the last sentence · change sentence 2 · undo · change my answer</p>" +
-    "<p><b>Speed:</b> slower · faster · brief · full</p><p><b>Finish:</b> I am done</p>",
+    "<p><b>Come back later:</b> flag this · unflag · review</p>" +
+    "<p><b>Speed:</b> slower · faster · brief · full</p><p><b>Finish:</b> I am done</p>" +
+    "<p><b>Stop the voice:</b> press any key, or just start speaking</p>",
   commandsHtmlTa: "<p><b>விடை:</b> நேரடியாகச் சொல்லுங்கள். தேர்வுக் கேள்விக்கு அ, ஆ, இ, ஈ.</p>" +
     "<p><b>நகர:</b> அடுத்த கேள்வி · முந்தைய கேள்வி · கேள்வி 5</p>" +
     "<p><b>கேட்க:</b> மறுபடி · என் பதிலைப் படி · நேரம் · நிலை</p>" +
     "<p><b>திருத்த:</b> கடைசி வாக்கியத்தை நீக்கு · இரண்டாவது வாக்கியத்தை மாற்று · பழையபடி · பதிலை மாத்தணும்</p>" +
-    "<p><b>வேகம்:</b> மெதுவா · வேகமா · சுருக்கமா · முழுசா</p><p><b>முடிக்க:</b> முடிஞ்சது</p>",
+    "<p><b>பின்னர் வர:</b> குறியிடு · அன்ஃபிளாக் · சரிபார்</p>" +
+    "<p><b>வேகம்:</b> மெதுவா · வேகமா · சுருக்கமா · முழுசா</p><p><b>முடிக்க:</b> முடிஞ்சது</p>" +
+    "<p><b>குரலை நிறுத்த:</b> ஏதேனும் விசையை அழுத்துங்கள், அல்லது பேசத் தொடங்குங்கள்</p>",
   examIntro: (title, n, minutes, mode) => ({
     ta: `${title}. மொத்தம் ${n} கேள்விகள்.` +
       (minutes ? ` நேரம் ${minutes} நிமிடங்கள். நேரம் முடிந்ததும் பதில்கள் தானாகச் சமர்ப்பிக்கப்படும்.` :
@@ -291,6 +295,49 @@ export const P = {
     ta: "மைக் அனுமதி கிடைக்காததால் பதிவுகள் சேமிக்கப்படாது. தேர்வு வழக்கம்போல் தொடரும்.",
     en: "Without microphone permission, recordings will not be kept. The exam continues as normal.",
   },
+  practiceOffer: {
+    ta: "தேர்வுக்கு முன் ஒரு நிமிடப் பயிற்சி வேண்டுமா? பயிற்சியில் சொல்வது எதுவும் தேர்வில் சேராது. ஆமாம் அல்லது வேண்டாம் என்று சொல்லுங்கள்.",
+    en: "Before the exam, would you like a one-minute practice? Nothing you say in practice goes into your exam. Say yes or no.",
+  },
+  practiceSay: {
+    noEcho: true,
+    ta: "சரி. ஒலிக்குப் பின், ஏதேனும் ஒரு வாக்கியம் சொல்லுங்கள். உதாரணம்: என் பெயர் ரவி. எப்போது வேண்டுமானாலும் 'ஸ்கிப்' என்று சொன்னால் தேர்வு தொடங்கும்.",
+    en: "OK. After the beep, say any sentence, for example: My name is Ravi. Say 'skip' at any time to start the exam.",
+  },
+  practiceDelete: {
+    noEcho: true,
+    ta: "இப்படித்தான் ஒவ்வொரு விடையும் படித்துக் காட்டப்படும். இப்போது சொல்லுங்கள்: கடைசி வாக்கியத்தை நீக்கு.",
+    en: "That is how every answer is read back to you. Now say: delete the last sentence.",
+  },
+  practiceTryDelete: (t) => ({
+    noEcho: true,
+    ta: `அதை விடையாக எடுத்துக்கொண்டேன். மீண்டும் முயலுங்கள்: கடைசி வாக்கியத்தை நீக்கு.`,
+    en: `I would have written that as an answer. Try again: delete the last sentence.`,
+  }),
+  practiceDeleteOk: {
+    noEcho: true,
+    ta: "சரி. தேர்வில், எதையும் மாற்றும் முன் ஆமாம் அல்லது இல்லை என்று கேட்பேன்.",
+    en: "Good. In the exam, I always ask yes or no before I change anything.",
+  },
+  practiceMoveOn: {
+    noEcho: true,
+    ta: "பரவாயில்லை. தேர்வில் 'உதவி' என்று சொன்னால் எல்லா கட்டளைகளையும் கேட்கலாம்.",
+    en: "That's fine. In the exam, say 'help' to hear all the commands.",
+  },
+  practiceRepeat: {
+    noEcho: true,
+    ta: "கடைசியாக, கேள்வியை மீண்டும் கேட்கச் சொல்லுங்கள்: என்ன கேள்வி?",
+    en: "Last one. Ask me to repeat the question: say, what was the question?",
+  },
+  practiceTryRepeat: {
+    noEcho: true,
+    ta: "மீண்டும் முயலுங்கள்: என்ன கேள்வி?",
+    en: "Try again: what was the question?",
+  },
+  practiceDone: {
+    ta: "நன்று, பயிற்சி முடிந்தது. நான் பேசும்போது ஏதேனும் விசையை அழுத்தினால் நிறுத்துவேன். இப்போது தேர்வு தொடங்குகிறது.",
+    en: "Well done, practice is over. Press any key while I am talking and I will stop. Your exam starts now.",
+  },
   yesNo: {
     ta: "'ஆமாம்' அல்லது 'இல்லை' என்று சொல்லுங்கள்.",
     en: "Please say 'yes' or 'no'.",
@@ -314,9 +361,9 @@ export const P = {
   }),
   help: (input) => ({
     ta: (input === "wispr-app" ? "விஸ்பர் விசையை அழுத்திப் பதிலைச் சொல்லுங்கள். " : "ஸ்பேஸ் பட்டனை அழுத்திப் பதிலைச் சொல்லுங்கள். ") +
-      "கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், பதிலை மாத்தணும், எழுத்துக்கூட்டு இரண்டு, சுருக்கமா, முழுசா, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, முடிஞ்சது.",
+      "கட்டளைகள்: மறுபடி, படி, நிலை, திருத்தம், பதிலை மாத்தணும், எழுத்துக்கூட்டு இரண்டு, சுருக்கமா, முழுசா, அடுத்த கேள்வி, முந்தைய கேள்வி, கேள்வி மூன்று, நேரம், மெதுவா, வேகமா, குறியிடு, சரிபார், முடிஞ்சது. நான் பேசும்போது ஏதேனும் விசையை அழுத்தினால் நிறுத்துவேன்.",
     en: (input === "wispr-app" ? "Hold the Wispr key and speak your answer. " : "Hold space and speak your answer. ") +
-      "Commands: repeat, read, status, edit, change my answer, spell 2, brief, full, next question, previous question, question 3, time, slower, faster, done.",
+      "Commands: repeat, read, status, edit, change my answer, spell 2, brief, full, next question, previous question, question 3, time, slower, faster, flag this, review, done. Press any key while I am talking to stop me.",
   }),
   status: (q, total, answered, sents, mins) => ({
     ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
@@ -338,15 +385,39 @@ export const P = {
     en: `There is no question ${n}. There are ${total} questions.`,
   }),
   speed: (r) => ({ ta: `வேகம் ${r}.`, en: `Speed ${r}.` }),
-  confirmFinish: (answered, total, empty = []) => {
+  confirmFinish: (answered, total, empty = [], flagged = []) => {
     const list = (xs, and) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + ` ${and} ` + xs[xs.length - 1] : String(xs[0]));
     return {
       ta: `${total} கேள்விகளில் ${answered} கேள்விகளுக்குப் பதில் சொல்லியுள்ளீர்கள். ` +
         (empty.length ? `கேள்வி ${list(empty, "மற்றும்")} க்கு இன்னும் விடை இல்லை. ` : "") +
+        (flagged.length ? `கேள்வி ${list(flagged, "மற்றும்")} குறியிடப்பட்டுள்ளது. ` : "") +
         "தேர்வை முடித்துச் சமர்ப்பிக்கவா?",
       en: `You have answered ${answered} of ${total} questions. ` +
         (empty.length ? `Question${empty.length > 1 ? "s" : ""} ${list(empty, "and")} ${empty.length > 1 ? "have" : "has"} no answer yet. ` : "") +
+        (flagged.length ? `You flagged question${flagged.length > 1 ? "s" : ""} ${list(flagged, "and")} to come back to. ` : "") +
         "Finish and submit the exam?",
+    };
+  },
+  flagged: (n) => ({
+    ta: `கேள்வி ${n} குறியிடப்பட்டது. பின்னர் திரும்ப வர 'சரிபார்' என்று சொல்லுங்கள்.`,
+    en: `Question ${n} flagged. Say 'review' later to come back to it.`,
+  }),
+  unflagged: (n) => ({ ta: `கேள்வி ${n} இன் குறி நீக்கப்பட்டது.`, en: `Flag removed from question ${n}.` }),
+  notFlagged: (n) => ({ ta: `கேள்வி ${n} குறியிடப்படவில்லை.`, en: `Question ${n} is not flagged.` }),
+  review: (empty, flagged, total) => {
+    const list = (xs, and) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + ` ${and} ` + xs[xs.length - 1] : String(xs[0]));
+    if (!empty.length && !flagged.length) return {
+      ta: `எல்லா ${total} கேள்விகளுக்கும் பதில் உள்ளது, எதுவும் குறியிடப்படவில்லை. முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்.`,
+      en: `All ${total} questions have an answer and none are flagged. Say 'I am done' to finish.`,
+    };
+    const first = [...empty, ...flagged].sort((a, b) => a - b)[0];
+    return {
+      ta: (empty.length ? `விடை இல்லாத கேள்வி: ${list(empty, "மற்றும்")}. ` : "") +
+        (flagged.length ? `குறியிட்ட கேள்வி: ${list(flagged, "மற்றும்")}. ` : "") +
+        `கேள்வி ${first} க்குச் செல்ல 'கேள்வி ${first}' என்று சொல்லுங்கள்.`,
+      en: (empty.length ? `No answer yet: question${empty.length > 1 ? "s" : ""} ${list(empty, "and")}. ` : "") +
+        (flagged.length ? `Flagged: question${flagged.length > 1 ? "s" : ""} ${list(flagged, "and")}. ` : "") +
+        `Say 'question ${first}' to go there.`,
     };
   },
   finished: (words, ok) => ({

@@ -270,3 +270,28 @@ body.pre-choose #chooser[hidden] { display: flex !important; }
 .reset { align-self: flex-start; font: inherit; font-size: .9rem; padding: 8px 14px; border-radius: 10px; cursor: pointer;
   background: transparent; color: var(--muted); border: 1.5px solid var(--line); }
 .reset:hover, .reset:focus-visible { color: var(--ink); border-color: var(--accent); }
+
+/* progress: one dot per question */
+.dots { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 22px 0; padding: 0; }
+.dots:empty { display: none; }
+.dots li { position: relative; width: 40px; height: 40px; padding: 0; margin: 0; font-size: 1rem; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 800; border: 2px solid var(--line); color: var(--muted); }
+.dots li.done { background: var(--ok); border-color: var(--ok); color: #0b1a10; }
+.dots li.cur { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent); color: var(--ink); }
+.dots li.done.cur { color: #0b1a10; }
+.dots li.flagged::after { content: "⚑"; position: absolute; top: -10px; right: -8px; font-size: .95rem; color: var(--accent); }
+.flag-badge { margin-left: 10px; padding: 1px 10px; border-radius: 999px; border: 2px solid var(--accent); font-size: .85rem; }
+/* settings */
+.prefs { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 10px 16px; }
+.prefs summary { cursor: pointer; font-weight: 700; }
+.prefs summary small { color: var(--muted); font-weight: 400; }
+.pref-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0;
+  border-top: 1px solid var(--line); cursor: pointer; }
+.pref-row:first-of-type { margin-top: 8px; }
+.pref-row small { display: block; color: var(--muted); font-size: .8rem; }
+.pref-row input[type="checkbox"] { width: 24px; height: 24px; accent-color: var(--accent); flex: none; }
+.stepper { display: inline-flex; align-items: center; gap: 8px; }
+.stepper button { width: 36px; height: 36px; border-radius: 10px; font: inherit; font-weight: 800; cursor: pointer;
+  background: transparent; color: var(--ink); border: 2px solid var(--line); }
+.stepper button:hover, .stepper button:focus-visible { border-color: var(--accent); }
+.stepper output { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }

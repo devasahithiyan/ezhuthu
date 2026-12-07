@@ -178,6 +178,9 @@ INTENT_WORDS = {
                "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க", "முடிக்கவும்", "சமர்ப்பிக்கவும்", "சமர்ப்பிக்க",
                "சமர்ப்பிக்கணும்", "சமர்ப்பிக்கிறேன்",
                "சப்மிட்", "finish", "submit", "done"},
+    "unflag": {"unflag", "அன்ஃபிளாக்", "அன்ப்ளாக்"},
+    "flag": {"flag", "ஃபிளாக்", "ப்ளாக்", "ஃப்ளாக்", "குறியிடு", "குறியிடுங்க", "குறியிடவும்"},
+    "review": {"review", "ரிவியூ", "ரிவ்யூ", "சரிபார்", "சரிபார்க்க", "சரிபார்க்கணும்"},
     "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit"},
     "undo": {"பழையபடி", "அன்டூ", "தவறு", "தவறா", "ஸ்கிராட்ச்", "undo", "scratch"},
     "spell": {"எழுத்துக்கூட்டு", "எழுத்துக்கூட்டி", "ஸ்பெல்", "spell"},
@@ -195,10 +198,10 @@ INTENT_WORDS = {
            "no", "cancel", "exit", "wrong"},
     "yes": {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay"},
 }
-PRIORITY = ["start", "brief", "full", "wait", "finish", "edit", "undo", "spell", "status", "time", "help", "readback",
+PRIORITY = ["start", "brief", "full", "wait", "finish", "unflag", "flag", "review", "edit", "undo", "spell", "status", "time", "help", "readback",
             "repeat", "slower", "faster", "prev", "next", "goto", "no", "yes"]
 FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ", "போகலாம்", "போய்", "please", "go", "to", "the",
-                "my", "answer", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
+                "my", "answer", "answers", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
                 "sentence", "வாக்கியம்", "வாக்கியத்தை", "கடைசி", "last", "காட்டு", "now", "இப்போ",
                 "இப்ப", "தயவுசெய்து", "a", "is", "of", "it", "this", "இந்த", "எவ்வளவு", "எத்தனை",
                 "இல்லை", "இல்ல",
@@ -219,10 +222,10 @@ COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
 # நேரம் = time, உதவி = help...). In answer mode they count as commands only when said with
 # command-ish words like "என் பதிலை", never with content words like இந்த / கடைசி / ஒரு / இல்லை.
-AMBIGUOUS_INTENTS = {"status", "readback", "time", "help", "wait", "repeat", "slower", "faster", "brief", "full"}
+AMBIGUOUS_INTENTS = {"status", "readback", "time", "help", "wait", "repeat", "slower", "faster", "brief", "full", "review"}
 STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட", "பதில்", "பதிலை", "பதிலைப்", "கேள்வி", "கேள்வியை", "கேள்விக்",
                   "கொஞ்சம்", "please", "இப்போ", "இப்ப", "எவ்வளவு", "எத்தனை", "மீதி", "சொல்லு", "சொல்லுங்கள்",
-                  "சொல்", "நான்", "இருக்கு", "my", "answer", "question", "how", "much", "left", "me", "the",
+                  "சொல்", "நான்", "இருக்கு", "my", "answer", "answers", "question", "how", "much", "left", "me", "the",
                   "காட்டு", "பேசு", "பேசுங்கள்", "பேசுங்க", "again", "once", "more", "என்ன",
                   # English: "how much time is left", "give me a minute", "say that again"
                   "is", "what", "i", "am", "need", "a", "give", "speak", "say", "that", "tell", "can",
