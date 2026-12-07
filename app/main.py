@@ -16,6 +16,8 @@ import secrets
 import threading
 import time
 import uuid
+import zipfile
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
 
@@ -428,6 +430,31 @@ def sessions(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cooki
                 pass
         rows.append(row)
     return rows[:200]
+
+
+@app.get("/api/export.zip")
+def export_all(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """A school's backup: every exam session (setup, answers, audit log, the server's record of
+    every word, the text answer sheet and the student's recordings) in one ZIP. Session keys
+    are never included."""
+    require_teacher(x_teacher_pin or ezpin)
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for d in sorted(SESSIONS.iterdir()):
+            if not (d / "setup.json").exists():
+                continue
+            cfg = read_json(d / "setup.json")
+            if cfg.get("mode") == "practice" and not (d / "session.json").exists():
+                continue
+            who = re.sub(r"[^\w-]+", "_", cfg.get("student") or "")[:40].strip("_")
+            base = time.strftime("%Y-%m-%d_%H%M", time.localtime(cfg.get("created", 0))) + "_" + (who or "student") + "_" + d.name
+            z.writestr(f"{base}/setup.json", json.dumps(public(cfg), ensure_ascii=False, indent=1))
+            for f in sorted(d.rglob("*")):
+                if f.is_file() and f.name != "setup.json":
+                    z.write(f, f"{base}/{f.relative_to(d).as_posix()}")
+    name = f"ezhuthu_answer_papers_{time.strftime('%Y-%m-%d')}.zip"
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------- utterances (server's own record)

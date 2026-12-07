@@ -96,7 +96,10 @@ async function loadSessions() {
   // submitted papers first, newest first
   rows.sort((a, b) => (b.finished ? 1 : 0) - (a.finished ? 1 : 0) || b.created - a.created);
   const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  for (const r of rows) {
+  const q = ($("find") ? $("find").value : "").trim().toLowerCase();
+  const shown = q ? rows.filter((r) => (r.student || "").toLowerCase().includes(q)) : rows;
+  if (!shown.length) tb.innerHTML = `<tr><td colspan='7'>No papers for “${q.replace(/[<&]/g, "")}”.</td></tr>`;
+  for (const r of shown) {
     const tr = document.createElement("tr");
     if (r.finished) tr.className = "done-row";
     const status = r.integrity === undefined ? "not started"
@@ -126,5 +129,6 @@ $("lang").addEventListener("change", () => loadPapers());
 $("mode").addEventListener("change", updateHint);
 $("extra").addEventListener("input", updateHint);
 $("start").addEventListener("click", startExam);
+if ($("find")) $("find").addEventListener("input", () => loadSessions().catch(() => {}));
 if ($("psave")) $("psave").addEventListener("click", savePaper); // paper builder: in development
 loadPapers().then(loadSessions).catch((e) => alert(e.message));

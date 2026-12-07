@@ -54,6 +54,10 @@
 
     <section class="card answers">
       <h2>2 · Answer papers <small class="hint">submitted papers appear here; open one to read, replay or print it</small></h2>
+      <div class="answers-tools">
+        <label>Find a student <input id="find" type="search" placeholder="name or roll number" autocomplete="off"></label>
+        <a id="export" class="btn" href="/api/export.zip" download>⬇ Back up all papers (ZIP)</a>
+      </div>
       <table>
         <thead><tr><th>Started</th><th>Student</th><th>Exam</th><th>Answered</th><th>Objective*</th><th>Status</th><th></th></tr></thead>
         <tbody id="rows"><tr><td colspan="7">Loading…</td></tr></tbody>

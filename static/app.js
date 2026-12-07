@@ -42,16 +42,23 @@ const S = {
   lang: "ta", // exam language: "ta" or "en" (set by the teacher)
   choices: {}, // question index -> chosen option (for "choose" questions)
   flags: new Set(), // 1-based question numbers the student flagged to come back to
-  prefs: loadPrefs(),
+  prefs: loadPrefs("ezhuthu:prefs"), // replaced by the student's own once the session is known
 };
 
 // ---------------------------------------------------------------- remembered settings
 // The student's own settings stay on this device across exams: speaking speed, short or full
-// read-backs, sound cues, and stopping the app by speaking.
-const PREFS_KEY = "ezhuthu:prefs";
-function loadPrefs() {
+// read-backs, sound cues, and stopping the app by speaking. School laptops are shared, so when
+// the teacher typed the student's name or roll number the settings belong to that student;
+// otherwise to the device.
+let PREFS_KEY = "ezhuthu:prefs";
+function loadPrefs(key = PREFS_KEY) {
   const d = { rate: 1.0, readback: null, cues: true, voiceInterrupt: true };
-  try { return { ...d, ...JSON.parse(localStorage.getItem("ezhuthu:prefs") || "{}") }; } catch (_) { return d; }
+  try { return { ...d, ...JSON.parse(localStorage.getItem(key) || "{}") }; } catch (_) { return d; }
+}
+function usePrefsFor(student) {
+  const who = (student || "").trim().toLowerCase().replace(/\s+/g, " ");
+  PREFS_KEY = who ? `ezhuthu:prefs:${who}` : "ezhuthu:prefs";
+  S.prefs = loadPrefs(PREFS_KEY);
 }
 function savePref(k, v) {
   S.prefs[k] = v;
@@ -1465,6 +1472,7 @@ async function boot() {
     $("wispr-how").textContent = "Hold your Wispr Flow key (fn on Mac) and speak English. In Wispr Flow settings: language English, styles and auto-edits off.";
   }
   S.readback = ses.readback === "brief" ? "brief" : "full";
+  usePrefsFor(ses.student);
   if (S.prefs.readback) S.readback = S.prefs.readback; // the student's own choice beats the default
   try { S.readback = localStorage.getItem(`ezhuthu:${ses.id}:readback`) || S.readback; } catch (_) { /* off */ }
   try { S.flags = new Set(JSON.parse(localStorage.getItem(`ezhuthu:${ses.id}:flags`) || "[]")); } catch (_) { S.flags = new Set(); }

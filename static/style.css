@@ -295,3 +295,10 @@ body.pre-choose #chooser[hidden] { display: flex !important; }
   background: transparent; color: var(--ink); border: 2px solid var(--line); }
 .stepper button:hover, .stepper button:focus-visible { border-color: var(--accent); }
 .stepper output { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* teacher: find a student, back up all papers */
+.answers-tools { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; justify-content: space-between; margin: 6px 0 12px; }
+.answers-tools label { flex: 1 1 220px; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 10px; border: 2px solid var(--accent); color: var(--ink);
+  text-decoration: none; font-weight: 700; }
+.btn:hover, .btn:focus-visible { background: var(--accent); color: var(--bg); }

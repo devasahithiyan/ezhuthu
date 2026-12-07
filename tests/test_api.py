@@ -584,3 +584,24 @@ def test_groq_chatter_never_holds_back_an_answer_sentence(client, monkeypatch):
     monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: {"kind": "chatter"})
     r = c.post("/api/intent", json={"text": "Read the meter to find the current.", "state": "answer"}).json()
     assert r["near_command"] is None and r["intent"] is None
+
+
+def test_backup_zip_has_every_paper_and_no_session_keys(client, monkeypatch):
+    import io
+    import zipfile
+    c, m = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "Oxygen")
+    save(c, sid, h, [u["sentences"]] + [[]] * (N_Q - 1), [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    setup(c)  # an unused practice tab is not a paper
+    r = c.get("/api/export.zip")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    names = z.namelist()
+    assert {n.split("/")[0] for n in names} == {n.split("/")[0] for n in names if sid in n}
+    assert any(n.endswith("session.json") for n in names) and any(n.endswith("utterances.jsonl") for n in names)
+    blob = b"".join(z.read(n) for n in names)
+    assert b"token_hash" not in blob and h["X-Session-Token"].encode() not in blob
+    monkeypatch.setattr(m, "TEACHER_PIN", "4321")
+    assert c.get("/api/export.zip").status_code == 401
+    assert c.get("/api/export.zip", headers={"X-Teacher-Pin": "4321"}).status_code == 200
