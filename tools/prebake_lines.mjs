@@ -32,4 +32,12 @@ for (const [k, v] of Object.entries(P)) if (v && typeof v === "object" && typeof
 for (let i = 1; i <= 12; i++) add({ ta: `வாக்கியம் ${i}:`, en: `Sentence ${i}:` });
 add(P.heard(["."], 1));
 for (let i = 1; i <= 8; i++) add(P.added(i, 1));
+for (let i = 1; i <= n; i++) { add(P.flagged(i)); add(P.unflagged(i)); add(P.notFlagged(i)); }
+// review and finish lines for every combination of unanswered / flagged questions (small papers)
+const subsets = (xs) => xs.reduce((acc, x) => acc.concat(acc.map((s) => [...s, x])), [[]]);
+const qs = paper.questions.map((_, i) => i + 1);
+if (n <= 6) for (const empty of subsets(qs)) for (const flagged of subsets(qs)) {
+  add(P.review(empty, flagged, n));
+  add(P.confirmFinish(n - empty.length, n, empty, flagged));
+}
 console.log(JSON.stringify({ ta: [...out.ta], en: [...out.en] }));
