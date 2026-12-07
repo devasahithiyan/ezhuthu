@@ -724,13 +724,29 @@ def test_build_preview_save_edit_delete(client):
     ses = c.post("/api/setup", json={"paper_id": pid, "lang": "en", "mode": "practice"}).json()
     h = {"X-Session-Token": ses["token"]}
     edited = DICTATED_EN.replace("Answer: A", "Answer: B")
-    assert c.post("/api/papers", json={**body, "text": edited, "replace": pid}).json()["id"] == pid
-    load = c.get(f"/api/papers/{pid}").json()
-    assert load["questions"][1]["correct"] == 1
+    r = c.post("/api/papers", json={**body, "text": edited, "replace": pid}).json()
+    assert r["id"] == pid and "B) base (correct)" in r["lines"][1]
+    assert m.load_paper(pid)["questions"][1]["correct"] == 1
     assert c.delete(f"/api/papers/{pid}").status_code == 200
-    got = c.get(f"/api/session/{ses['id']}", headers=h).json()
-    assert got["paper"]["questions"][1]["correct"] == 0
+    assert c.get(f"/api/session/{ses['id']}", headers=h).status_code == 200
+    assert m.exam_paper(ses["id"])["questions"][1]["correct"] == 0  # marked on the paper as it was
     # the bundled paper can never be replaced or deleted
     assert c.delete("/api/papers/class10_science").status_code == 404
     assert c.post("/api/papers", json={**body, "replace": "class10_science"}).status_code == 404
     assert c.post("/api/papers/preview", json={**body, "text": "Choose: X? Options: a, b"}).status_code == 400
+
+
+def test_student_never_gets_the_answer_key(client):
+    c, m = client
+    p = c.get("/api/papers/class10_science").json()
+    for q in p["questions"]:
+        assert "correct" not in q and "accept" not in q and "model_answer" not in q
+        if q["type"] == "blank":
+            assert "key_terms" not in q
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "practice"}).json()
+    got = c.get(f"/api/session/{ses['id']}", headers={"X-Session-Token": ses["token"]}).json()
+    assert "correct" not in got["paper"]["questions"][1] and "accept" not in got["paper"]["questions"][0]
+    # the server still knows the blank's words: "ohm next" style splitting keeps working
+    r = c.post("/api/intent", json={"text": "oxygen next", "state": "answer", "qtype": "blank",
+                                    "session_id": ses["id"], "qi": 0}).json()
+    assert r["intent"]["intent"] == "next" and r["lead"] == "oxygen"

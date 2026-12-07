@@ -1,4 +1,5 @@
 """Tests for the no-network core: guard, intents, edit parser, audit replay, paper builder."""
+import re
 import json
 from pathlib import Path
 
@@ -1043,3 +1044,74 @@ def test_question_with_a_colon_is_not_a_header():
 def test_blank_goes_at_the_end_when_not_said():
     q = build_paper("T", None, "Blank: The SI unit of current is. Answer: ampere", "en")["questions"][0]
     assert q["text_en"].endswith("________")
+
+
+# ---------------------------------------------------------------- round 29: how teachers really dictate
+@pytest.mark.parametrize("text,kind,marks", [
+    ("Question 1: Fill in the blank, 1 mark: the gas is blank. Answer: oxygen", "blank", 1),
+    ("Blank. one mark. The gas is blank. Answer: oxygen", "blank", 1),
+    ("Short, fifteen marks: Define x.", "short", 15),
+    ("Choose the correct answer, 1 mark: Q? Options: a1, b1. Answer: b1", "choose", 1),
+    ("2 marks: Define force.", "short", 2),
+    ("கேள்வி 3 - விரிவாக, ஐந்து மதிப்பெண்கள்: ஒளிச்சேர்க்கை என்றால் என்ன?", "long", 5),
+])
+def test_headers_as_teachers_say_them(text, kind, marks):
+    q = build_paper("T", None, text, "ta" if "கேள்வி" in text else "en")["questions"][0]
+    assert (q["type"], q["marks"]) == (kind, marks)
+    assert not re.match(r"(?i)question|கேள்வி \d", q["text_en"] or q["text_ta"])
+
+
+@pytest.mark.parametrize("text", [
+    "Name the long river of India: the Ganga",
+    "Write a short note on: Photosynthesis",
+    "Long ago, people lived in caves. Describe their life.",
+    "Short: Which answer is correct for this?",
+])
+def test_kind_words_inside_a_question_are_not_headers(text):
+    q = build_paper("T", None, text, "en")["questions"][0]
+    assert q["type"] == "short" and q["marks"] == 2
+    assert q["text_en"].split()[-1].rstrip(".?") in text
+
+
+def test_two_questions_on_one_line_are_split():
+    qs = build_paper("T", None, "Blank, 1 mark: x is blank. Answer: y. Short, 2 marks: Define z.", "en")["questions"]
+    assert [(q["type"], q["marks"]) for q in qs] == [("blank", 1), ("short", 2)]
+    assert qs[0]["accept"] == ["y"]
+
+
+@pytest.mark.parametrize("text", [
+    "Short, 1.5 marks: Define x.",
+    "Short, marks: Define x.",
+    "Blank 1 mark The gas is blank Answer oxygen",   # no colon after Answer: an error, never silent
+    "Blank: x is blank. Options: a, b. Answer: a",
+    "Choose, 1 mark: Q? Answer: A",
+])
+def test_unclear_dictation_is_an_error_not_a_guess(text):
+    with pytest.raises(PaperError):
+        build_paper("T", None, text, "en")
+
+
+@pytest.mark.parametrize("text,k", [
+    ("Choose: Which? Options: 3, 4, 5, 6. Answer: 4", 1),       # the option "4", not option D
+    ("Choose: Which? Options: B, A. Answer: A", 1),
+    ("Choose: Q? Options are acid, base, salt. The answer is base", 1),
+    ("தேர்ந்தெடு, ஒரு மார்க்: கேள்வி? ஆப்ஷன்ஸ்: அமிலம், காரம். ஆன்சர்: ஆ", 1),
+])
+def test_choice_answers_as_said(text, k):
+    q = build_paper("T", None, text, "ta" if "தேர்" in text else "en")["questions"][0]
+    assert q["correct"] == k
+
+
+def test_oxford_and_is_not_part_of_an_option():
+    q = build_paper("T", None, "Choose: Q? Options: acid, base, salt, and water. Answer: A", "en")["questions"][0]
+    assert [o["en"] for o in q["options"]] == ["acid", "base", "salt", "water"]
+
+
+def test_model_answer_is_kept_for_the_teacher():
+    q = build_paper("T", None, "Short, 2 marks: State Ohm's law. Model answer: V equals I R.", "en")["questions"][0]
+    assert q["model_answer"] == "V equals I R." and q["text_en"] == "State Ohm's law."
+
+
+def test_interleaved_kinds_keep_the_teacher_order():
+    p = build_paper("T", None, "Blank: a is blank. Answer: x\nChoose: Q? Options: p, q. Answer: p\nBlank: b is blank. Answer: y", "en")
+    assert [q["section"] for q in p["questions"]] == ["A", "B", "C"]

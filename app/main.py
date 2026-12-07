@@ -313,6 +313,22 @@ def load_paper(paper_id: str) -> dict:
     return d
 
 
+ANSWER_KEYS = ("accept", "correct", "model_answer")
+
+
+def public_paper(d: dict) -> dict:
+    """The paper as the student's browser gets it: no correct options, accepted blank answers or
+    model answers (a sighted classmate could read them). Marking uses the server's own copy."""
+    out = {k: v for k, v in d.items() if k != "source"}
+    out["questions"] = []
+    for q in d["questions"]:
+        q = {k: v for k, v in q.items() if k not in ANSWER_KEYS}
+        if q.get("type") == "blank":
+            q.pop("key_terms", None)  # a blank's key terms are its answers
+        out["questions"].append(q)
+    return out
+
+
 def exam_paper(sid: str) -> dict:
     """The paper exactly as it was when this exam started (a teacher may edit or delete theirs
     later); older sessions without a copy use the paper by id."""
@@ -341,7 +357,7 @@ def papers():
 
 @app.get("/api/papers/{paper_id}")
 def paper(paper_id: str):
-    return load_paper(paper_id)
+    return public_paper(load_paper(paper_id))
 
 
 class PaperIn(BaseModel):
@@ -528,7 +544,7 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
     """Setup plus saved progress, so a reloaded tab resumes where it was (needs the session key)."""
     cfg = authorised(sid, x_session_token)
     out = public(cfg)
-    out["paper"] = exam_paper(sid)
+    out["paper"] = public_paper(exam_paper(sid))
     dl = deadline(cfg)
     out["seconds_left"] = max(0, round(dl - time.time())) if dl else None
     p = session_dir(sid) / "session.json"
@@ -609,6 +625,9 @@ def export_all(days: int = Query(0, ge=0, le=3650), x_teacher_pin: str | None = 
 def _write_backup(path: str, days: int):
     since = time.time() - days * 86400 if days else 0
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        if USER_PAPERS.exists():  # the papers teachers made here (each exam also has its own copy)
+            for f in sorted(USER_PAPERS.glob("*.json")):
+                z.write(f, f"_question_papers_made_here/{f.name}")
         for d in sorted(SESSIONS.iterdir()):
             if not (d / "setup.json").exists():
                 continue
@@ -669,6 +688,8 @@ class TextIn(BaseModel):
     qtype: Literal["blank", "choose", "short", "long"] = "short"  # the current question's type
     options: list[str] = Field(default_factory=list, max_length=6)  # its options, for "choose"
     terms: list[str] = Field(default_factory=list, max_length=40)  # a blank's expected words and key terms
+    session_id: str | None = Field(None, max_length=40)  # with qi: the server looks the blank's words up itself
+    qi: int | None = Field(None, ge=0, le=100)
 
 
 class CleanIn(BaseModel):
@@ -776,6 +797,13 @@ def intent(body: TextIn):
     it can turn a "did you mean…?" into plain answer text, run a harmless command, or name the
     right command for the "did you mean" question. It never writes or changes answer text, and
     it can never submit the exam."""
+    if body.session_id and body.qi is not None and body.qtype == "blank" and not body.terms:
+        try:
+            qs = exam_paper(body.session_id)["questions"]
+            if body.qi < len(qs):
+                body.terms = [*qs[body.qi].get("accept", []), *qs[body.qi].get("key_terms", [])][:40]
+        except HTTPException:
+            pass
     it = parse_intent(body.text, body.state)
     if (it and it["intent"] == "flag" and it["n"] is None and body.state == "answer" and body.qtype == "blank"
             and not re.search(r"\b(this|it|question)\b|இந்த|இதை|இதைக்|கேள்வி", body.text.lower())):

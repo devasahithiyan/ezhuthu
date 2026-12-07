@@ -687,7 +687,7 @@ async function intentOf(text) {
   const r = await api("/api/intent", {
     text, state: S.state === "practice" ? "answer" : S.state, action, question: q ? qText(q) : "", lang: S.lang,
     qtype: qType(q), options: optTexts(q),
-    terms: q && qType(q) === "blank" ? [...(q.accept || []), ...(q.key_terms || [])].slice(0, 40) : [],
+    session_id: S.sid || null, qi: S.q, // the server knows the blank's expected words; the browser never gets them
     pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
   });
   S.lastNear = r.near_command;
@@ -741,7 +741,8 @@ async function askQuestion() {
   if (sec && S.lastSection !== sec.id) {
     // entering a new section: say its heading once ("Section B — Choose the correct answer")
     const inSec = S.paper.questions.filter((x) => x.section === sec.id);
-    await say(P.section(sec, inSec.length, q.marks));
+    const same = inSec.every((x) => x.marks === inSec[0].marks);
+    await say(P.section(sec, inSec.length, same ? inSec[0].marks : null, inSec.reduce((t, x) => t + x.marks, 0)));
   }
   S.lastSection = sec ? sec.id : null;
   await say(P.question(i + 1, q, S.input));

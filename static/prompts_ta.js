@@ -108,10 +108,13 @@ export const P = {
       en: `Question ${i}. ${endMark(blankEn(q.text_en))}` + (opts.length ? ` Options: ${optsEn}` : "") + ` ${marksEn} ${howEn}`,
     };
   },
-  section: (sec, count, marks) => ({
+  // marks is null when the questions in the section carry different marks (then the total is said)
+  section: (sec, count, marks, total = marks) => ({
     ta: count === 1 ? `${sec.title_ta}. ஒரு கேள்வி, ${marks} மதிப்பெண்.`
+      : marks == null ? `${sec.title_ta}. ${count} கேள்விகள், மொத்தம் ${total} மதிப்பெண்.`
       : `${sec.title_ta}. ${count} கேள்விகள், ஒவ்வொன்றுக்கும் ${marks} மதிப்பெண்.`,
     en: count === 1 ? `${sec.title_en}. One question, ${marks} ${marks === 1 ? "mark" : "marks"}.`
+      : marks == null ? `${sec.title_en}. ${count} questions, ${total} marks in all.`
       : `${sec.title_en}. ${count} questions, ${marks} ${marks === 1 ? "mark" : "marks"} each.`,
   }),
   chose: (k, o, last = false) => ({

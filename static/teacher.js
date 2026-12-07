@@ -119,11 +119,18 @@ async function startExam() {
 }
 
 // ---------------------------------------------------------------- paper builder
-const paperBody = () => ({
-  title: $("ptitle").value.trim() || "Untitled paper", lang: $("plang").value,
+function paperBody() {
+  if (!$("ptitle").value.trim()) { $("ptitle").focus(); throw new Error("give the paper a title."); }
+  if ($("pminutes").validity.badInput || ($("pminutes").value && !$("pminutes").checkValidity())) {
+    $("pminutes").focus();
+    throw new Error("minutes must be a number from 1 to 300 (type digits, e.g. 30), or leave it empty.");
+  }
+  return {
+  title: $("ptitle").value.trim(), lang: $("plang").value,
   minutes: Number($("pminutes").value) || null, text: $("ptext").value,
   replace: $("pedit").value || null,
-});
+  };
+}
 function showLines(lines) {
   const ol = $("pview");
   ol.innerHTML = "";
@@ -138,7 +145,8 @@ async function checkPaper() {
   try {
     const r = await api("/api/papers/preview", paperBody());
     showLines(r.lines);
-    $("pmsg").textContent = `Looks right: ${r.questions} questions, ${r.marks} marks. Read the list below, then Save.`;
+    $("pmsg").textContent = `Read each question below as students will get it (${r.questions} questions, ${r.marks} marks), then Save.`;
+    $("pview").focus();
   } catch (e) { showLines([]); $("pmsg").textContent = "Please fix: " + e.message; }
 }
 async function savePaper() {
