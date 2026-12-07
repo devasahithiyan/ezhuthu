@@ -145,9 +145,11 @@ export class Speaker {
         done = true;
         URL.revokeObjectURL(url);
         if (this.audio === audio) this.audio = null;
+        this.audible = false;
         resolve(ok);
       };
       this._finish = () => { audio.pause(); finish(true); };
+      audio.onplaying = () => { this.audible = true; };
       audio.onended = () => finish(true);
       audio.onerror = () => { diag("tts_error", { error: "audio element", engine: "server" }); finish(false); };
       audio.play().catch((e) => { diag("tts_error", { error: e.name, engine: "server" }); finish(false); });
@@ -174,6 +176,7 @@ export class Speaker {
         if (done) return;
         done = true;
         this.speaking = false;
+        this.audible = false;
         clearTimeout(watchdog);
         resolve();
       };
@@ -182,7 +185,7 @@ export class Speaker {
         diag("tts_watchdog", { text_len: text.length, speaking: speechSynthesis.speaking, pending: speechSynthesis.pending });
         finish();
       }, 4000 + (text.length * 150) / this.rate);
-      u.onstart = () => diag("tts_start", { voice: u.voice ? u.voice.name : u.lang, after_ms: Math.round(performance.now() - started) });
+      u.onstart = () => this._startedBrowser(u, started) || diag("tts_start", { voice: u.voice ? u.voice.name : u.lang, after_ms: Math.round(performance.now() - started) });
       u.onend = () => { diag("tts_end", { ms: Math.round(performance.now() - started) }); finish(); };
       u.onerror = (e) => { diag("tts_error", { error: e.error }); finish(); };
       diag("tts_queue", { voice: u.voice ? u.voice.name : u.lang, text_len: text.length, paused: speechSynthesis.paused });
@@ -191,7 +194,10 @@ export class Speaker {
     });
   }
 
+  _startedBrowser() { this.audible = true; return false; }
+
   cancel() {
+    this.audible = false;
     this._gen = (this._gen || 0) + 1; // a server line still loading must not start playing
     if (this.audio) this.audio.pause();
     if ("speechSynthesis" in window) speechSynthesis.cancel();

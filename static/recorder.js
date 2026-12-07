@@ -139,7 +139,8 @@ const CUES = {
   turn: [[520, 110]],                       // your turn to speak
   received: [[660, 70], [660, 70]],         // the app heard you
   saved: [[600, 80], [900, 120]],           // written into your answer (rising)
-  flag: [[880, 60], [880, 60], [880, 60]],  // question flagged for review
+  flag: [[880, 60], [660, 60], [880, 100]], // question flagged for review (up-down-up)
+  stop: [[900, 40], [500, 70]],             // the app stopped talking because you interrupted
   error: [[440, 120], [300, 180]],          // not understood / problem (falling)
   warn: [[760, 90], [760, 90], [760, 220]], // time warning
   done: [[523, 120], [659, 120], [784, 260]], // exam submitted (major chord)

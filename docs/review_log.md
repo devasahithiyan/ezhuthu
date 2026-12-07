@@ -402,3 +402,15 @@ Verified round 24 (shall/us/நாம answers stay answers, unpunctuated Tamil o
 - **Fixed:** a number option with a correction in one breath ("ஐந்து இல்லை நான்கு அடுத்த கேள்வி", "three no four next question") picked the rejected number. A command part may not start with a rejection word, and a number never rides on "next" (it belongs to the answer; "go to question 4" still works).
 - **Fixed:** a one-word ending after a full stop ("The cycle starts again. Repeat.", "நீர் ஆவியாகிறது. மீண்டும்.") was run as a command; only unambiguous words (next, help, time, status…) split off now.
 - **Fixed:** with the key, Groq sometimes called a real answer sentence small talk ("Read the meter to find the current."); five or more words with answer content are written without asking. Accuracy tool headline now says it measures Wispr's transcription, and reports how many answers the app wrote straight away.
+
+## Round 26 — student experience sprint (2 blockers, 5 majors)
+Reviewed the new interrupt, sound cues, flag/review, practice round, remembered settings and the wider echo filter. Practice was confirmed to write nothing to the server and not start the clock.
+- **Fixed (blocker):** the wider echo filter cut a student's own opening words when they restated the question ("The process of photosynthesis in plants uses…" was saved as "uses…"). Words that all come from the paper's own question or option text are now always kept; an echo of the app reading carries its frame ("blank", "1 mark", "Say the word…") and is still removed.
+- **Fixed (blocker):** Tamil yes/no never matched in the practice offer (JavaScript's `\b` does not work after Tamil letters), so "ஆமாம்" looped forever. Word ends are now spelled out, polite forms (சரிங்க) count, and after two unclear replies the exam starts.
+- **Fixed (major):** settings carried from one student to the next on a shared laptop. They now belong to the student the teacher named; read-back mode is the teacher's choice for each exam again.
+- **Fixed (major):** "flag question 3" flagged the current question.
+- **Fixed (major):** an interrupted line was lost without a trace. A distinct "stopped" sound plays, "repeat" right after brings back what was cut off, and a cut-off time warning is said again after the student's step.
+- **Fixed (major):** voice barge-in learned the speaker level while audio was still loading. It now learns only while sound is playing, keeps learning, and needs about half a second of clearly louder sound.
+- **Fixed (major):** clicking Settings before the exam began started the exam (and its clock).
+- **Fixed:** "remove the flag" / "குறியை நீக்கு"; ப்ளாக் ("black") dropped as a flag word; "national flag" is never offered as a flag command; "சரி பார்க்கணும்" during a yes/no is no longer read as yes; review knows which question you are on; flag and stop sounds no longer resemble the time warning; stored speed is clamped; practice acknowledges "what was the question".
+- **New:** the first JavaScript tests (echo filter, Tamil yes/no), run through node by pytest.

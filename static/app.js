@@ -65,6 +65,9 @@ function savePref(k, v) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(S.prefs)); } catch (_) { /* private mode */ }
   renderPrefs();
 }
+// every question and option text of the paper, in both languages (see stripLeadingEcho)
+const paperTexts = () => (S.paper ? S.paper.questions.flatMap((q) =>
+  [q.text_ta, q.text_en, ...((q.options || []).flatMap((o) => [o.ta, o.en]))].filter(Boolean)) : []);
 const emptyList = () => S.answers.map((a, i) => (a.length ? null : i + 1)).filter((x) => x !== null);
 function saveFlags() {
   try { localStorage.setItem(`ezhuthu:${S.sid}:flags`, JSON.stringify([...S.flags])); } catch (_) { /* off */ }
@@ -122,14 +125,20 @@ let sayChain = Promise.resolve();
 let sayGen = 0;
 let sayQueued = 0;
 
+const waiting = []; // lines queued but not yet started (so a cut-off can be replayed)
+let nowLine = null; // the line being spoken
 function say(line) {
   const gen = sayGen;
   sayQueued++;
+  waiting.push(line);
   clearTimeout(turnTimer);
   sayChain = sayChain.then(async () => {
     sayQueued--;
+    const i = waiting.indexOf(line);
+    if (i >= 0) waiting.splice(i, 1);
     if (gen !== sayGen) return;
-    await speakNow(line);
+    nowLine = line;
+    try { await speakNow(line); } finally { if (nowLine === line) nowLine = null; }
   });
   return sayChain;
 }
@@ -148,6 +157,11 @@ function scheduleTurnTone() {
 }
 
 function hush() {
+  // keep what was cut off, so "repeat" can bring it back
+  const cut = [nowLine, ...waiting].filter(Boolean);
+  if (cut.length) { S.cut = cut; S.cutTurn = S.turns || 0; }
+  waiting.length = 0;
+  nowLine = null;
   sayGen++;
   speaker.cancel();
 }
@@ -163,15 +177,17 @@ function interrupt(how) {
   if (!speaker.speaking && sayQueued === 0) return;
   diag("barge_in", { how });
   hush();
+  cue("stop"); // a cut sounds different from a line that finished
 }
 const barge = { n: 0, base: 0, loud: 0 };
 recorder.onLevel = (lvl) => {
-  if (!speaker.speaking || !S.prefs.voiceInterrupt) { barge.n = 0; barge.base = 0; barge.loud = 0; return; }
+  // only while sound is actually coming out (not while a line is still loading)
+  if (!speaker.audible || !S.prefs.voiceInterrupt) { barge.n = 0; barge.base = 0; barge.loud = 0; return; }
   barge.n++;
-  if (barge.n <= 5) { barge.base = Math.max(barge.base, lvl); return; } // ~0.4 s: learn the leak
-  if (lvl > Math.max(barge.base * 4, 0.03)) barge.loud++;
-  else barge.loud = 0;
-  if (barge.loud >= 4) { barge.loud = 0; barge.n = 0; interrupt("voice"); }
+  if (barge.n <= 6) { barge.base = Math.max(barge.base, lvl); return; } // ~0.5 s: learn the leak
+  if (lvl > Math.max(barge.base * 4, 0.05)) barge.loud++;
+  else { barge.loud = 0; barge.base = Math.max(barge.base * 0.98, lvl); } // keep learning the app's own level
+  if (barge.loud >= 6) { barge.loud = 0; barge.n = 0; interrupt("voice"); } // ~0.5 s of clearly louder sound
 };
 document.addEventListener("keydown", (e) => {
   if (!S.begun || e.repeat) return;
@@ -284,7 +300,7 @@ function wirePrefs() {
   $("pref-readback").addEventListener("change", (e) => {
     S.readback = e.target.checked ? "full" : "brief";
     try { localStorage.setItem(`ezhuthu:${S.sid}:readback`, S.readback); } catch (_) { /* off */ }
-    savePref("readback", S.readback);
+    renderPrefs();
   });
   $("pref-cues").addEventListener("change", (e) => { setCues(e.target.checked); savePref("cues", e.target.checked); });
   $("pref-voice").addEventListener("change", (e) => savePref("voiceInterrupt", e.target.checked));
@@ -537,6 +553,7 @@ async function takeUtterance() {
     return;
   }
   settleTimer = null;
+  S.turns = (S.turns || 0) + 1; // one per utterance (see hush / "repeat")
   let text = box.value.replace(/\s+/g, " ").trim();
   diag("utterance", { text, words: text ? text.split(" ").length : 0, state: S.state, q: S.q + 1 });
   box.value = "";
@@ -549,7 +566,7 @@ async function takeUtterance() {
   // the app's own words FIRST. Only the app's fixed prompts (never read-backs of the student's
   // own answer) are compared, only a leading run of 4+ words is removed, and the student is
   // told exactly which words were removed so they can say them again if they were their own.
-  let { kept, removed } = S.echoRisk ? stripLeadingEcho(text, S.appSpeech.join(" ")) : { kept: text, removed: "" };
+  let { kept, removed } = S.echoRisk ? stripLeadingEcho(text, S.appSpeech.join(" "), 4, paperTexts()) : { kept: text, removed: "" };
   // After a read-back of the student's own words, a match is an echo only if it carries the
   // app's frame words ("நான் கேட்டது", "வாக்கியம் 4", "இதை நீக்கவா"); a student restating their
   // own sentence is kept.
@@ -569,6 +586,12 @@ async function takeUtterance() {
     else S.lastAudio = await uploadCut();
     if (removed) await say(P.echoRemoved(removed, text));
     await handle(text);
+    // a time warning that was cut off is never lost: say it once the student's step is done
+    if (S.cut && S.cutTurn === S.turns - 1 && S.cut.some((l) => l.important)) {
+      const imp = S.cut.filter((l) => l.important);
+      S.cut = S.cut.filter((l) => !l.important);
+      for (const l of imp) await say(l);
+    }
   } finally {
     S.busy = false;
     scheduleTurnTone();
@@ -596,7 +619,7 @@ async function uploadCut() {
 // what the app said, then the student's own words. So only a leading run of the transcript that
 // is exactly a SUFFIX of the app's speech (4+ words) is removed. A student restating the question
 // at the start of their answer is not a suffix of the app's speech, so it is kept.
-function stripLeadingEcho(text, appSpeech, minRun = 4) {
+function stripLeadingEcho(text, appSpeech, minRun = 4, own = []) {
   // a 2-3 word echo is enough when it carries a question frame ("இதை நீக்கவா", "சரியா")
   const FRAME = /(நீக்கவா|சேர்க்கவா|சரியா|வைக்கவா|சமர்ப்பிக்கவா)/;
   const SAME = { wispr: "விஸ்பர்", whisper: "விஸ்பர்", flow: "ஃப்ளோ", fn: "fn", one: "1", two: "2", three: "3",
@@ -611,10 +634,16 @@ function stripLeadingEcho(text, appSpeech, minRun = 4) {
   // Wispr key while a question is still being read gets the middle of the question typed first
   // (often starting or ending mid-word, which a character match still finds).
   const saidJoined = said.join("").replace(/[கசதப]்/g, "");
+  // Students often restate the question ("The process of photosynthesis in plants uses..."): words
+  // that are all from the paper's own question or option text are theirs to keep. An echo of the
+  // app reading the question almost always carries the app's own frame too ("blank", "1 mark",
+  // "Say the word..."), which is not in the paper's text.
+  const ownJoined = own.map((t) => t.split(/\s+/).map(norm).join("").replace(/[கசதப]்/g, ""));
   for (let k = words.length; k >= 2; k--) {
     const head = nw.slice(0, k).join("").replace(/[கசதப]்/g, "");
     const longEnough = k >= minRun || FRAME.test(words.slice(0, k).join(" "));
     if (longEnough && head.length >= 6 && saidJoined.includes(head)) {
+      if (ownJoined.some((o) => o.includes(head))) return { kept: text, removed: "" };
       return { kept: words.slice(k).join(" ").trim(), removed: words.slice(0, k).join(" ") };
     }
   }
@@ -795,6 +824,8 @@ async function command(it) {
   const sents = S.answers[S.q];
   switch (it.intent) {
     case "repeat":
+      // straight after the app was cut off, "repeat" brings back what it was saying
+      if (S.cut && S.cutTurn === (S.turns || 0) - 1) { const c = S.cut; S.cut = null; diag("replay_cut", { lines: c.length }); for (const l of c) say(l); return sayChain; }
       return askQuestion();
     case "readback": {
       const q = S.paper.questions[S.q];
@@ -852,7 +883,6 @@ async function command(it) {
     case "full":
       S.readback = it.intent;
       try { localStorage.setItem(`ezhuthu:${S.sid}:readback`, it.intent); } catch (_) { /* off */ }
-      savePref("readback", it.intent);
       diag("readback_mode", { mode: it.intent });
       return say(it.intent === "brief" ? P.brief : P.full);
     case "slower":
@@ -863,7 +893,7 @@ async function command(it) {
     }
     case "flag":
     case "unflag": {
-      const k = S.q + 1;
+      const k = it.n && it.n >= 1 && it.n <= S.paper.questions.length ? it.n : S.q + 1;
       if (it.intent === "unflag" && !S.flags.has(k)) return say(P.notFlagged(k));
       if (it.intent === "flag") S.flags.add(k); else S.flags.delete(k);
       saveFlags();
@@ -872,7 +902,7 @@ async function command(it) {
       return cue(it.intent === "flag" ? "flag" : "saved"), say(it.intent === "flag" ? P.flagged(k) : P.unflagged(k));
     }
     case "review":
-      return say(P.review(emptyList(), [...S.flags].sort((a, b) => a - b), n));
+      return say(P.review(emptyList(), [...S.flags].sort((a, b) => a - b), n, S.q + 1));
     case "finish":
       return askConfirm({ kind: "finish" },
         P.confirmFinish(S.answers.filter((a) => a.length).length, n, emptyList(),
@@ -1207,7 +1237,7 @@ function wireInput() {
 let beginning = null;
 // any click begins the exam, except on the "Start over" button
 function beginOnPointer(e) {
-  if (e && e.target && e.target.closest && e.target.closest("#reset")) return;
+  if (e && e.target && e.target.closest && e.target.closest("#reset, details, .prefs, a")) return;
   begin();
 }
 function begin() {
@@ -1274,9 +1304,11 @@ async function doBegin() {
 // ---------------------------------------------------------------- practice round
 // Offered once per device, before the first exam. Runs only in this tab: nothing is recorded,
 // saved or sent as an answer, and the exam clock has not started. "skip" ends it at any step.
-const YES_RE = /^(yes|yeah|yep|ok|okay|sure|ஆமாம்|ஆமா|ஆம்|சரி|ஓகே|எஸ்)\b/i;
-const NO_RE = /^(no|nope|skip|later|வேண்டாம்|வேணாம்|இல்லை|இல்ல|ஸ்கிப்|நோ)\b/i;
-const SKIP_RE = /\b(skip|stop practice|start (the )?exam)\b|ஸ்கிப்|தேர்வைத் தொடங்கு|வேண்டாம்/i;
+// (JavaScript's \b does not work after Tamil letters, so word ends are spelled out)
+const END = "(?=[\\s.,!?]|$)";
+const YES_RE = new RegExp(`^(yes|yeah|yep|ok|okay|sure|ஆமாம்|ஆமா|ஆம்|சரி|ஓகே|ஓக்கே|எஸ்)(ங்க|ங்கள்)?${END}`, "i");
+const NO_RE = new RegExp(`^(no|nope|not now|skip|later|வேண்டாம்|வேணாம்|வேண்டா|இல்லை|இல்ல|ஸ்கிப்|நோ)(ங்க|ங்கள்)?${END}`, "i");
+const SKIP_RE = /\b(skip|stop practice|start (the )?exam)\b|ஸ்கிப்|தேர்வைத் தொடங்கு|வேண்டாம்|வேணாம்/i;
 
 async function offerPractice() {
   S.practice = { step: 0, tries: 0 };
@@ -1300,7 +1332,8 @@ async function onPractice(raw) {
   if (pr.step === 0) {
     if (YES_RE.test(text)) { pr.step = 1; pr.tries = 0; cue("saved"); return say(P.practiceSay); }
     if (NO_RE.test(text) || SKIP_RE.test(text)) return endPractice(false);
-    return say(P.practiceOffer);
+    if (++pr.tries >= 2) return endPractice(false); // never hold the exam hostage to a practice
+    return say(P.practiceOfferAgain);
   }
   if (SKIP_RE.test(text)) return endPractice(false);
   if (pr.step === 1) { // say a sentence: hear it read back
@@ -1322,6 +1355,7 @@ async function onPractice(raw) {
   }
   if (pr.step === 3) { // a question to the app: what was the question
     const ok = it && ["repeat", "status", "help", "readback"].includes(it.intent);
+    if (ok) { cue("saved"); await say(P.practiceRepeated); }
     if (ok || ++pr.tries >= 2) return endPractice(true);
     cue("error");
     return say(P.practiceTryRepeat);
@@ -1473,10 +1507,9 @@ async function boot() {
   }
   S.readback = ses.readback === "brief" ? "brief" : "full";
   usePrefsFor(ses.student);
-  if (S.prefs.readback) S.readback = S.prefs.readback; // the student's own choice beats the default
   try { S.readback = localStorage.getItem(`ezhuthu:${ses.id}:readback`) || S.readback; } catch (_) { /* off */ }
   try { S.flags = new Set(JSON.parse(localStorage.getItem(`ezhuthu:${ses.id}:flags`) || "[]")); } catch (_) { S.flags = new Set(); }
-  speaker.rate = S.prefs.rate;
+  speaker.rate = Math.min(1.4, Math.max(0.6, Number(S.prefs.rate) || 1.0));
   setCues(S.prefs.cues);
   document.body.dataset.input = S.input;
   S.sttMode = S.cfg.stt === "wispr-api" ? "wispr-api" : "browser";

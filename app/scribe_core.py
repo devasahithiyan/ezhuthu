@@ -179,7 +179,7 @@ INTENT_WORDS = {
                "சமர்ப்பிக்கணும்", "சமர்ப்பிக்கிறேன்",
                "சப்மிட்", "finish", "submit", "done"},
     "unflag": {"unflag", "அன்ஃபிளாக்", "அன்ப்ளாக்"},
-    "flag": {"flag", "ஃபிளாக்", "ப்ளாக்", "ஃப்ளாக்", "குறியிடு", "குறியிடுங்க", "குறியிடவும்"},
+    "flag": {"flag", "ஃபிளாக்", "ஃப்ளாக்", "குறியிடு", "குறியிடுங்க", "குறியிடவும்"},
     "review": {"review", "ரிவியூ", "ரிவ்யூ", "சரிபார்", "சரிபார்க்க", "சரிபார்க்கணும்"},
     "edit": {"திருத்தம்", "திருத்து", "திருத்தணும்", "திருத்த", "எடிட்", "edit"},
     "undo": {"பழையபடி", "அன்டூ", "தவறு", "தவறா", "ஸ்கிராட்ச்", "undo", "scratch"},
@@ -382,10 +382,26 @@ def is_clear_answer(toks) -> bool:
                for w in toks)
 
 
+FLAG_NOUNS = {"flag", "ஃபிளாக்", "ஃப்ளாக்", "குறி", "குறியை", "குறியைப்"}
+UNFLAG_VERBS = {"remove", "clear", "take", "delete", "நீக்கு", "நீக்குங்க", "நீக்கவும்", "எடு", "எடுங்க", "எடுத்துடு",
+                "எடுத்துடுங்க", "அழி"}
+
+
+def is_unflag(toks) -> bool:
+    """"remove the flag", "take the flag off", "குறியை நீக்கு": every word is a flag noun, a removal
+    verb, a filler or a question number."""
+    if not (set(toks) & FLAG_NOUNS and set(toks) & UNFLAG_VERBS):
+        return False
+    ok = FLAG_NOUNS | UNFLAG_VERBS | FILLER_WORDS | EDIT_TARGET_WORDS | {"off", "from", "question", "கேள்வி", "கேள்வியின்"}
+    return all(w in ok or token_number(w) is not None for w in toks)
+
+
 def parse_intent(text: str, state: str = "answer"):
     """Classify a SHORT utterance as a control command, or None if it is answer text.
     Returns {'intent', 'n'}; n is a number (or -1 for 'last' when spelling)."""
     toks = [w for w in words(text) if w not in FILLER_TOKENS]  # "ம் ஆமா" is still "yes"
+    if state == "answer" and is_unflag(toks):
+        return {"intent": "unflag", "n": find_number(" ".join(toks))}
     if state == "answer" and is_clear_answer(toks):
         return {"intent": "clear", "n": None}
     if state in ("answer", "welcome"):
@@ -531,6 +547,8 @@ def confirm_reply(text: str, action: str = ""):
        Submitting needs a plain yes with nothing more.
     4. No yes/no at all: a clean command or real answer text means the student moved on;
        anything else is unclear and the question is asked again."""
+    if re.search(r"சரி\s*பார்", text or ""):
+        return {"reply": "unclear", "rest": ""}  # "சரி பார்க்கணும்" = I need to check, not "yes"
     raw = [w for w in (text or "").split() if norm(w)]
     toks = [norm(w).replace(" ", "") for w in raw]
     pairs = [(r, t) for r, t in zip(raw, toks) if t not in FILLER_TOKENS]
@@ -613,7 +631,8 @@ def near_command(text: str):
         if forms & EDIT_COMMAND_FORMS and len(toks) > 1:
             return "edit"
         for name in PRIORITY:
-            if name not in ("yes", "no", "goto", "start", "undo") and forms & INTENT_WORDS[name]:
+            # flag / review are never offered as a guess: "national flag" is an answer
+            if name not in ("yes", "no", "goto", "start", "undo", "flag", "unflag", "review") and forms & INTENT_WORDS[name]:
                 return name
     return None
 

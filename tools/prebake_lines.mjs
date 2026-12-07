@@ -37,7 +37,7 @@ for (let i = 1; i <= n; i++) { add(P.flagged(i)); add(P.unflagged(i)); add(P.not
 const subsets = (xs) => xs.reduce((acc, x) => acc.concat(acc.map((s) => [...s, x])), [[]]);
 const qs = paper.questions.map((_, i) => i + 1);
 if (n <= 6) for (const empty of subsets(qs)) for (const flagged of subsets(qs)) {
-  add(P.review(empty, flagged, n));
+  for (let cur = 0; cur <= n; cur++) add(P.review(empty, flagged, n, cur));
   add(P.confirmFinish(n - empty.length, n, empty, flagged));
 }
 console.log(JSON.stringify({ ta: [...out.ta], en: [...out.en] }));

@@ -310,6 +310,10 @@ export const P = {
     ta: "தேர்வுக்கு முன் ஒரு நிமிடப் பயிற்சி வேண்டுமா? பயிற்சியில் சொல்வது எதுவும் தேர்வில் சேராது. ஆமாம் அல்லது வேண்டாம் என்று சொல்லுங்கள்.",
     en: "Before the exam, would you like a one-minute practice? Nothing you say in practice goes into your exam. Say yes or no.",
   },
+  practiceOfferAgain: {
+    ta: "பயிற்சி வேண்டுமென்றால் 'ஆமாம்' என்று சொல்லுங்கள். நேரடியாகத் தேர்வுக்குச் செல்ல 'வேண்டாம்' என்று சொல்லுங்கள்.",
+    en: "Say 'yes' for the practice, or 'no' to go straight to the exam.",
+  },
   practiceSay: {
     noEcho: true,
     ta: "சரி. ஒலிக்குப் பின், ஏதேனும் ஒரு வாக்கியம் சொல்லுங்கள். உதாரணம்: என் பெயர் ரவி. எப்போது வேண்டுமானாலும் 'ஸ்கிப்' என்று சொன்னால் தேர்வு தொடங்கும்.",
@@ -339,6 +343,11 @@ export const P = {
     noEcho: true,
     ta: "கடைசியாக, கேள்வியை மீண்டும் கேட்கச் சொல்லுங்கள்: என்ன கேள்வி?",
     en: "Last one. Ask me to repeat the question: say, what was the question?",
+  },
+  practiceRepeated: {
+    noEcho: true,
+    ta: "சரி. தேர்வில், 'என்ன கேள்வி' என்று சொன்னால் இப்படி கேள்வியை மீண்டும் படிப்பேன்.",
+    en: "Right. In the exam, that is how you hear the question again.",
   },
   practiceTryRepeat: {
     noEcho: true,
@@ -383,7 +392,7 @@ export const P = {
       (mins !== null ? ` ${mins} minutes left.` : ""),
   }),
   timeLeft: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் உள்ளன.`, en: `${m} minutes left.` }),
-  timeWarn: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் மட்டுமே உள்ளன.`, en: `Only ${m} minutes left.` }),
+  timeWarn: (m) => ({ important: true, ta: `இன்னும் ${m} நிமிடங்கள் மட்டுமே உள்ளன.`, en: `Only ${m} minutes left.` }),
   timeUp: { ta: "நேரம் முடிந்தது. உங்கள் பதில்களைச் சமர்ப்பிக்கிறேன்.", en: "Time is up. Submitting your answers." },
   noTimer: { ta: "இந்தத் தேர்வுக்கு நேரக் கட்டுப்பாடு இல்லை.", en: "This paper has no time limit." },
   firstQuestion: { ta: "இதுதான் முதல் கேள்வி.", en: "This is the first question." },
@@ -415,20 +424,21 @@ export const P = {
   }),
   unflagged: (n) => ({ ta: `கேள்வி ${n} இன் குறி நீக்கப்பட்டது.`, en: `Flag removed from question ${n}.` }),
   notFlagged: (n) => ({ ta: `கேள்வி ${n} குறியிடப்படவில்லை.`, en: `Question ${n} is not flagged.` }),
-  review: (empty, flagged, total) => {
+  review: (empty, flagged, total, current = 0) => {
     const list = (xs, and) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + ` ${and} ` + xs[xs.length - 1] : String(xs[0]));
     if (!empty.length && !flagged.length) return {
       ta: `எல்லா ${total} கேள்விகளுக்கும் பதில் உள்ளது, எதுவும் குறியிடப்படவில்லை. முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்.`,
       en: `All ${total} questions have an answer and none are flagged. Say 'I am done' to finish.`,
     };
-    const first = [...empty, ...flagged].sort((a, b) => a - b)[0];
+    const todo = [...new Set([...empty, ...flagged])].sort((a, b) => a - b);
+    const first = todo.find((x) => x !== current) || todo[0];
     return {
       ta: (empty.length ? `விடை இல்லாத கேள்வி: ${list(empty, "மற்றும்")}. ` : "") +
         (flagged.length ? `குறியிட்ட கேள்வி: ${list(flagged, "மற்றும்")}. ` : "") +
-        `கேள்வி ${first} க்குச் செல்ல 'கேள்வி ${first}' என்று சொல்லுங்கள்.`,
+        (first === current ? `நீங்கள் இப்போது கேள்வி ${first} இல் இருக்கிறீர்கள்.` : `கேள்வி ${first} க்குச் செல்ல 'கேள்வி ${first}' என்று சொல்லுங்கள்.`),
       en: (empty.length ? `No answer yet: question${empty.length > 1 ? "s" : ""} ${list(empty, "and")}. ` : "") +
         (flagged.length ? `Flagged: question${flagged.length > 1 ? "s" : ""} ${list(flagged, "and")}. ` : "") +
-        `Say 'question ${first}' to go there.`,
+        (first === current ? `You are on question ${first} now.` : `Say 'question ${first}' to go there.`),
     };
   },
   finished: (words, ok) => ({

@@ -952,3 +952,22 @@ def test_flag_review_commands(text, intent):
 ])
 def test_flag_review_words_inside_answers_are_answers(text):
     assert parse_intent(text, "answer") is None
+
+
+@pytest.mark.parametrize("text,n", [("remove the flag", None), ("take the flag off question 2", 2),
+                                    ("குறியை நீக்கு", None), ("delete the flag", None)])
+def test_unflag_phrases(text, n):
+    assert parse_intent(text, "answer") == {"intent": "unflag", "n": n}
+
+
+def test_flag_question_number_and_flag_words_in_answers():
+    from app.scribe_core import near_command
+    assert parse_intent("flag question 3", "answer") == {"intent": "flag", "n": 3}
+    for t in ("national flag", "black flag", "ப்ளாக் ஹோல்"):
+        assert parse_intent(t, "answer") is None and near_command(t) is None
+
+
+def test_checking_is_not_yes():
+    from app.scribe_core import confirm_reply
+    assert confirm_reply("சரி பார்க்கணும்", "delete")["reply"] == "unclear"
+    assert confirm_reply("சரி", "delete")["reply"] == "yes"
