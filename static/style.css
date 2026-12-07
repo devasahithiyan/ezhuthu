@@ -19,7 +19,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font-family: "Noto Sans Tamil", "Latha", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Noto Sans Tamil", "Nirmala UI", "Tamil Sangam MN", "Latha", system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.55;
 }
 a { color: var(--accent); }
@@ -112,7 +112,7 @@ body.sheet section { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .hw { font-family: "Kavivanar", "Kalam", "Comic Sans MS", "Segoe Print", cursive; color: #1d3f9e; }
 .qp-label { margin-top: 28px; }
 .qpaper { background: #fffdf6; color: #1b1b1b; border: 1px solid #d9d2bd; border-radius: 6px; padding: 22px 26px 28px;
-  box-shadow: 0 1px 0 #e9e3d0, 0 8px 24px rgba(0,0,0,.08); font-family: "Noto Serif Tamil", "Latha", Georgia, serif; }
+  box-shadow: 0 1px 0 #e9e3d0, 0 8px 24px rgba(0,0,0,.08); font-family: "Noto Serif Tamil", "Tamil Sangam MN", "Nirmala UI", "Latha", Georgia, serif; }
 .qp-head { text-align: center; border-bottom: 2px solid #1b1b1b; padding-bottom: 8px; margin-bottom: 6px; }
 .qp-title { font-weight: 700; font-size: 1.15rem; margin: 0; }
 .qp-meta { margin: 4px 0 0; font-size: .9rem; color: #444; }

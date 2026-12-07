@@ -1218,7 +1218,8 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
     return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Answer paper · {e(s.get('student') or sid)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap">
+<!-- handwriting fonts: optional; never blocks the page when the school has no internet -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="/static/style.css"></head><body class="sheet">
 <header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
 <a href="/teacher">Teacher page</a></p></header>
