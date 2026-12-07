@@ -982,3 +982,9 @@ def test_punctuated_sari_paar_is_never_a_yes(text):
 def test_flag_with_a_number():
     it = parse_intent("flag 3", "answer")
     assert it["intent"] == "flag" and it["n"] == 3
+
+
+@pytest.mark.parametrize("text", ["stop", "நிறுத்து", "நிறுத்துங்க", "ஸ்டாப்"])
+def test_stop_during_a_yes_no_changes_nothing(text):
+    from app.scribe_core import confirm_reply
+    assert confirm_reply(text, "delete")["reply"] == "no"

@@ -427,3 +427,12 @@ Reviewed tonight's school features (per-student settings, backup ZIP, search, de
 - **Fixed (major):** "repeat the question" right after an interruption replayed the cut-off line instead of the question.
 - **Fixed:** a time warning cut off during a yes/no question waits until the question is answered; "flag question 9" on a 4-question paper says there is no question 9; "சரி, பார்" with punctuation is never a yes; "யெஸ்" counts as yes.
 - **Teacher page:** a table caption and labelled Delete buttons for screen readers, status messages announced, plain-word statuses.
+
+## Round 28 — re-verification (cheaper reviewer), 2 majors
+Re-verified round 27: locked until a PIN exists, streamed backup without keys, delete with path checks, stop / flag / சரி பார் parsing, the client fixes (5 of 6 PASS). The lockout FAILED: it was per address, and a client on the same machine could claim a new address for every guess (X-Forwarded-For).
+- **Fixed:** 20 wrong PINs from anywhere also lock the PIN for 5 minutes, so a 6-digit PIN would take years to guess; the server no longer trusts forwarded addresses (`--no-proxy-headers`); old addresses are forgotten.
+- **Fixed (major):** a PIN with a space, # or % worked in the page but not on answer sheets (the cookie was never decoded), and each try counted as a wrong PIN. A PIN with Tamil characters broke every request. PINs are now 6 to 12 digits (0-9), checked on the page and the server, and the cookie is decoded.
+- **Fixed:** two teachers creating the first PIN at once: the second is refused instead of silently replacing it; a failed or cut-off backup no longer leaves its temporary file behind.
+- **Fixed:** "flag 0" flagged the current question; "நிறுத்து" during a yes/no now cancels like English "stop"; a time warning cut off by "stop" is kept and said later, but never after the exam is submitted.
+- **New:** a "Change teacher PIN" button on the teacher page (asks for the current PIN).
+- **Left:** "flag the last question" flags the current one; one student on the exam laptop can still lock teachers out for 5 minutes with wrong PINs (the cost of the lockout).

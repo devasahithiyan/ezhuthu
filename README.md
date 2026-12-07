@@ -16,7 +16,7 @@ In India a blind student writes exams through a human scribe, who reads the ques
 ```bash
 docker compose up --build
 ```
-Open <http://localhost:3000> in **Chrome**, allow the microphone, and press **E** (English) or **T** (Tamil). The exam starts by itself. Voice input is the **[Wispr Flow](https://wisprflow.ai) app**: hold its key (fn on a Mac), speak, let go. Set Wispr Flow to the exam's language with auto-detect and styles off. **Use headphones** if you can: with speakers, Wispr can also hear the app reading the question (the app removes its own words, and tells you when it did). No Wispr Flow? Hold **Esc** to use Chrome's own speech recognition. Teachers: <http://localhost:3000/teacher>; the first teacher to open it sets a PIN (6 or more digits), and the teacher side stays locked until then.
+Open <http://localhost:3000> in **Chrome**, allow the microphone, and press **E** (English) or **T** (Tamil). The exam starts by itself. Voice input is the **[Wispr Flow](https://wisprflow.ai) app**: hold its key (fn on a Mac), speak, let go. Set Wispr Flow to the exam's language with auto-detect and styles off. **Use headphones** if you can: with speakers, Wispr can also hear the app reading the question (the app removes its own words, and tells you when it did). No Wispr Flow? Hold **Esc** to use Chrome's own speech recognition. Teachers: <http://localhost:3000/teacher>; the first teacher to open it sets a PIN (6 to 12 digits), and the teacher side stays locked until then.
 
 ## Try it in 30 seconds
 | Say | What happens |
@@ -71,8 +71,8 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **757 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
-- **27 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
+- **763 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
+- **28 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".
 - **Optional AI:** with a free `GROQ_API_KEY`, any wording is understood ("can we move on?"); it never writes answer text, never submits, and answer content is never obeyed as a command. Without it, built-in rules cover the common phrasings. See `.env.example` for all optional keys, and the teacher PIN: set `TEACHER_PIN`, or let the first teacher create one on the teacher page. Until a PIN exists the teacher side is locked (a public demo can set `DEMO_OPEN=1` to leave it open).
 

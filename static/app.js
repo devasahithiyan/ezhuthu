@@ -595,11 +595,12 @@ async function takeUtterance() {
     if (removed) await say(P.echoRemoved(removed, text));
     await handle(text);
     // a time warning that was cut off is never lost: say it once the student's step is done
-    if (S.cut && S.cutTurn === S.turns - 1 && S.cut.some((l) => l.important)) {
+    if (S.cut && S.cutTurn >= S.turns - 1 && S.cut.some((l) => l.important)) { // cut by this turn or by "stop" in it
       S.later = [...(S.later || []), ...S.cut.filter((l) => l.important)];
       S.cut = S.cut.filter((l) => !l.important);
     }
     // ...said once the student is not in the middle of a yes/no question
+    if (S.state === "finished") S.later = []; // the exam is closed: no time warnings after it
     if (S.later && S.later.length && S.state !== "confirm") {
       const imp = S.later;
       S.later = [];
@@ -910,7 +911,7 @@ async function command(it) {
       return cue("stop");
     case "flag":
     case "unflag": {
-      if (it.n && (it.n < 1 || it.n > S.paper.questions.length)) return say(P.noSuchQuestion(it.n, S.paper.questions.length));
+      if (it.n != null && (it.n < 1 || it.n > S.paper.questions.length)) return say(P.noSuchQuestion(it.n, S.paper.questions.length));
       const k = it.n || S.q + 1;
       if (it.intent === "unflag" && !S.flags.has(k)) return say(P.notFlagged(k));
       if (it.intent === "flag") S.flags.add(k); else S.flags.delete(k);

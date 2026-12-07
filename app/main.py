@@ -21,6 +21,7 @@ import shutil
 import tempfile
 import zipfile
 from io import BytesIO
+from urllib.parse import unquote
 from pathlib import Path
 from typing import Literal
 
@@ -145,8 +146,10 @@ DEMO_OPEN = os.environ.get("DEMO_OPEN", "").strip().lower() in ("1", "true", "ye
 log = logging.getLogger("uvicorn.error")
 CLIENT: contextvars.ContextVar = contextvars.ContextVar("client", default="?")
 PIN_FAILS: dict = {}  # client address -> times of recent wrong PINs
-PIN_MAX_FAILS, PIN_LOCK_S = 5, 300
+PIN_ALL_FAILS: list = []  # every recent wrong PIN, from any address
+PIN_MAX_FAILS, PIN_MAX_ALL, PIN_LOCK_S = 5, 20, 300
 MIN_PIN = 6
+PIN_RE = re.compile(r"[0-9]{6,12}")
 
 
 
@@ -185,7 +188,8 @@ def config():
 
 # ---------------------------------------------------------------- teacher PIN
 # Set in the environment (TEACHER_PIN), or created by the first teacher on /teacher and stored
-# hashed in DATA_DIR. Wrong guesses from one address lock it out for 5 minutes after 5 tries.
+# hashed in DATA_DIR. 5 wrong PINs from one address, or 20 from anywhere (a client could pretend to
+# be many addresses), lock it for 5 minutes. A 6-12 digit PIN then takes years to guess.
 def pin_file() -> Path:
     return SESSIONS / "_teacher_pin.json"
 
@@ -211,18 +215,23 @@ def pin_matches(pin: str) -> bool:
 def teacher_ok(pin: str | None) -> bool:
     if not pin_configured():
         return DEMO_OPEN
+    pin = unquote(pin or "").strip()  # the teacher page stores it URL-encoded in a cookie
     return bool(pin) and pin_matches(pin)
 
 
 def require_teacher(pin: str | None):
     who, now = CLIENT.get(), time.time()
     fails = [t for t in PIN_FAILS.get(who, []) if now - t < PIN_LOCK_S]
-    if len(fails) >= PIN_MAX_FAILS:
+    PIN_ALL_FAILS[:] = [t for t in PIN_ALL_FAILS if now - t < PIN_LOCK_S]
+    if len(fails) >= PIN_MAX_FAILS or len(PIN_ALL_FAILS) >= PIN_MAX_ALL:
         raise HTTPException(429, "too many wrong PINs; try again in 5 minutes")
     if teacher_ok(pin):
         return
     if pin and pin_configured():
+        for k in [k for k, v in PIN_FAILS.items() if not v or now - v[-1] >= PIN_LOCK_S]:
+            del PIN_FAILS[k]  # forget old addresses
         PIN_FAILS[who] = fails + [now]
+        PIN_ALL_FAILS.append(now)
     raise HTTPException(401, "teacher PIN required" if pin_configured() or DEMO_OPEN else "create a teacher PIN first")
 
 
@@ -239,10 +248,12 @@ def set_pin(body: PinIn, x_teacher_pin: str | None = Header(None), ezpin: str | 
     if pin_file().exists():
         require_teacher(body.current or x_teacher_pin or ezpin)
     new = body.pin.strip()
-    if len(new) < MIN_PIN:
-        raise HTTPException(400, f"use at least {MIN_PIN} characters")
+    if not PIN_RE.fullmatch(new):
+        raise HTTPException(400, f"use {MIN_PIN} to 12 digits (0-9)")
     salt = secrets.token_hex(16)
     with LOCK:
+        if pin_file().exists() and not body.current and not (x_teacher_pin or ezpin):
+            raise HTTPException(409, "a teacher PIN was just created; ask for it")  # two first-time creates at once
         write_json(pin_file(), {"salt": salt, "hash": _pin_hash(new, salt), "set": time.time()})
     return {"ok": True}
 
@@ -524,8 +535,22 @@ def export_all(days: int = Query(0, ge=0, le=3650), x_teacher_pin: str | None = 
     require_teacher(x_teacher_pin or ezpin)
     tmp_dir = SESSIONS / "_tmp"
     tmp_dir.mkdir(exist_ok=True)
+    for old in tmp_dir.glob("*.zip"):  # left by a backup that failed or was cut off
+        if time.time() - old.stat().st_mtime > 3600:
+            old.unlink(missing_ok=True)
     fd, path = tempfile.mkstemp(suffix=".zip", dir=tmp_dir)
     os.close(fd)
+    try:
+        _write_backup(path, days)
+    except Exception:
+        os.unlink(path)
+        raise
+    name = f"ezhuthu_answer_papers_{time.strftime('%Y-%m-%d')}.zip"
+    return FileResponse(path, media_type="application/zip", filename=name, headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(os.unlink, path))
+
+
+def _write_backup(path: str, days: int):
     since = time.time() - days * 86400 if days else 0
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for d in sorted(SESSIONS.iterdir()):
@@ -542,9 +567,6 @@ def export_all(days: int = Query(0, ge=0, le=3650), x_teacher_pin: str | None = 
                     # recordings are already compact; storing them is much faster than deflating
                     z.write(f, f"{base}/{f.relative_to(d).as_posix()}",
                             compress_type=zipfile.ZIP_STORED if f.suffix == ".wav" else zipfile.ZIP_DEFLATED)
-    name = f"ezhuthu_answer_papers_{time.strftime('%Y-%m-%d')}.zip"
-    return FileResponse(path, media_type="application/zip", filename=name, headers={"Cache-Control": "no-store"},
-                        background=BackgroundTask(os.unlink, path))
 
 
 @app.delete("/api/session/{sid}")

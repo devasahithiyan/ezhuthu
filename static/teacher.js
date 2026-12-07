@@ -20,9 +20,11 @@ async function api(path, body, method) {
   const r = await fetch(path, body === undefined && !method ? { headers } : {
     method: method || "POST", headers, body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (r.status === 401 && path === "/api/teacher/pin") throw new Error("the current PIN is not right.");
   if (r.status === 401 && cfg.teacher_pin) {
-    const p = prompt(pin ? "That PIN was not right. Teacher PIN:" : "Teacher PIN") || "";
-    if (p) { rememberPin(p); return api(path, body, method); }
+    const p = (prompt(pin ? "That PIN was not right. Teacher PIN (digits):" : "Teacher PIN (digits)") || "").trim();
+    if (p && /^[0-9]+$/.test(p)) { rememberPin(p); return api(path, body, method); }
+    if (p) throw new Error("The teacher PIN is digits only (0-9).");
   }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
@@ -32,24 +34,35 @@ async function api(path, body, method) {
 
 // First use on a school install: the teacher creates a PIN before any answer paper can be read.
 let cfg = {};
-function showSetPin() {
+// The same form changes the PIN later (it then asks for the current one).
+let changing = false;
+function showSetPin(change = false) {
+  changing = change;
+  $("setpin-title").textContent = change ? "Change the teacher PIN" : "Create a teacher PIN";
+  $("setpin-go").textContent = change ? "Change PIN" : "Create PIN";
+  $("curpin-row").hidden = $("setpin-cancel").hidden = !change;
+  $("curpin").required = change;
   $("setpin").hidden = false;
-  $("newpin").focus();
-  $("setpin").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const a = $("newpin").value, b = $("newpin2").value;
-    if (a !== b) { $("pinmsg").textContent = "The two PINs are different. Type the same PIN twice."; return; }
-    try {
-      await api("/api/teacher/pin", { pin: a });
-      rememberPin(a);
-      cfg.teacher_pin = true;
-      $("setpin").hidden = true;
-      $("pinmsg").textContent = "";
-      $("status-msg").textContent = "Teacher PIN created. Keep it safe: it protects every student's answers and recordings.";
-      await loadSessions();
-    } catch (err) { $("pinmsg").textContent = "Not saved: " + err.message; }
-  });
+  (change ? $("curpin") : $("newpin")).focus();
 }
+$("setpin-cancel").addEventListener("click", () => { $("setpin").hidden = true; $("pinmsg").textContent = ""; });
+$("setpin").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const a = $("newpin").value.trim(), b = $("newpin2").value.trim();
+  if (!/^[0-9]{6,12}$/.test(a)) { $("pinmsg").textContent = "Use 6 to 12 digits (0-9)."; return; }
+  if (a !== b) { $("pinmsg").textContent = "The two PINs are different. Type the same PIN twice."; return; }
+  try {
+    await api("/api/teacher/pin", changing ? { pin: a, current: $("curpin").value.trim() } : { pin: a });
+    rememberPin(a);
+    cfg.teacher_pin = true;
+    $("setpin").hidden = true;
+    $("setpin").reset();
+    $("pinmsg").textContent = "";
+    $("status-msg").textContent = changing ? "Teacher PIN changed."
+      : "Teacher PIN created. Keep it safe: it protects every student's answers and recordings.";
+    await loadSessions();
+  } catch (err) { $("pinmsg").textContent = "Not saved: " + err.message; }
+});
 
 async function loadPapers(selectId) {
   papers = await api("/api/papers");
@@ -201,6 +214,7 @@ if ($("find")) $("find").addEventListener("input", () => {
   findTimer = setTimeout(() => loadSessions().catch(() => {}), 300);
 });
 $("export").addEventListener("click", backup);
+$("changepin").addEventListener("click", () => showSetPin(true));
 if ($("psave")) $("psave").addEventListener("click", savePaper); // paper builder: in development
 fetch("/api/config").then((r) => r.json()).then((c) => {
   cfg = c;

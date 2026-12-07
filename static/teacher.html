@@ -16,11 +16,13 @@
   </header>
 
   <form id="setpin" class="card setpin" hidden>
-    <h2>Create a teacher PIN</h2>
-    <p>Answer papers and students' voice recordings are locked until a teacher PIN exists. Use at least 6 characters, and keep it among the teachers.</p>
-    <label>New teacher PIN <input id="newpin" type="password" minlength="6" autocomplete="new-password" required></label>
-    <label>Type it again <input id="newpin2" type="password" minlength="6" autocomplete="new-password" required></label>
-    <button class="primary" type="submit">Create PIN</button>
+    <h2 id="setpin-title">Create a teacher PIN</h2>
+    <p id="setpin-why">Answer papers and students' voice recordings are locked until a teacher PIN exists. Use 6 to 12 digits, and keep it among the teachers.</p>
+    <label id="curpin-row" hidden>Current PIN <input id="curpin" type="password" inputmode="numeric" autocomplete="current-password"></label>
+    <label>New teacher PIN (6 to 12 digits) <input id="newpin" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required></label>
+    <label>Type it again <input id="newpin2" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required></label>
+    <button class="primary" type="submit" id="setpin-go">Create PIN</button>
+    <button type="button" id="setpin-cancel" hidden>Cancel</button>
     <p id="pinmsg" class="hint" role="alert"></p>
   </form>
   <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
@@ -67,6 +69,7 @@
       <div class="answers-tools">
         <label>Find a student <input id="find" type="search" placeholder="name or roll number" autocomplete="off"></label>
         <a id="export" class="btn" href="/api/export.zip">Back up all papers (ZIP)</a>
+        <button type="button" id="changepin" class="btn">Change teacher PIN</button>
       </div>
       <p id="count" class="hint" aria-live="polite"></p>
       <table>

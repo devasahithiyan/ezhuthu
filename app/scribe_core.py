@@ -602,6 +602,8 @@ def confirm_reply(text: str, action: str = ""):
             return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes
         return {"reply": "yes", "rest": rest if dictation_follows else ""}
     it = parse_intent(text, "answer")
+    if it is not None and it["intent"] == "stop":
+        return {"reply": "no", "rest": ""}  # "நிறுத்து" = stop, the same as English "stop": nothing is changed
     if it is not None and it["intent"] in ("wait", "repeat"):
         # "one minute", "repeat", "what?": the yes/no question is asked again; nothing is dropped
         return {"reply": "unclear", "rest": ""}

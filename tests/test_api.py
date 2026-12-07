@@ -619,26 +619,26 @@ def test_school_install_is_locked_until_a_teacher_creates_a_pin(client, monkeypa
     assert c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).status_code == 200  # the student's own key
     assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "exam"}).status_code == 401
     assert c.post("/api/teacher/pin", json={"pin": "123"}).status_code == 400  # too short
-    assert c.post("/api/teacher/pin", json={"pin": "school-2026"}).status_code == 200
+    assert c.post("/api/teacher/pin", json={"pin": "20262026"}).status_code == 200
     assert c.get("/api/config").json()["teacher_pin"] is True
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "school-2026"}).status_code == 200
-    assert "school-2026" not in (m.pin_file()).read_text()  # stored hashed
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "20262026"}).status_code == 200
+    assert "20262026" not in (m.pin_file()).read_text()  # stored hashed
     # changing it needs the current PIN
-    assert c.post("/api/teacher/pin", json={"pin": "another-pin"}).status_code == 401
-    assert c.post("/api/teacher/pin", json={"pin": "another-pin", "current": "school-2026"}).status_code == 200
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "another-pin"}).status_code == 200
+    assert c.post("/api/teacher/pin", json={"pin": "77889900"}).status_code == 401
+    assert c.post("/api/teacher/pin", json={"pin": "77889900", "current": "20262026"}).status_code == 200
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "77889900"}).status_code == 200
 
 
 def test_wrong_pins_lock_the_address_out(client, monkeypatch):
     c, m = client
     monkeypatch.setattr(m, "DEMO_OPEN", False)
-    c.post("/api/teacher/pin", json={"pin": "school-2026"})
+    c.post("/api/teacher/pin", json={"pin": "20262026"})
     for i in range(5):
-        assert c.get("/api/sessions", headers={"X-Teacher-Pin": f"guess{i}"}).status_code == 401
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "guess9"}).status_code == 429
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "school-2026"}).status_code == 429  # even the right one, for now
+        assert c.get("/api/sessions", headers={"X-Teacher-Pin": f"11111{i}"}).status_code == 401
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "111119"}).status_code == 429
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "20262026"}).status_code == 429  # even the right one, for now
     m.PIN_FAILS.clear()
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "school-2026"}).status_code == 200
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "20262026"}).status_code == 200
 
 
 def test_find_a_student_among_all_papers_and_delete_one(client):
@@ -674,3 +674,37 @@ def test_flag_on_a_blank_is_an_answer_unless_it_names_the_question(client, text,
     r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "blank"}).json()
     got = (r["intent"] or {}).get("intent") == "flag"
     assert got == is_cmd
+
+
+def _locked_client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN", "DEMO_OPEN"):
+        monkeypatch.setenv(k, "")
+    import importlib
+    import app.main as m
+    m = importlib.reload(m)
+    from fastapi.testclient import TestClient
+    return TestClient(m.app), m
+
+
+def test_pin_is_digits_and_cookie_is_decoded(tmp_path, monkeypatch):
+    c, m = _locked_client(tmp_path, monkeypatch)
+    assert c.post("/api/teacher/pin", json={"pin": "ab cd#12"}).status_code == 400
+    assert c.post("/api/teacher/pin", json={"pin": "௧௨௩௪௫௬"}).status_code == 400  # Tamil digits
+    assert c.post("/api/teacher/pin", json={"pin": "12345"}).status_code == 400
+    assert c.post("/api/teacher/pin", json={"pin": "246810"}).status_code == 200
+    assert c.post("/api/teacher/pin", json={"pin": "135791"}).status_code in (401, 409)  # needs the current one
+    assert c.get("/api/sessions", headers={"Cookie": "ezpin=246810"}).status_code == 200
+
+
+def test_lockout_counts_every_address(tmp_path, monkeypatch):
+    c, m = _locked_client(tmp_path, monkeypatch)
+    c.post("/api/teacher/pin", json={"pin": "246810"})
+    for i in range(m.PIN_MAX_ALL):
+        m.CLIENT.set(f"9.9.9.{i}")  # a client pretending to be many addresses
+        with pytest.raises(m.HTTPException):
+            m.require_teacher("000000")
+    m.CLIENT.set("1.2.3.4")
+    with pytest.raises(m.HTTPException) as e:
+        m.require_teacher("246810")
+    assert e.value.status_code == 429
