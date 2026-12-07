@@ -178,6 +178,7 @@ INTENT_WORDS = {
                "முடிக்கணும்", "முடிக்கலாம்", "முடிக்க", "முடிக்கவும்", "சமர்ப்பிக்கவும்", "சமர்ப்பிக்க",
                "சமர்ப்பிக்கணும்", "சமர்ப்பிக்கிறேன்",
                "சப்மிட்", "finish", "submit", "done"},
+    "stop": {"stop", "ஸ்டாப்", "நிறுத்து", "நிறுத்துங்க", "நிறுத்துங்கள்", "நிறுத்தவும்"},
     "unflag": {"unflag", "அன்ஃபிளாக்", "அன்ப்ளாக்"},
     "flag": {"flag", "ஃபிளாக்", "ஃப்ளாக்", "குறியிடு", "குறியிடுங்க", "குறியிடவும்"},
     "review": {"review", "ரிவியூ", "ரிவ்யூ", "சரிபார்", "சரிபார்க்க", "சரிபார்க்கணும்"},
@@ -198,7 +199,7 @@ INTENT_WORDS = {
            "no", "cancel", "exit", "wrong"},
     "yes": {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay"},
 }
-PRIORITY = ["start", "brief", "full", "wait", "finish", "unflag", "flag", "review", "edit", "undo", "spell", "status", "time", "help", "readback",
+PRIORITY = ["start", "stop", "brief", "full", "wait", "finish", "unflag", "flag", "review", "edit", "undo", "spell", "status", "time", "help", "readback",
             "repeat", "slower", "faster", "prev", "next", "goto", "no", "yes"]
 FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ", "போகலாம்", "போய்", "please", "go", "to", "the",
                 "my", "answer", "answers", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
@@ -216,7 +217,7 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "remaining", "there", "still", "some", "for", "back",
                 # contractions arrive split ("let's" -> let s, "what's" -> what s)
                 "let", "s", "lets", "have", "with", "take", "bring", "so", "far", "m", "re", "ll", "t",
-                "shall", "us", "should", "might", "நாம", "நாமும்", "நாங்க", "நான்"}
+                "shall", "us", "should", "might", "நாம", "நாமும்", "நாங்க", "நான்", "talking", "speaking", "reading"}
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
@@ -466,7 +467,7 @@ def parse_intent(text: str, state: str = "answer"):
                     return None
         # Numbers only belong with "go to question N" and "spell sentence N". "முதல் நிலை"
         # (first state), "இரண்டாம் படி" (second step) or "1 டன்" are answers, not commands.
-        if n is not None and not found & {"goto", "spell"}:
+        if n is not None and not found & {"goto", "spell", "flag", "unflag"}:
             return None
     if found - {"goto"}:
         found.discard("goto")
@@ -547,7 +548,7 @@ def confirm_reply(text: str, action: str = ""):
        Submitting needs a plain yes with nothing more.
     4. No yes/no at all: a clean command or real answer text means the student moved on;
        anything else is unclear and the question is asked again."""
-    if re.search(r"சரி\s*பார்", text or ""):
+    if re.search(r"சரி[\s.,!?…]*பார்", text or ""):
         return {"reply": "unclear", "rest": ""}  # "சரி பார்க்கணும்" = I need to check, not "yes"
     raw = [w for w in (text or "").split() if norm(w)]
     toks = [norm(w).replace(" ", "") for w in raw]

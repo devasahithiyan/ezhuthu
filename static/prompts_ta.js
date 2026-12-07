@@ -102,7 +102,7 @@ export const P = {
       : input === "wispr-app" ? "Hold the Wispr key and speak when you are ready."
       : "Hold the button and speak when you are ready.";
     return {
-      // The question itself is NOT used for echo removal: students often restate the question.
+      // (not used any more: see stripLeadingEcho, which keeps any words from the paper itself)
       echo: input === "wispr-app" ? howTa : null,
       ta: `கேள்வி ${i}. ${endMark(blankTa(q.text_ta))}` + (opts.length ? ` விடைகள்: ${optsTa}` : "") + ` ${marksTa} ${howTa}`,
       en: `Question ${i}. ${endMark(blankEn(q.text_en))}` + (opts.length ? ` Options: ${optsEn}` : "") + ` ${marksEn} ${howEn}`,

@@ -15,6 +15,16 @@
     <div class="meta"><a href="/">Student screen</a></div>
   </header>
 
+  <form id="setpin" class="card setpin" hidden>
+    <h2>Create a teacher PIN</h2>
+    <p>Answer papers and students' voice recordings are locked until a teacher PIN exists. Use at least 6 characters, and keep it among the teachers.</p>
+    <label>New teacher PIN <input id="newpin" type="password" minlength="6" autocomplete="new-password" required></label>
+    <label>Type it again <input id="newpin2" type="password" minlength="6" autocomplete="new-password" required></label>
+    <button class="primary" type="submit">Create PIN</button>
+    <p id="pinmsg" class="hint" role="alert"></p>
+  </form>
+  <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
+
   <main class="tgrid">
     <section class="card">
       <h2>1 · Start an exam on this device</h2>
@@ -56,11 +66,13 @@
       <h2>2 · Answer papers <small class="hint">submitted papers appear here; open one to read, replay or print it</small></h2>
       <div class="answers-tools">
         <label>Find a student <input id="find" type="search" placeholder="name or roll number" autocomplete="off"></label>
-        <a id="export" class="btn" href="/api/export.zip" download>⬇ Back up all papers (ZIP)</a>
+        <a id="export" class="btn" href="/api/export.zip">Back up all papers (ZIP)</a>
       </div>
+      <p id="count" class="hint" aria-live="polite"></p>
       <table>
-        <thead><tr><th>Started</th><th>Student</th><th>Exam</th><th>Answered</th><th>Objective*</th><th>Status</th><th></th></tr></thead>
-        <tbody id="rows"><tr><td colspan="7">Loading…</td></tr></tbody>
+        <caption class="sr-only">Answer papers, submitted first</caption>
+        <thead><tr><th>Started</th><th>Student</th><th>Exam</th><th>Answered</th><th>Objective*</th><th>Status</th><th>Paper</th><th><span class="sr-only">Delete</span></th></tr></thead>
+        <tbody id="rows"><tr><td colspan="8">Loading…</td></tr></tbody>
       </table>
       <p class="hint">* Blanks and choices, marked automatically and provisionally; the teacher confirms. Written answers are marked by the teacher.</p>
     </section>

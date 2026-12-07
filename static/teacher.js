@@ -6,22 +6,49 @@ let papers = [];
 let pin = "";
 try { pin = sessionStorage.getItem("ezhuthu-pin") || ""; } catch (_) { /* private mode */ }
 
-async function api(path, body) {
+function rememberPin(p) {
+  pin = p;
+  try { sessionStorage.setItem("ezhuthu-pin", pin); } catch (_) { /* private mode */ }
+  // a cookie (not the URL) carries the PIN to answer-sheet pages, so it never appears in links or logs
+  document.cookie = `ezpin=${encodeURIComponent(pin)}; path=/; SameSite=Strict`;
+}
+
+let lastTotal = null;
+async function api(path, body, method) {
   const headers = { "Content-Type": "application/json" };
   if (pin) headers["X-Teacher-Pin"] = pin;
-  const r = await fetch(path, body === undefined ? { headers } : {
-    method: "POST", headers, body: JSON.stringify(body),
+  const r = await fetch(path, body === undefined && !method ? { headers } : {
+    method: method || "POST", headers, body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (r.status === 401) {
-    pin = prompt("Teacher PIN") || "";
-    try { sessionStorage.setItem("ezhuthu-pin", pin); } catch (_) { /* private mode */ }
-    // a cookie (not the URL) carries the PIN to answer-sheet pages, so it never appears in links or logs
-    document.cookie = `ezpin=${encodeURIComponent(pin)}; path=/; SameSite=Strict`;
-    if (pin) return api(path, body);
+  if (r.status === 401 && cfg.teacher_pin) {
+    const p = prompt(pin ? "That PIN was not right. Teacher PIN:" : "Teacher PIN") || "";
+    if (p) { rememberPin(p); return api(path, body, method); }
   }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+  if (r.headers.get("X-Total-Count") !== null) lastTotal = Number(r.headers.get("X-Total-Count"));
   return data;
+}
+
+// First use on a school install: the teacher creates a PIN before any answer paper can be read.
+let cfg = {};
+function showSetPin() {
+  $("setpin").hidden = false;
+  $("newpin").focus();
+  $("setpin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = $("newpin").value, b = $("newpin2").value;
+    if (a !== b) { $("pinmsg").textContent = "The two PINs are different. Type the same PIN twice."; return; }
+    try {
+      await api("/api/teacher/pin", { pin: a });
+      rememberPin(a);
+      cfg.teacher_pin = true;
+      $("setpin").hidden = true;
+      $("pinmsg").textContent = "";
+      $("status-msg").textContent = "Teacher PIN created. Keep it safe: it protects every student's answers and recordings.";
+      await loadSessions();
+    } catch (err) { $("pinmsg").textContent = "Not saved: " + err.message; }
+  });
 }
 
 async function loadPapers(selectId) {
@@ -86,25 +113,37 @@ async function savePaper() {
 }
 
 async function loadSessions() {
-  const rows = await api("/api/sessions");
   const tb = $("rows");
+  if (!cfg.teacher_pin && !cfg.demo_open) {
+    tb.innerHTML = "<tr><td colspan='8'>Create a teacher PIN above to see answer papers.</td></tr>";
+    return;
+  }
+  const q = ($("find") ? $("find").value : "").trim();
+  const rows = await api(`/api/sessions?q=${encodeURIComponent(q)}`);
   tb.innerHTML = "";
+  const total = lastTotal ?? rows.length;
+  // said by screen readers after each search (aria-live)
+  $("count").textContent = (q ? `${total} paper${total === 1 ? "" : "s"} for “${q}”` : `${total} paper${total === 1 ? "" : "s"}`) +
+    (rows.length < total ? `, showing the newest ${rows.length}` : "") + ".";
   if (!rows.length) {
-    tb.innerHTML = "<tr><td colspan='6'>No answer papers yet. Start an exam on the left.</td></tr>";
+    const tr = tb.insertRow();
+    const td = tr.insertCell();
+    td.colSpan = 8;
+    td.textContent = q ? `No papers for “${q}”.` : "No answer papers yet. Start an exam on the left.";
     return;
   }
   // submitted papers first, newest first
   rows.sort((a, b) => (b.finished ? 1 : 0) - (a.finished ? 1 : 0) || b.created - a.created);
   const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const q = ($("find") ? $("find").value : "").trim().toLowerCase();
-  const shown = q ? rows.filter((r) => (r.student || "").toLowerCase().includes(q)) : rows;
-  if (!shown.length) tb.innerHTML = `<tr><td colspan='7'>No papers for “${q.replace(/[<&]/g, "")}”.</td></tr>`;
-  for (const r of shown) {
+  for (const r of rows) {
     const tr = document.createElement("tr");
     if (r.finished) tr.className = "done-row";
-    const status = r.integrity === undefined ? "not started"
-      : !r.integrity ? "✖ check failed" : r.finished ? "✔ submitted" : "… in progress";
-    const cells = [fmt.format(new Date(r.created * 1000)), r.student || "—",
+    // plain words, not symbols: a screen reader reads "✔" as "heavy check mark"
+    const status = r.integrity === undefined ? "Not started"
+      : !r.integrity ? "Audit check failed" : r.finished ? "Submitted" : "In progress";
+    const when = fmt.format(new Date(r.created * 1000));
+    const who = r.student || "unnamed student";
+    const cells = [when, r.student || "—",
       `${r.lang === "en" ? "English" : "தமிழ்"} · ${r.mode}`, r.total ? `${r.answered ?? 0}/${r.total}` : "—", r.objective || "—", status];
     for (const c of cells) {
       const td = document.createElement("td");
@@ -117,18 +156,54 @@ async function loadSessions() {
       a.href = `/sheet/${r.id}`;
       a.textContent = "Open paper";
       a.className = "open";
+      a.setAttribute("aria-label", `Open paper of ${who}, ${when}`);
       td.appendChild(a);
     }
     tr.appendChild(td);
+    const del = document.createElement("td");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "del";
+    b.textContent = "Delete";
+    b.setAttribute("aria-label", `Delete paper of ${who}, ${when}`);
+    b.addEventListener("click", async () => {
+      if (!confirm(`Delete the paper of ${who} (${when}) for good? Its answers and voice recordings cannot be brought back. Back up first if you need it.`)) return;
+      try {
+        await api(`/api/session/${r.id}`, undefined, "DELETE");
+        $("status-msg").textContent = `Deleted the paper of ${who}, ${when}.`;
+        await loadSessions();
+      } catch (e) { alert("Not deleted: " + e.message); }
+    });
+    del.appendChild(b);
+    tr.appendChild(del);
     tb.appendChild(tr);
   }
 }
 
+// A backup link only downloads after the PIN is checked, so a wrong PIN never saves an error as .zip
+async function backup(e) {
+  e.preventDefault();
+  try {
+    await api("/api/sessions?limit=1");
+    $("status-msg").textContent = "Preparing the backup. The download starts when it is ready.";
+    location.href = "/api/export.zip";
+  } catch (err) { alert("Backup not available: " + err.message); }
+}
+
+let findTimer = null;
 $("paper").addEventListener("change", updateHint);
 $("lang").addEventListener("change", () => loadPapers());
 $("mode").addEventListener("change", updateHint);
 $("extra").addEventListener("input", updateHint);
 $("start").addEventListener("click", startExam);
-if ($("find")) $("find").addEventListener("input", () => loadSessions().catch(() => {}));
+if ($("find")) $("find").addEventListener("input", () => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => loadSessions().catch(() => {}), 300);
+});
+$("export").addEventListener("click", backup);
 if ($("psave")) $("psave").addEventListener("click", savePaper); // paper builder: in development
-loadPapers().then(loadSessions).catch((e) => alert(e.message));
+fetch("/api/config").then((r) => r.json()).then((c) => {
+  cfg = c;
+  if (!cfg.teacher_pin && !cfg.demo_open) showSetPin();
+  return loadPapers().then(loadSessions);
+}).catch((e) => alert(e.message));

@@ -414,3 +414,16 @@ Reviewed the new interrupt, sound cues, flag/review, practice round, remembered 
 - **Fixed (major):** clicking Settings before the exam began started the exam (and its clock).
 - **Fixed:** "remove the flag" / "குறியை நீக்கு"; ப்ளாக் ("black") dropped as a flag word; "national flag" is never offered as a flag command; "சரி பார்க்கணும்" during a yes/no is no longer read as yes; review knows which question you are on; flag and stop sounds no longer resemble the time warning; stored speed is clamped; practice acknowledges "what was the question".
 - **New:** the first JavaScript tests (echo filter, Tamil yes/no), run through node by pytest.
+
+## Round 27 — product foundations review (3 blockers, majors in voice safety)
+Reviewed tonight's school features (per-student settings, backup ZIP, search, delete) and the voice changes.
+- **Fixed (blocker):** with no `TEACHER_PIN`, anyone on the school network could download every child's recordings (`/api/export.zip` answered with no PIN). The first teacher now creates a PIN (6+ digits, salted hash in the data folder); until then the teacher side is locked. `DEMO_OPEN=1` keeps the old open behaviour for public demos.
+- **Fixed (blocker):** unlimited PIN guesses. Five wrong tries now lock the PIN for five minutes, and a PIN needs at least 6 digits.
+- **Fixed (blocker):** the backup ZIP was built in memory (measured 647 MB peak for 600 papers; a school's recordings could crash the laptop). It is now written to a temporary file, recordings are stored without recompression, and the file is removed after download.
+- **Also:** search and the paper count now run on the server, so a long list is not loaded into the browser.
+- **Fixed (major):** "stop" was heard as "finish" or "wait" by the AI path. It is now its own command: it only silences the app, and never touches the answer or submits.
+- **Fixed (major):** a one-word "flag" on a fill-in-the-blank is the student's answer, not a command, unless they say "this question" / "இந்த கேள்வி".
+- **Fixed (major):** Tab, arrow keys, NVDA's Insert and modifier keys started the exam (and its clock) while a screen-reader user was only looking around. Only other keys start it now; keys inside Settings never do.
+- **Fixed (major):** "repeat the question" right after an interruption replayed the cut-off line instead of the question.
+- **Fixed:** a time warning cut off during a yes/no question waits until the question is answered; "flag question 9" on a 4-question paper says there is no question 9; "சரி, பார்" with punctuation is never a yes; "யெஸ்" counts as yes.
+- **Teacher page:** a table caption and labelled Delete buttons for screen readers, status messages announced, plain-word statuses.

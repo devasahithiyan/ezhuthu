@@ -19,6 +19,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN"):
         monkeypatch.setenv(k, "")  # set-but-empty: the app's .env loader must not fill them in tests
+    monkeypatch.setenv("DEMO_OPEN", "1")  # most tests use the open demo; the PIN tests below turn it off
     import importlib
     import app.main as m
     importlib.reload(m)
@@ -605,3 +606,71 @@ def test_backup_zip_has_every_paper_and_no_session_keys(client, monkeypatch):
     monkeypatch.setattr(m, "TEACHER_PIN", "4321")
     assert c.get("/api/export.zip").status_code == 401
     assert c.get("/api/export.zip", headers={"X-Teacher-Pin": "4321"}).status_code == 200
+
+
+def test_school_install_is_locked_until_a_teacher_creates_a_pin(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m, "DEMO_OPEN", False)
+    sid, h = setup(c)  # practice is open to anyone
+    u = say(c, sid, h, "Oxygen")
+    save(c, sid, h, [u["sentences"]] + [[]] * (N_Q - 1), [{"type": "dictate", "q": 0, "u": u["uid"]}])
+    for path in ("/api/sessions", "/api/export.zip", f"/sheet/{sid}"):
+        assert c.get(path).status_code == 401, path
+    assert c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).status_code == 200  # the student's own key
+    assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "exam"}).status_code == 401
+    assert c.post("/api/teacher/pin", json={"pin": "123"}).status_code == 400  # too short
+    assert c.post("/api/teacher/pin", json={"pin": "school-2026"}).status_code == 200
+    assert c.get("/api/config").json()["teacher_pin"] is True
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "school-2026"}).status_code == 200
+    assert "school-2026" not in (m.pin_file()).read_text()  # stored hashed
+    # changing it needs the current PIN
+    assert c.post("/api/teacher/pin", json={"pin": "another-pin"}).status_code == 401
+    assert c.post("/api/teacher/pin", json={"pin": "another-pin", "current": "school-2026"}).status_code == 200
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "another-pin"}).status_code == 200
+
+
+def test_wrong_pins_lock_the_address_out(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m, "DEMO_OPEN", False)
+    c.post("/api/teacher/pin", json={"pin": "school-2026"})
+    for i in range(5):
+        assert c.get("/api/sessions", headers={"X-Teacher-Pin": f"guess{i}"}).status_code == 401
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "guess9"}).status_code == 429
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "school-2026"}).status_code == 429  # even the right one, for now
+    m.PIN_FAILS.clear()
+    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "school-2026"}).status_code == 200
+
+
+def test_find_a_student_among_all_papers_and_delete_one(client):
+    c, m = client
+    ids = []
+    for name in ("Ravi K", "Meena", "ravi s"):
+        r = c.post("/api/setup", json={"paper_id": "class10_science", "mode": "exam", "student": name})
+        s = r.json()
+        u = say(c, s["id"], {"X-Session-Token": s["token"]}, "Oxygen")
+        save(c, s["id"], {"X-Session-Token": s["token"]}, [u["sentences"]] + [[]] * (N_Q - 1),
+             [{"type": "dictate", "q": 0, "u": u["uid"]}])
+        ids.append(s["id"])
+    r = c.get("/api/sessions", params={"q": "ravi", "limit": 1})
+    assert r.headers["X-Total-Count"] == "2" and len(r.json()) == 1
+    assert c.delete(f"/api/session/{ids[1]}").status_code == 200
+    assert c.get(f"/api/session/{ids[1]}").status_code in (401, 404)
+    assert c.get("/api/sessions").headers["X-Total-Count"] == "2"
+    assert c.delete("/api/session/../../etc").status_code == 404
+    assert c.delete(f"/api/session/{ids[1]}").status_code == 404
+
+
+@pytest.mark.parametrize("text", ["stop", "Stop.", "நிறுத்து", "ஸ்டாப்"])
+def test_stop_only_hushes_never_finishes(client, text):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "long"}).json()
+    assert r["intent"]["intent"] == "stop"
+
+
+@pytest.mark.parametrize("text,is_cmd", [("flag", False), ("Flag.", False), ("flag this question", True),
+                                         ("இந்த கேள்வியை குறியிடு", True)])
+def test_flag_on_a_blank_is_an_answer_unless_it_names_the_question(client, text, is_cmd):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": text, "state": "answer", "qtype": "blank"}).json()
+    got = (r["intent"] or {}).get("intent") == "flag"
+    assert got == is_cmd

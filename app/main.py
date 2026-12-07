@@ -7,6 +7,7 @@ and on every save the server replays the log from its own records and checks tha
 reproduces the answers. Exam time is enforced with the server's clock.
 """
 import base64
+import contextvars
 import hashlib
 import html
 import json
@@ -16,6 +17,8 @@ import secrets
 import threading
 import time
 import uuid
+import shutil
+import tempfile
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -27,6 +30,7 @@ from contextlib import asynccontextmanager
 from fastapi import Cookie, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 def _load_local_env():
@@ -73,8 +77,10 @@ async def lifespan(_app):
     # say at startup which optional keys are missing, so it shows in `docker compose up` output
     for line in config()["notes"]:
         log.info("Ezhuthu: %s", line)
-    if not TEACHER_PIN:
-        log.info("Ezhuthu: TEACHER_PIN not set: the teacher page and answer sheets are open (demo mode).")
+    if DEMO_OPEN and not pin_configured():
+        log.info("Ezhuthu: DEMO_OPEN=1 and no teacher PIN: the teacher page and answer sheets are open to anyone.")
+    elif not pin_configured():
+        log.info("Ezhuthu: no teacher PIN yet: open /teacher once to create one. Answer papers stay locked until then.")
     yield
 
 
@@ -126,13 +132,21 @@ app.add_middleware(BodyLimit)
 async def no_stale_pages(request, call_next):
     """Pages and scripts are always revalidated (cheap 304s via ETag), so after an update the
     browser never mixes a new app.js with an old cached module, which stopped the exam starting."""
+    CLIENT.set(request.client.host if request.client else "?")
     response = await call_next(request)
     path = request.url.path
     if path in ("/", "/teacher") or path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
 TEACHER_PIN = os.environ.get("TEACHER_PIN", "").strip()
+# A public demo may leave the teacher side open on purpose. A school install never does: until a
+# teacher PIN exists, answer papers, recordings and backups are locked.
+DEMO_OPEN = os.environ.get("DEMO_OPEN", "").strip().lower() in ("1", "true", "yes")
 log = logging.getLogger("uvicorn.error")
+CLIENT: contextvars.ContextVar = contextvars.ContextVar("client", default="?")
+PIN_FAILS: dict = {}  # client address -> times of recent wrong PINs
+PIN_MAX_FAILS, PIN_LOCK_S = 5, 300
+MIN_PIN = 6
 
 
 
@@ -166,16 +180,71 @@ def config():
                      "which in Chrome on macOS may not speak Tamil.")
     return {"paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
             "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
-            "teacher_pin": bool(TEACHER_PIN)}
+            "teacher_pin": pin_configured(), "demo_open": DEMO_OPEN and not pin_configured()}
+
+
+# ---------------------------------------------------------------- teacher PIN
+# Set in the environment (TEACHER_PIN), or created by the first teacher on /teacher and stored
+# hashed in DATA_DIR. Wrong guesses from one address lock it out for 5 minutes after 5 tries.
+def pin_file() -> Path:
+    return SESSIONS / "_teacher_pin.json"
+
+
+def pin_configured() -> bool:
+    return bool(TEACHER_PIN) or pin_file().exists()
+
+
+def _pin_hash(pin: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 200_000).hex()
+
+
+def pin_matches(pin: str) -> bool:
+    if TEACHER_PIN:
+        return secrets.compare_digest(pin, TEACHER_PIN)
+    try:
+        d = read_json(pin_file())
+    except (OSError, ValueError):
+        return False
+    return secrets.compare_digest(_pin_hash(pin, d["salt"]), d["hash"])
 
 
 def teacher_ok(pin: str | None) -> bool:
-    return not TEACHER_PIN or (pin is not None and secrets.compare_digest(pin, TEACHER_PIN))
+    if not pin_configured():
+        return DEMO_OPEN
+    return bool(pin) and pin_matches(pin)
 
 
 def require_teacher(pin: str | None):
-    if not teacher_ok(pin):
-        raise HTTPException(401, "teacher PIN required")
+    who, now = CLIENT.get(), time.time()
+    fails = [t for t in PIN_FAILS.get(who, []) if now - t < PIN_LOCK_S]
+    if len(fails) >= PIN_MAX_FAILS:
+        raise HTTPException(429, "too many wrong PINs; try again in 5 minutes")
+    if teacher_ok(pin):
+        return
+    if pin and pin_configured():
+        PIN_FAILS[who] = fails + [now]
+    raise HTTPException(401, "teacher PIN required" if pin_configured() or DEMO_OPEN else "create a teacher PIN first")
+
+
+class PinIn(BaseModel):
+    pin: str = Field(..., max_length=64)
+    current: str = Field("", max_length=64)
+
+
+@app.post("/api/teacher/pin")
+def set_pin(body: PinIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """Create the teacher PIN on first use, or change it (needs the current one)."""
+    if TEACHER_PIN:
+        raise HTTPException(409, "the PIN is set by the server's TEACHER_PIN setting")
+    if pin_file().exists():
+        require_teacher(body.current or x_teacher_pin or ezpin)
+    new = body.pin.strip()
+    if len(new) < MIN_PIN:
+        raise HTTPException(400, f"use at least {MIN_PIN} characters")
+    salt = secrets.token_hex(16)
+    with LOCK:
+        write_json(pin_file(), {"salt": salt, "hash": _pin_hash(new, salt), "set": time.time()})
+    return {"ok": True}
 
 
 def paper_path(paper_id: str) -> Path:
@@ -361,7 +430,7 @@ def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(No
     if body.mode == "exam":
         require_teacher(x_teacher_pin or ezpin)
     # per-address limit, so reloads elsewhere cannot block a teacher; a teacher with the PIN is exempt
-    if not (TEACHER_PIN and teacher_ok(x_teacher_pin or ezpin)):
+    if not (pin_configured() and teacher_ok(x_teacher_pin or ezpin)):
         now, who = time.time(), request.client.host if request.client else "?"
         recent = [t for t in SETUPS.get(who, []) if now - t < 60]
         if len(recent) >= 120:  # generous: a whole lab behind one NAT address must still get in
@@ -405,13 +474,25 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
 
 
 @app.get("/api/sessions")
-def sessions(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def sessions(response: Response, q: str = Query("", max_length=80), limit: int = Query(200, ge=1, le=1000),
+             x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """Answer papers, newest first. q finds a student by name or roll number among ALL papers
+    (not only the newest page); X-Total-Count says how many match."""
     require_teacher(x_teacher_pin or ezpin)
     rows = []
+    needle = q.strip().lower()
+    total = 0
     for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if not (d / "setup.json").exists():
             continue
         cfg = read_json(d / "setup.json")
+        if needle and needle not in (cfg.get("student") or "").lower():
+            continue
+        if cfg["mode"] == "practice" and not (d / "session.json").exists():
+            continue
+        total += 1
+        if len(rows) >= limit:
+            continue  # counted, not built
         with LOCK:
             finalize_if_over(cfg)
         if cfg["mode"] == "practice" and not (d / "session.json").exists():
@@ -429,32 +510,57 @@ def sessions(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cooki
             except HTTPException:
                 pass
         rows.append(row)
-    return rows[:200]
+    response.headers["X-Total-Count"] = str(total)
+    return rows
 
 
 @app.get("/api/export.zip")
-def export_all(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def export_all(days: int = Query(0, ge=0, le=3650), x_teacher_pin: str | None = Header(None),
+               ezpin: str | None = Cookie(None)):
     """A school's backup: every exam session (setup, answers, audit log, the server's record of
-    every word, the text answer sheet and the student's recordings) in one ZIP. Session keys
-    are never included."""
+    every word, the text answer sheet and the student's recordings) in one ZIP; days=N keeps only
+    the last N days. Written to a temporary file and streamed, so hundreds of recordings never sit
+    in memory. Session keys are never included."""
     require_teacher(x_teacher_pin or ezpin)
-    buf = BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+    tmp_dir = SESSIONS / "_tmp"
+    tmp_dir.mkdir(exist_ok=True)
+    fd, path = tempfile.mkstemp(suffix=".zip", dir=tmp_dir)
+    os.close(fd)
+    since = time.time() - days * 86400 if days else 0
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for d in sorted(SESSIONS.iterdir()):
             if not (d / "setup.json").exists():
                 continue
             cfg = read_json(d / "setup.json")
-            if cfg.get("mode") == "practice" and not (d / "session.json").exists():
+            if cfg.get("created", 0) < since or (cfg.get("mode") == "practice" and not (d / "session.json").exists()):
                 continue
             who = re.sub(r"[^\w-]+", "_", cfg.get("student") or "")[:40].strip("_")
             base = time.strftime("%Y-%m-%d_%H%M", time.localtime(cfg.get("created", 0))) + "_" + (who or "student") + "_" + d.name
             z.writestr(f"{base}/setup.json", json.dumps(public(cfg), ensure_ascii=False, indent=1))
             for f in sorted(d.rglob("*")):
                 if f.is_file() and f.name != "setup.json":
-                    z.write(f, f"{base}/{f.relative_to(d).as_posix()}")
+                    # recordings are already compact; storing them is much faster than deflating
+                    z.write(f, f"{base}/{f.relative_to(d).as_posix()}",
+                            compress_type=zipfile.ZIP_STORED if f.suffix == ".wav" else zipfile.ZIP_DEFLATED)
     name = f"ezhuthu_answer_papers_{time.strftime('%Y-%m-%d')}.zip"
-    return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+    return FileResponse(path, media_type="application/zip", filename=name, headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(os.unlink, path))
+
+
+@app.delete("/api/session/{sid}")
+def delete_session(sid: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """Permanently delete one paper: answers, the audit record and the student's recordings.
+    Schools keep children's voice recordings only as long as they need them."""
+    require_teacher(x_teacher_pin or ezpin)
+    if not SID.match(sid or ""):
+        raise HTTPException(404, "no such session")
+    d = session_dir(sid)
+    if not (d / "setup.json").exists():
+        raise HTTPException(404, "no such session")
+    with LOCK:
+        shutil.rmtree(d)
+    log.info("Ezhuthu: session %s deleted by a teacher", sid)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- utterances (server's own record)
@@ -574,7 +680,7 @@ def client_log(body: LogIn, request: Request):
 # Commands the model may run straight away when confident: they only read, move or pace.
 # Commands that change or submit answers (edit, undo, finish) are always confirmed first.
 AUTO_INTENTS = {"time", "status", "help", "repeat", "readback", "wait", "slower", "faster", "next", "prev", "goto",
-                "brief", "full", "flag", "unflag", "review"}
+                "brief", "full", "flag", "unflag", "review", "stop"}
 GROQ_MAX_WORDS = 8  # short phrases are always checked; longer ones only if they address the app
 GROQ_MAX_ADDRESSED = 20
 APP_CUES = {"you", "your", "answer", "question", "please", "summarize", "summarise", "repeat", "read", "can", "could"}
@@ -593,6 +699,9 @@ def intent(body: TextIn):
     right command for the "did you mean" question. It never writes or changes answer text, and
     it can never submit the exam."""
     it = parse_intent(body.text, body.state)
+    if (it and it["intent"] == "flag" and it["n"] is None and body.state == "answer" and body.qtype == "blank"
+            and not re.search(r"\b(this|it|question)\b|இந்த|இதை|இதைக்|கேள்வி", body.text.lower())):
+        it = None  # "flag" / "the flag" on a blank is the answer; "flag this" / "flag question 2" still flag
     if body.state == "answer":
         # checked first: "Four. Next question." must write "Four." (not go to question 4)
         split = split_trailing_command(body.text)
@@ -870,7 +979,7 @@ def render_text(paper_: dict, s: dict, utts: dict) -> str:
 
 def reader_ok(sid: str, k: str | None, pin: str | None):
     """Answer sheets, recordings and logs are readable with the session key (the student's own
-    tab) or the teacher PIN. With no TEACHER_PIN set (demo), the teacher side is open."""
+    tab) or the teacher PIN (open only in a DEMO_OPEN install with no PIN)."""
     cfg = load_setup(sid)
     if k and secrets.compare_digest(hash_token(k), cfg["token_hash"]):
         return

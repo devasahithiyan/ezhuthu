@@ -16,7 +16,7 @@ In India a blind student writes exams through a human scribe, who reads the ques
 ```bash
 docker compose up --build
 ```
-Open <http://localhost:3000> in **Chrome**, allow the microphone, and press **E** (English) or **T** (Tamil). The exam starts by itself. Voice input is the **[Wispr Flow](https://wisprflow.ai) app**: hold its key (fn on a Mac), speak, let go. Set Wispr Flow to the exam's language with auto-detect and styles off. **Use headphones** if you can: with speakers, Wispr can also hear the app reading the question (the app removes its own words, and tells you when it did). No Wispr Flow? Hold **Esc** to use Chrome's own speech recognition. Teachers: <http://localhost:3000/teacher>.
+Open <http://localhost:3000> in **Chrome**, allow the microphone, and press **E** (English) or **T** (Tamil). The exam starts by itself. Voice input is the **[Wispr Flow](https://wisprflow.ai) app**: hold its key (fn on a Mac), speak, let go. Set Wispr Flow to the exam's language with auto-detect and styles off. **Use headphones** if you can: with speakers, Wispr can also hear the app reading the question (the app removes its own words, and tells you when it did). No Wispr Flow? Hold **Esc** to use Chrome's own speech recognition. Teachers: <http://localhost:3000/teacher>; the first teacher to open it sets a PIN (6 or more digits), and the teacher side stays locked until then.
 
 ## Try it in 30 seconds
 | Say | What happens |
@@ -42,7 +42,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Speaks the way students talk:** corrections ("no wait, I mean oxygen", "base, no, acid"), answer + command in one breath ("Oxygen. Next question."), spoken Tamil forms (ஆக்சிஜன்தான், polite -ங்க), Tamil yes/no read the Tamil way (negation comes last: "நீக்காதீங்க" = don't delete).
 - **Never lost:** where am I, what was the question, how much time is left, read my answer, slower / faster, help.
 - **Come back later:** "flag this question", then "review" names every unanswered and flagged question; "I am done" names them too before asking yes or no.
-- **Stop the app talking at any time:** press any key, or just start speaking.
+- **Stop the app talking at any time:** press any key, say "stop", or just start speaking; "repeat" brings back what was cut off.
 - **A one-minute practice round** the first time, before the exam: nothing in it is recorded and the clock has not started.
 - **Settings remembered on the device:** speed, short or full read-backs, sound cues; distinct sounds for saved, flagged, error, time warning and submitted.
 - **Small talk is never written in** ("hello", "okay", "வணக்கம்") without asking; submitting needs a plain "yes", and "I am done" first names any unanswered question.
@@ -54,7 +54,8 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **The answer paper in handwriting:** words in the blanks, chosen options circled, sentences on ruled lines; **provisional marks** for blanks and choices (✓ / ✗ / "? check"); written answers left for the teacher.
 - **▶ the student's own voice** behind every answer, recorded when it was spoken.
 - **Audit check:** the server keeps its own record of every word and replays the log; any sheet that does not match says "Audit check FAILED".
-- Print or save the paper as PDF; a list of all papers with status and objective score; optional teacher PIN.
+- Print or save the paper as PDF; a list of all papers with status and objective score, a search by student, delete, and a one-click backup (ZIP) of every paper.
+- **A teacher PIN** set on first use; five wrong tries lock it for five minutes.
 
 **For whoever runs it**
 - One command, no keys: `docker compose up`. Optional free Groq key to understand any wording.
@@ -70,10 +71,10 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **729 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
-- **25 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
+- **757 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
+- **27 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".
-- **Optional AI:** with a free `GROQ_API_KEY`, any wording is understood ("can we move on?"); it never writes answer text, never submits, and answer content is never obeyed as a command. Without it, built-in rules cover the common phrasings. See `.env.example` for all optional keys, and set `TEACHER_PIN` for real use (without it, answer sheets are open to anyone on the network).
+- **Optional AI:** with a free `GROQ_API_KEY`, any wording is understood ("can we move on?"); it never writes answer text, never submits, and answer content is never obeyed as a command. Without it, built-in rules cover the common phrasings. See `.env.example` for all optional keys, and the teacher PIN: set `TEACHER_PIN`, or let the first teacher create one on the teacher page. Until a PIN exists the teacher side is locked (a public demo can set `DEMO_OPEN=1` to leave it open).
 
 ## Honest current state
 - **Not approved by any exam board.** Boards decide which devices are allowed. Today this is a working tool for practice and school-level tests, built so a board could audit it.

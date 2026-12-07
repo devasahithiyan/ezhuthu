@@ -971,3 +971,14 @@ def test_checking_is_not_yes():
     from app.scribe_core import confirm_reply
     assert confirm_reply("சரி பார்க்கணும்", "delete")["reply"] == "unclear"
     assert confirm_reply("சரி", "delete")["reply"] == "yes"
+
+
+@pytest.mark.parametrize("text", ["சரி, பார்", "சரி... பார்க்கலாம்", "சரி. பார்"])
+def test_punctuated_sari_paar_is_never_a_yes(text):
+    from app.scribe_core import confirm_reply
+    assert confirm_reply(text, "delete")["reply"] == "unclear"
+
+
+def test_flag_with_a_number():
+    it = parse_intent("flag 3", "answer")
+    assert it["intent"] == "flag" and it["n"] == 3

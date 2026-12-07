@@ -52,7 +52,7 @@ const S = {
 // otherwise to the device.
 let PREFS_KEY = "ezhuthu:prefs";
 function loadPrefs(key = PREFS_KEY) {
-  const d = { rate: 1.0, readback: null, cues: true, voiceInterrupt: true };
+  const d = { rate: 1.0, readback: null, cues: true, voiceInterrupt: true, textScale: 1 };
   try { return { ...d, ...JSON.parse(localStorage.getItem(key) || "{}") }; } catch (_) { return d; }
 }
 function usePrefsFor(student) {
@@ -289,11 +289,19 @@ function renderDots() {
 function renderPrefs() {
   if (!$("pref-rate")) return;
   $("pref-rate").textContent = `${speaker.rate.toFixed(1)}×`;
+  $("pref-size").textContent = `${Math.round(textScale() * 100)}%`;
   $("pref-readback").checked = S.readback !== "brief";
   $("pref-cues").checked = !!S.prefs.cues;
   $("pref-voice").checked = !!S.prefs.voiceInterrupt;
 }
+// low-vision students: the whole student screen scales (everything is sized in rem)
+const textScale = () => Math.min(2, Math.max(1, Number(S.prefs.textScale) || 1));
+function applyTextScale() { document.documentElement.style.fontSize = `${18 * textScale()}px`; }
 function wirePrefs() {
+  const size = (d) => { savePref("textScale", Math.round(Math.min(2, Math.max(1, textScale() + d)) * 100) / 100); applyTextScale(); };
+  $("pref-smaller").addEventListener("click", () => size(-0.25));
+  $("pref-bigger").addEventListener("click", () => size(+0.25));
+  applyTextScale();
   const step = (d) => { savePref("rate", speaker.adjust(d)); };
   $("pref-slower").addEventListener("click", () => step(-0.2));
   $("pref-faster").addEventListener("click", () => step(+0.2));
@@ -588,8 +596,13 @@ async function takeUtterance() {
     await handle(text);
     // a time warning that was cut off is never lost: say it once the student's step is done
     if (S.cut && S.cutTurn === S.turns - 1 && S.cut.some((l) => l.important)) {
-      const imp = S.cut.filter((l) => l.important);
+      S.later = [...(S.later || []), ...S.cut.filter((l) => l.important)];
       S.cut = S.cut.filter((l) => !l.important);
+    }
+    // ...said once the student is not in the middle of a yes/no question
+    if (S.later && S.later.length && S.state !== "confirm") {
+      const imp = S.later;
+      S.later = [];
       for (const l of imp) await say(l);
     }
   } finally {
@@ -652,6 +665,7 @@ function stripLeadingEcho(text, appSpeech, minRun = 4, own = []) {
 
 // ---------------------------------------------------------------- the brain
 async function handle(text) {
+  S.lastText = text;
   $("heard").textContent = text || "—";
   if (!text || !text.trim()) {
     cue("error"); await say(P.notHeard);
@@ -825,7 +839,7 @@ async function command(it) {
   switch (it.intent) {
     case "repeat":
       // straight after the app was cut off, "repeat" brings back what it was saying
-      if (S.cut && S.cutTurn === (S.turns || 0) - 1) { const c = S.cut; S.cut = null; diag("replay_cut", { lines: c.length }); for (const l of c) say(l); return sayChain; }
+      if (S.cut && S.cutTurn === (S.turns || 0) - 1 && !/question|கேள்வி|கேட்ட/i.test(S.lastText || "")) { const c = S.cut; S.cut = null; diag("replay_cut", { lines: c.length }); for (const l of c) say(l); return sayChain; }
       return askQuestion();
     case "readback": {
       const q = S.paper.questions[S.q];
@@ -891,9 +905,13 @@ async function command(it) {
       savePref("rate", r);
       return say(P.speed(r));
     }
+    case "stop":
+      hush();
+      return cue("stop");
     case "flag":
     case "unflag": {
-      const k = it.n && it.n >= 1 && it.n <= S.paper.questions.length ? it.n : S.q + 1;
+      if (it.n && (it.n < 1 || it.n > S.paper.questions.length)) return say(P.noSuchQuestion(it.n, S.paper.questions.length));
+      const k = it.n || S.q + 1;
       if (it.intent === "unflag" && !S.flags.has(k)) return say(P.notFlagged(k));
       if (it.intent === "flag") S.flags.add(k); else S.flags.delete(k);
       saveFlags();
@@ -1240,6 +1258,15 @@ function beginOnPointer(e) {
   if (e && e.target && e.target.closest && e.target.closest("#reset, details, .prefs, a")) return;
   begin();
 }
+// Any key begins, except keys a screen-reader user or teacher presses to look around (Tab, the
+// arrows, modifier keys, NVDA's Insert) and keys pressed inside Settings or other panels.
+const NAV_KEYS = new Set(["Tab", "Shift", "Control", "Alt", "Meta", "CapsLock", "Insert", "NumLock", "ContextMenu",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "Escape"]);
+function beginOnKey(e) {
+  if (e && (NAV_KEYS.has(e.key) || e.ctrlKey || e.altKey || e.metaKey)) return;
+  if (e && e.target && e.target.closest && e.target.closest("#reset, details, .prefs, a, button")) return;
+  begin();
+}
 function begin() {
   if (!beginning) beginning = doBegin();
   return beginning;
@@ -1248,7 +1275,7 @@ function begin() {
 async function doBegin() {
   S.begun = true;
   diag("begin", { input: S.input, mode: S.mode, resumed: !!S.resumed, audio_ctx: typeof AudioContext !== "undefined" });
-  window.removeEventListener("keydown", begin, true);
+  window.removeEventListener("keydown", beginOnKey, true);
   window.removeEventListener("pointerdown", beginOnPointer, true);
   $("intro").hidden = true;
   if (S.input === "wispr-app") {
@@ -1306,7 +1333,7 @@ async function doBegin() {
 // saved or sent as an answer, and the exam clock has not started. "skip" ends it at any step.
 // (JavaScript's \b does not work after Tamil letters, so word ends are spelled out)
 const END = "(?=[\\s.,!?]|$)";
-const YES_RE = new RegExp(`^(yes|yeah|yep|ok|okay|sure|ஆமாம்|ஆமா|ஆம்|சரி|ஓகே|ஓக்கே|எஸ்)(ங்க|ங்கள்)?${END}`, "i");
+const YES_RE = new RegExp(`^(yes|yeah|yep|ok|okay|sure|ஆமாம்|ஆமா|ஆம்|சரி|ஓகே|ஓக்கே|எஸ்|யெஸ்)(ங்க|ங்கள்)?${END}`, "i");
 const NO_RE = new RegExp(`^(no|nope|not now|skip|later|வேண்டாம்|வேணாம்|வேண்டா|இல்லை|இல்ல|ஸ்கிப்|நோ)(ங்க|ங்கள்)?${END}`, "i");
 const SKIP_RE = /\b(skip|stop practice|start (the )?exam)\b|ஸ்கிப்|தேர்வைத் தொடங்கு|வேண்டாம்|வேணாம்/i;
 
@@ -1579,7 +1606,7 @@ async function boot() {
 
   // Browsers only allow audio after a user gesture. Any key, tap, or the first words Wispr
   // types count, so a blind student never has to find a "start" control on screen.
-  window.addEventListener("keydown", begin, true);
+  window.addEventListener("keydown", beginOnKey, true);
   window.addEventListener("pointerdown", beginOnPointer, true);
   if ($("wispr-box").value.trim()) settleTimer = setTimeout(takeUtterance, 300); // typed during boot
   if (S.autoBegin) begin();
