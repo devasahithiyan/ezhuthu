@@ -278,11 +278,22 @@ export const P = {
       : "பதில் சொல்ல ஸ்பேஸ் பட்டனை அழுத்திப் பிடியுங்கள். ") + "எப்போதும் 'உதவி' என்று சொல்லலாம்.",
     en: (input === "wispr-app" ? "To answer, hold the Wispr key. " : "To answer, hold space. ") + "You can say 'help' at any time.",
   }),
-  echoRemoved: (removed) => ({
-    student: true,
-    ta: `என் குரலில் இருந்து வந்தது போல் இருந்த இந்தச் சொற்களை நீக்கினேன்: ${removed}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள். மெல்லிய ஒலிக்குப் பிறகு பேசுங்கள்.`,
-    en: `I removed these words because they seemed to come from my own voice: ${removed}. If they were yours, say them again. Speak after the short beep.`,
-  }),
+  echoRemoved: (removed, kept = "") => {
+    const n = removed.split(/\s+/).filter(Boolean).length;
+    const r = removed.replace(/[.\s]+$/, "");
+    if (kept && n > 6) return { // a long stretch of the question: name it briefly, keep moving
+      student: true,
+      ta: `நான் வாசித்த கேள்வியின் ${n} சொற்களை விட்டுவிட்டேன், அவை தொடங்கியது: ${removed.split(/\s+/).slice(0, 3).join(" ")}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள்.`,
+      en: `I left out ${n} words of my own voice, starting "${removed.split(/\s+/).slice(0, 3).join(" ")}". If they were yours, say them again.`,
+    };
+    return {
+      student: true,
+      ta: `என் குரலில் இருந்து வந்தது போல் இருந்த இந்தச் சொற்களை நீக்கினேன்: ${r}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள்.` +
+        (kept ? "" : " மெல்லிய ஒலிக்குப் பிறகு பேசுங்கள்."),
+      en: `I removed these words because they seemed to come from my own voice: ${r}. If they were yours, say them again.` +
+        (kept ? "" : " Speak after the short beep."),
+    };
+  },
   connection: {
     ta: "இணைப்பில் சிக்கல். கடைசியாகச் சொன்னதை மீண்டும் சொல்லுங்கள்.",
     en: "Connection problem. Please say your last words again.",

@@ -560,7 +560,7 @@ async function takeUtterance() {
   try {
     if (S.state === "practice") { if (S.rolling) recorder.cut(); S.lastAudio = null; } // practice is never kept
     else S.lastAudio = await uploadCut();
-    if (removed) await say(P.echoRemoved(removed));
+    if (removed) await say(P.echoRemoved(removed, text));
     await handle(text);
   } finally {
     S.busy = false;
@@ -592,18 +592,22 @@ async function uploadCut() {
 function stripLeadingEcho(text, appSpeech, minRun = 4) {
   // a 2-3 word echo is enough when it carries a question frame ("இதை நீக்கவா", "சரியா")
   const FRAME = /(நீக்கவா|சேர்க்கவா|சரியா|வைக்கவா|சமர்ப்பிக்கவா)/;
-  const SAME = { wispr: "விஸ்பர்", whisper: "விஸ்பர்", flow: "ஃப்ளோ", fn: "fn" };
-  const norm = (w) => { const x = w.replace(/[.,?!:;'"“”‘’()]/g, "").toLowerCase(); return SAME[x] || x; };
+  const SAME = { wispr: "விஸ்பர்", whisper: "விஸ்பர்", flow: "ஃப்ளோ", fn: "fn", one: "1", two: "2", three: "3",
+    four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", marks: "mark" };
+  const norm = (w) => { const x = w.replace(/[.,?!:;'"“”‘’()\-—_]/g, "").toLowerCase(); return SAME[x] || x; };
   const said = appSpeech.split(/\s+/).map(norm).filter(Boolean);
   const words = text.split(/\s+/);
   const nw = words.map(norm);
   // compared with spaces removed, so Wispr's different word splits ("அழுத்தி பேசுங்கள்" vs
-  // "அழுத்திப் பேசுங்கள்") still match; ப்/க்/ச்/த் joining consonants are ignored too
+  // "அழுத்திப் பேசுங்கள்") still match; ப்/க்/ச்/த் joining consonants are ignored too.
+  // The echo may be ANY stretch of what the app said, not only its end: a student who holds the
+  // Wispr key while a question is still being read gets the middle of the question typed first
+  // (often starting or ending mid-word, which a character match still finds).
   const saidJoined = said.join("").replace(/[கசதப]்/g, "");
   for (let k = words.length; k >= 2; k--) {
     const head = nw.slice(0, k).join("").replace(/[கசதப]்/g, "");
     const longEnough = k >= minRun || FRAME.test(words.slice(0, k).join(" "));
-    if (longEnough && head.length >= 6 && saidJoined.endsWith(head)) {
+    if (longEnough && head.length >= 6 && saidJoined.includes(head)) {
       return { kept: words.slice(k).join(" ").trim(), removed: words.slice(0, k).join(" ") };
     }
   }

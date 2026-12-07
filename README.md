@@ -16,7 +16,7 @@ In India a blind student writes exams through a human scribe, who reads the ques
 ```bash
 docker compose up --build
 ```
-Open <http://localhost:3000> in **Chrome**, allow the microphone, and press **E** (English) or **T** (Tamil). The exam starts by itself. Voice input is the **[Wispr Flow](https://wisprflow.ai) app**: hold its key (fn on a Mac), speak, let go. Set Wispr Flow to the exam's language with auto-detect and styles off. No Wispr Flow? Hold **Esc** to use Chrome's own speech recognition. Teachers: <http://localhost:3000/teacher>.
+Open <http://localhost:3000> in **Chrome**, allow the microphone, and press **E** (English) or **T** (Tamil). The exam starts by itself. Voice input is the **[Wispr Flow](https://wisprflow.ai) app**: hold its key (fn on a Mac), speak, let go. Set Wispr Flow to the exam's language with auto-detect and styles off. **Use headphones** if you can: with speakers, Wispr can also hear the app reading the question (the app removes its own words, and tells you when it did). No Wispr Flow? Hold **Esc** to use Chrome's own speech recognition. Teachers: <http://localhost:3000/teacher>.
 
 ## Try it in 30 seconds
 | Say | What happens |
