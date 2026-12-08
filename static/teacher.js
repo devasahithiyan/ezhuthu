@@ -90,6 +90,7 @@ function showTab(name, focus = false) {
   window.scrollTo(0, 0);
 }
 for (const t of TABS) $(`tab-${t}`).addEventListener("click", () => showTab(t));
+window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.includes(t)) showTab(t); });
 document.querySelector(".tabs").addEventListener("keydown", (e) => {
   const i = TABS.findIndex((t) => $(`tab-${t}`).getAttribute("aria-selected") === "true");
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -334,9 +335,23 @@ function readForm() {  // the DOM into PQ (the form is re-drawn from PQ after st
   });
 }
 
-function iconBtn(label, text, fn, disabled) {
-  return el("button", { type: "button", class: "icon-btn", "aria-label": label, title: label, disabled: !!disabled,
-    onclick: () => { readForm(); dirty = true; fn(); } }, text);
+// one icon family: 20px, 1.75 stroke, round caps
+const ICONS = {
+  up: '<path d="M10 15V5M5.5 9.5 10 5l4.5 4.5"/>',
+  down: '<path d="M10 5v10M5.5 10.5 10 15l4.5-4.5"/>',
+  remove: '<path d="M6 6l8 8M14 6l-8 8"/>',
+  trash: '<path d="M4 6h12M8 6V4.5h4V6M6 6l.7 9.5h6.6L14 6"/>',
+};
+function icon(name) {
+  const span = document.createElement("span");
+  span.className = "ico";
+  span.setAttribute("aria-hidden", "true");
+  span.innerHTML = `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  return span;
+}
+function iconBtn(label, name, fn, disabled) {
+  return el("button", { type: "button", class: "icon-btn" + (name === "trash" || name === "remove" ? " danger" : ""), "aria-label": label, title: label, disabled: !!disabled,
+    onclick: () => { readForm(); dirty = true; fn(); } }, icon(name));
 }
 
 function drawForm(focus) {
@@ -360,9 +375,9 @@ function drawForm(focus) {
       drawForm(`#pq${i} .pq-kind`);
     });
     const tools = el("div", { class: "pq-tools" },
-      iconBtn(`Move question ${n} up`, "↑", () => { [PQ[i - 1], PQ[i]] = [PQ[i], PQ[i - 1]]; drawForm(`#pq${i - 1} .pq-text`); }, i === 0),
-      iconBtn(`Move question ${n} down`, "↓", () => { [PQ[i + 1], PQ[i]] = [PQ[i], PQ[i + 1]]; drawForm(`#pq${i + 1} .pq-text`); }, i === PQ.length - 1),
-      iconBtn(`Delete question ${n}`, "🗑", async () => {
+      iconBtn(`Move question ${n} up`, "up", () => { [PQ[i - 1], PQ[i]] = [PQ[i], PQ[i - 1]]; drawForm(`#pq${i - 1} .pq-text`); }, i === 0),
+      iconBtn(`Move question ${n} down`, "down", () => { [PQ[i + 1], PQ[i]] = [PQ[i], PQ[i + 1]]; drawForm(`#pq${i + 1} .pq-text`); }, i === PQ.length - 1),
+      iconBtn(`Delete question ${n}`, "trash", async () => {
         if ((PQ[i].text || "").trim() && !await confirmDo(`Delete question ${n}?`, null, "Delete question")) return;
         PQ.splice(i, 1);
         drawForm();
@@ -390,7 +405,7 @@ function drawForm(focus) {
           el("input", { class: "pq-opt", value: o, "aria-label": `Question ${n}, option ${LETTERS[k]}`, placeholder: `Option ${LETTERS[k]}` }),
           el("label", { class: "pq-ok" }, el("input", { type: "radio", class: "pq-correct", name: `pq-correct-${i}`, value: k, checked: q.correct === k }),
             "Correct", el("span", { class: "sr-only" }, ` answer: option ${LETTERS[k]}`)),
-          iconBtn(`Remove option ${LETTERS[k]}`, "✕", () => {
+          iconBtn(`Remove option ${LETTERS[k]}`, "remove", () => {
             q.options.splice(k, 1);
             if (q.correct === k) q.correct = null; else if (q.correct > k) q.correct--;
             drawForm(`#pq${i} .pq-add-opt`);
@@ -405,7 +420,7 @@ function drawForm(focus) {
         right.append(el("li", {}, el("div", { class: "pq-row-opt" },
           el("span", { class: "let", "aria-hidden": "true" }, LETTERS[k]),
           el("input", { class: "pq-right", value: o, "aria-label": `Question ${n}, right item ${LETTERS[k]}` }),
-          iconBtn(`Remove right item ${LETTERS[k]}`, "✕", () => {
+          iconBtn(`Remove right item ${LETTERS[k]}`, "remove", () => {
             q.right.splice(k, 1);
             q.correct = q.correct.map((c) => (c === k ? null : c > k ? c - 1 : c));
             drawForm(`#pq${i} .pq-add-right`);
@@ -419,7 +434,7 @@ function drawForm(focus) {
         left.append(el("li", {}, el("div", { class: "pq-row-opt" },
           el("span", { class: "let", "aria-hidden": "true" }, String(k + 1)),
           el("input", { class: "pq-left", value: o, "aria-label": `Question ${n}, left item ${k + 1}` }), sel,
-          iconBtn(`Remove left item ${k + 1}`, "✕", () => { q.left.splice(k, 1); q.correct.splice(k, 1); drawForm(`#pq${i} .pq-add-left`); }, q.left.length <= 2))));
+          iconBtn(`Remove left item ${k + 1}`, "remove", () => { q.left.splice(k, 1); q.correct.splice(k, 1); drawForm(`#pq${i} .pq-add-left`); }, q.left.length <= 2))));
       });
       fs.append(el("div", { class: "pq-cols" },
         el("div", { class: "pq-block" }, el("p", { class: "pq-label" }, "Left column ", el("span", { class: "hint" }, "(each item and its match)")), left,
@@ -651,13 +666,13 @@ async function loadSessions() {
     if (!r.finished) acts.append(el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}`, onclick: () => newCode(r, who) }, "New code"));
     acts.append(el("button", { type: "button", class: "link danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
     tb.append(el("tr", {},
-      el("td", {}, el("div", { class: "who" }, who)),
-      el("td", {}, el("div", {}, p ? paperTitle(p, r.lang) : "A paper that was deleted"),
+      el("td", { class: "c-who" }, el("div", { class: "who" }, who)),
+      el("td", { class: "c-paper" }, el("div", {}, p ? paperTitle(p, r.lang) : "A paper that was deleted"),
         el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}`)),
-      el("td", {}, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
-      el("td", {}, el("span", { class: `pill ${cls}` }, st),
+      el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
+      el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),
         r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null),
-      el("td", {}, r.marks ? el("b", {}, r.marks.replace("/", " / ")) : el("span", { class: "muted" }, "—")),
+      el("td", { class: "c-marks" }, r.marks ? el("b", {}, el("span", { class: "m-only" }, "Marks: "), r.marks.replace("/", " / ")) : el("span", { class: "muted" }, "—")),
       acts));
   }
 }
