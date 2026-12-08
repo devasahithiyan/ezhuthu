@@ -10,6 +10,18 @@ const numbered = (sents, from = 1) =>
 const numberedEn = (sents, from = 1) =>
   sents.map((s, i) => `Sentence ${from + i}: ${s}`).join(" ");
 
+// Time left in words, from seconds: never "1 minutes", never "0 minutes" in the grace period.
+function leftEn(secs) {
+  if (secs <= 0) return "Time is up.";
+  if (secs < 90) return secs < 50 ? `${secs} ${secs === 1 ? "second" : "seconds"} left.` : "1 minute left.";
+  return `${Math.round(secs / 60)} minutes left.`;
+}
+function leftTa(secs) {
+  if (secs <= 0) return "நேரம் முடிந்துவிட்டது.";
+  if (secs < 90) return secs < 50 ? `இன்னும் ${secs} விநாடிகள் உள்ளன.` : "இன்னும் ஒரு நிமிடம் உள்ளது.";
+  return `இன்னும் ${Math.round(secs / 60)} நிமிடங்கள் உள்ளன.`;
+}
+
 export const P = {
   welcome: (mode, input, key) => ({
     ta: "வணக்கம். இது எழுத்து. உங்கள் குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதலாம். " +
@@ -390,11 +402,11 @@ export const P = {
   }),
   status: (q, total, answered, sents, mins) => ({
     ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
-      `இந்தப் பதிலில் ${sents} வாக்கியங்கள்.` + (mins !== null ? ` இன்னும் ${mins} நிமிடங்கள் உள்ளன.` : ""),
+      `இந்தப் பதிலில் ${sents} வாக்கியங்கள்.` + (mins !== null ? ` ${leftTa(mins)}` : ""),
     en: `You are on question ${q} of ${total}. ${answered} answered. This answer has ${sents} ${sents === 1 ? "sentence" : "sentences"}.` +
-      (mins !== null ? ` ${mins} minutes left.` : ""),
+      (mins !== null ? ` ${leftEn(mins)}` : ""),
   }),
-  timeLeft: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் உள்ளன.`, en: `${m} minutes left.` }),
+  timeLeft: (secs) => ({ ta: leftTa(secs), en: leftEn(secs) }), // seconds left: "1 minute", "30 seconds"
   timeWarn: (secs) => {  // seconds left: "1 minute", "30 seconds", never "1 minutes" with 30 s to go
     const m = Math.round(secs / 60);
     return secs >= 90
@@ -409,13 +421,13 @@ export const P = {
     en: "Your teacher has paused the exam. The clock has stopped, so you lose no time. Please wait until your teacher starts it again.",
   },
   stillPaused: {
-    ta: "தேர்வு இன்னும் இடைநிறுத்தத்தில் உள்ளது. ஆசிரியர் மீண்டும் தொடங்கும் வரை காத்திருங்கள்.",
-    en: "The exam is still paused. Please wait for your teacher to start it again.",
+    ta: "தேர்வு இன்னும் இடைநிறுத்தத்தில் உள்ளது; நீங்கள் சொன்னது எழுதப்படவில்லை. ஆசிரியர் மீண்டும் தொடங்கிய பின் சொல்லுங்கள்.",
+    en: "The exam is still paused, so that was not written. Please say it again after your teacher starts the exam again.",
   },
-  resumed: (m, q) => ({
+  resumed: (secs, q) => ({
     important: true,
-    ta: `தேர்வு மீண்டும் தொடங்கியது. இன்னும் ${m} நிமிடங்கள் உள்ளன. நீங்கள் கேள்வி ${q}-இல் இருக்கிறீர்கள்.`,
-    en: `The exam has started again. You have ${m} minutes left. You are on question ${q}.`,
+    ta: `தேர்வு மீண்டும் தொடங்கியது. ${leftTa(secs)} நீங்கள் கேள்வி ${q}-இல் இருக்கிறீர்கள்.`,
+    en: `The exam has started again. ${leftEn(secs)} You are on question ${q}.`,
   }),
   timeUp: { ta: "நேரம் முடிந்தது. உங்கள் பதில்களைச் சமர்ப்பிக்கிறேன்.", en: "Time is up. Submitting your answers." },
   noTimer: { ta: "இந்தத் தேர்வுக்கு நேரக் கட்டுப்பாடு இல்லை.", en: "This paper has no time limit." },

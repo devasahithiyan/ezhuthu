@@ -996,7 +996,7 @@ def test_exam_screen_record_only_goes_up(client):
     save(c, sid, h, blank(), [{"type": "start", "q": 0}])
     assert c.post(f"/api/session/{sid}/focus", json={"left": 0, "seconds": 0}).status_code == 403
     assert c.post(f"/api/session/{sid}/focus", json={"left": 0, "seconds": 0}, headers=h).status_code == 200
-    assert "stayed on screen the whole time" in c.get(f"/sheet/{sid}").text
+    assert "reported no switch away" in c.get(f"/sheet/{sid}").text
     c.post(f"/api/session/{sid}/focus", json={"left": 3, "seconds": 41}, headers=h)
     r = c.post(f"/api/session/{sid}/focus", json={"left": 1, "seconds": 5}, headers=h)  # a reset tab cannot lower it
     assert r.json() == {"left": 3, "seconds": 41}
@@ -1059,3 +1059,25 @@ def test_other_language_option_is_marked_right_on_the_sheet(client):
     ans[1] = u["sentences"]
     save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 1, "u": u["uid"]}], finished=True)
     assert c.get(f"/api/session/{sid}", headers=h).json()["choices"] == {"1": 0}
+
+
+def test_a_switch_still_open_at_the_end_is_reported_just_after_it(client):
+    c, m = client
+    sid, h = setup(c, mode="exam")
+    save(c, sid, h, blank(), [{"type": "start", "q": 0}], finished=True)
+    assert c.post(f"/api/session/{sid}/focus", json={"left": 1, "seconds": 30}, headers=h).status_code == 200
+    s = m.read_json(m.session_dir(sid) / "session.json")
+    s["finished"] -= 600
+    m.write_json(m.session_dir(sid) / "session.json", s)
+    assert c.post(f"/api/session/{sid}/focus", json={"left": 2, "seconds": 40}, headers=h).status_code == 409
+
+
+def test_sheet_never_claims_the_words_were_spoken(client):
+    c, _ = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "ஓம் விதி")
+    ans = blank()
+    ans[0] = u["sentences"]
+    save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}], finished=True)
+    t = c.get(f"/sheet/{sid}").text
+    assert "was spoken during the exam" not in t and "through the student's voice input" in t

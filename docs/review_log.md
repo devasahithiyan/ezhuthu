@@ -505,3 +505,23 @@ Typed realistic Wispr output into the Wispr box so the echo filter and the whole
 - **Fixed (major):** "யெஸ்" (Wispr's Tamil spelling), "கரெக்ட்" and "கேன்சல்" were never understood as yes / no, so every confirmation was asked three times.
 - **Fixed (minor):** "…நடக்கும். முடிஞ்சது." wrote "முடிஞ்சது." into the answer; it now writes the answer and then asks whether to submit.
 - **Left:** a bare target in edit mode ("ரெண்டாவது") is not understood; "நூறு டிகிரி" / "100" for an option "100 டிகிரி", "ட்ரூ", and English option words on a Tamil paper ask "which option?" again; spoken punctuation ("புள்ளி") is written as a word; a pending change and undo history are lost on reload; a "no no that's wrong" at the start of a long answer stays in it.
+
+## Missing features: a case study, then built
+Compared what a human scribe and invigilator handle on exam day with what Ezhuthu did. Built the four gaps: **pause and resume** an exam from the answer-papers list (the server stops the clock, refuses writes and never auto-submits while paused; the student hears it and, on resume, the time left and where they are); an **exam-screen record** on the answer paper (how often another window or tab came in front of a timed exam, worded as information, not an accusation); **make a copy** of any paper, the sample too; **print a question paper**, with or without the answers.
+
+## Round 37 — a whole English and a timed Tamil exam through the real student page (deep reviewer), 0 blockers, 6 majors, 82/100
+Held: every round 36 fix (echo of the app's own words, words in flight at time-up, time warnings, Tamil and code-mixed edit commands, Tamil yes/no).
+- **Fixed (major):** on a choice question, "read the options again", "can you repeat it?" or "I don't know" got "which option? say one letter". Requests now come first, and a plain "I don't know" hears the question and options again.
+- **Fixed (major):** "Provided the temperature stays the same, no wait, I mean provided the temperature is constant." was written as said. A restart inside a written answer now keeps only the corrected phrase, when the correction picks up a word said before it in the same sentence ("இல்ல இல்ல" too); otherwise it is kept as said, and every sentence is still read back.
+- **Fixed (major):** the answer paper said "everything was spoken" even with no recordings; it now says the answers reached Ezhuthu through the student's voice input.
+- **Fixed (major):** English option words on a Tamil paper ("acid" for அமிலம்), and tens as words ("தொண்ணூறு டிகிரி"), now pick the option. "Actually scratch that." now undoes the last change instead of offering to clear the whole answer.
+- **Fixed (minor):** "time" with 30 seconds left said "1 minutes" (and "0 minutes" in the grace period); "இந்த கேள்வியை குறி வை" and "மறுபார்வை" now flag and review.
+- **Not changed, by decision:** the teacher page has no password (the school asked for that), so anyone on the same Wi-Fi can open papers and answer sheets. The README now says so plainly instead of "answer keys stay on the server".
+- **Left:** English words in Tamil script for options on a Tamil-only paper ("ஸ்டார்"); compound numbers ("நாற்பத்தைந்து"); "Stop." when the app is silent gets no reply; practice never lets the student practise a "yes"; espeak-ng Tamil in Docker sounds robotic.
+
+## Round 38 — code review of the new features (focused reviewer), 0 blockers, 3 majors
+- **Fixed (major):** "I am done" at the moment the teacher paused told the student the exam was submitted when it was not. Now nothing is closed; the submission is made when the teacher resumes.
+- **Fixed (major):** time away from the screen before a pause (a power cut, a closed lid) ran on through the pause and was counted as "away". The record now stops at the pause and starts again on resume.
+- **Fixed (major):** "the exam stayed on screen the whole time" claimed more than a browser can know. It now says the student's laptop reported no switch away; a switch still open at submission is accepted for 5 minutes after it.
+- **Fixed (minor):** a reloaded tab knows the exam is paused, starts nothing, and hears when it resumes; words said while paused are answered with "that was not written, say it again after the teacher resumes"; option words in the other language never override a command.
+- **Left:** anyone who can reach the teacher page can pause an exam (the same open-page decision as above).

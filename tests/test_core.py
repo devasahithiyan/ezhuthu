@@ -1389,3 +1389,29 @@ def test_options_said_another_way():
                                             ("கரெக்ட்", ["சரி", "தவறு"], 0), ("தவறு", ["சரி", "தவறு"], 1), ("false", ["True", "False"], 1)])
 def test_round37_true_false_said_either_way(said, opts, want):
     assert resolve_choice(said, opts) == want
+
+
+@pytest.mark.parametrize("said,want", [
+    ("Provided the temperature stays the same, no wait, I mean provided the temperature is constant.",
+     ["Provided the temperature is constant."]),
+    ("Current is directly proportional to resistance, no wait, I mean current is inversely proportional to resistance.",
+     ["Current is inversely proportional to resistance."]),
+    ("ஒளிச்சேர்க்கை இரவில் நடக்கும் இல்ல இல்ல ஒளிச்சேர்க்கை பகலில் நடக்கும்.", ["ஒளிச்சேர்க்கை பகலில் நடக்கும்."]),
+    ("There is no wait time in this reaction.", ["There is no wait time in this reaction."]),
+    ("The voltage, no wait, current increases.", ["The voltage, no wait, current increases."]),  # unsure: kept as said
+])
+def test_round37_restart_inside_a_written_answer(said, want):
+    from app.scribe_core import clean_utterance
+    assert clean_utterance(said)["sentences"] == want
+
+
+@pytest.mark.parametrize("said,intent", [("Actually scratch that.", "undo"), ("இந்த கேள்வியை குறி வை", "flag"),
+                                         ("மறுபார்வை", "review")])
+def test_round37_more_ways_to_say_commands(said, intent):
+    from app.scribe_core import parse_intent
+    assert parse_intent(said, "answer")["intent"] == intent
+
+
+def test_round37_tens_in_options():
+    from app.scribe_core import resolve_choice
+    assert resolve_choice("தொண்ணூறு டிகிரி", ["45 டிகிரி", "90 டிகிரி", "180 டிகிரி"]) == 1

@@ -426,7 +426,7 @@ async function saveNow(finished) {
     if (e.status === 423) { // paused by the teacher: the local copy is kept and saved on resume
       S.unsaved = true;
       if (!S.paused) setPaused(true);
-      return null;
+      return { paused: true };
     }
     cue("error"); await say(P.saveError);
     return null;
@@ -759,6 +759,7 @@ async function onWelcome(text) {
 
 async function startExam() {
   if (S.state !== "welcome") return; // already started
+  if (S.paused) return say(P.stillPaused); // reloaded while the teacher has the exam paused
   if (S.minutes) S.deadline = Date.now() + S.minutes * 60_000;
   log("start", { paper: S.paper.id, input: S.input, mode: S.mode });
   setState("answer");
@@ -805,6 +806,13 @@ async function onAnswer(text, force = false) {
   const q = S.paper.questions[S.q];
   if (qType(q) === "choose") {
     // "B", "option B", "ஆ", "the second one", "acid": anything else is asked again, never written
+    if (S.lastChoice === null && S.lastNear && S.lastNear !== "chatter" && !force) {
+      // "read the options again", "can you repeat it?": a request, not a wrong option
+      return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text, n: S.lastNearN }, P.didYouMean(S.lastNear, text));
+    }
+    if (S.lastChoice === null && /\b(options?|choices?)\b|ஆப்ஷன்|விடைகள|தெரியல|தெரியவில்லை|don'?t know/i.test(text)) {
+      return say(P.question(S.q + 1, q, S.input)); // they want to hear the options: read them again
+    }
     if (S.lastChoice === null) return cue("error"), say(P.whichOption(q.options.length));
     const k = S.lastChoice;
     const c = await record(text);
@@ -924,10 +932,10 @@ async function command(it) {
       return askQuestion();
     case "status":
       return say(P.status(S.q + 1, n, S.answers.filter((a) => a.length).length, sents.length,
-        S.deadline ? Math.max(0, Math.ceil((S.deadline - Date.now()) / 60_000)) : null));
+        S.deadline ? Math.max(0, Math.round((S.deadline - Date.now()) / 1000)) : null));
     case "time":
       if (!S.deadline) return say(P.noTimer);
-      return say(P.timeLeft(Math.max(0, Math.ceil((S.deadline - Date.now()) / 60_000))));
+      return say(P.timeLeft(Math.max(0, Math.round((S.deadline - Date.now()) / 1000))));
     case "spell": {
       if (!sents.length) return say(P.emptyAnswer);
       const k = it.n === null || it.n === -1 ? sents.length : it.n;
@@ -1208,6 +1216,13 @@ async function finish(timeUp = false) {
   log("finish", { time_up: timeUp });
   setState("finished");
   const r = await save(true);
+  if (r && r.paused) { // the teacher paused just then: nothing was submitted, so submit on resume
+    const last = S.events[S.events.length - 1];
+    if (last && last.type === "finish") S.events.pop();
+    setState("answer");
+    S.finishPending = { timeUp };
+    return;
+  }
   await showFinished(r);
 }
 
@@ -1260,6 +1275,7 @@ function setPaused(on, secondsLeft) {
   document.body.classList.toggle("paused", on);
   $("paused-note").hidden = !on;
   if (on) {
+    backOnScreen(); // time away up to the pause counts; time while paused never does
     S.frozenLeft = Math.max(0, S.deadline - Date.now());
     hush();
     cue("warn");
@@ -1268,11 +1284,13 @@ function setPaused(on, secondsLeft) {
   }
   if (secondsLeft !== null && secondsLeft !== undefined) S.deadline = Date.now() + secondsLeft * 1000;
   cue("warn");
-  say(P.resumed(Math.max(1, Math.ceil((S.deadline - Date.now()) / 60_000)), S.q + 1));
+  say(P.resumed(Math.max(1, Math.round((S.deadline - Date.now()) / 1000)), S.q + 1));
+  away.since = document.hidden || !document.hasFocus() ? Date.now() : 0; // counting starts again now
+  if (S.finishPending) { const f = S.finishPending; S.finishPending = null; S.unsaved = false; finish(f.timeUp); return; }
   if (S.unsaved) { S.unsaved = false; save(); }
 }
 setInterval(async () => {
-  if (!S.sid || !S.minutes || S.mode !== "exam" || S.state === "finished" || S.state === "welcome") return;
+  if (!S.sid || !S.minutes || S.mode !== "exam" || S.state === "finished" || (S.state === "welcome" && !S.paused)) return;
   try {
     const c = await api(`/api/session/${S.sid}/clock`, undefined, 4000, true);
     if (c.finished) return;
@@ -1625,6 +1643,7 @@ async function boot() {
   } catch (_) { /* storage off or corrupt: use the server copy */ }
   S.resumed = S.events.some((e) => e.type === "start");
   if (ses.away) { away.left = ses.away.left; away.seconds = ses.away.seconds; } // carry on counting after a reload
+  if (ses.paused) { S.paused = true; document.body.classList.add("paused"); $("paused-note").hidden = false; }
   if (S.resumed) {
     S.q = Math.min(ses.q || 0, S.paper.questions.length - 1);
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) {

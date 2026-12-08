@@ -758,7 +758,8 @@ def exam_window(sid: str, body: FocusIn, x_session_token: str | None = Header(No
     with LOCK:
         authorised(sid, x_session_token)
         sp = session_dir(sid) / "session.json"
-        if sp.exists() and read_json(sp).get("finished"):
+        done = read_json(sp).get("finished") if sp.exists() else None
+        if done and time.time() > done + 300:  # a switch still open at the end is reported just after it
             raise HTTPException(409, "exam already submitted")
         fp = session_dir(sid) / "focus.json"
         old = read_json(fp) if fp.exists() else {"left": 0, "seconds": 0}
@@ -796,7 +797,7 @@ def exam_record(sid: str) -> list:
                        f"(about {_span(f['seconds'])} in all). This can be innocent, such as a screen reader "
                        f"or a pop-up, so ask the invigilator if it matters.")
         else:
-            out.append("Exam screen: the exam stayed on screen the whole time.")
+            out.append("Exam screen: the student's laptop reported no switch away from the exam.")
     return out
 
 
@@ -1609,8 +1610,9 @@ def sheet(sid: str, k: str | None = Query(None)):
         rows = [r.replace('<span class="norec">no recording</span>', "") for r in rows]
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
     has_audio = recorded > 0
-    status = ("✓ Answers verified: everything on this paper was spoken during the exam and has not been "
-              f"changed since. {recorded} of {total} sentences have a voice recording." if ok else
+    status = ("✓ Answers verified: everything on this paper reached Ezhuthu during the exam, through the "
+              f"student's voice input, and has not been changed since. {recorded} of {total} sentences have a voice "
+              "recording." if ok else
               "⚠ Please check this paper: it does not match what Ezhuthu recorded during the exam. "
               "Go through it with the student before accepting it.")
     detail = (f"Ezhuthu kept its own record of every answer as it arrived ({len(utts)} time-stamped answers) "

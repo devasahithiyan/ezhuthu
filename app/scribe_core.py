@@ -102,9 +102,52 @@ def split_sentences(text: str) -> list:
     return [p.strip() for p in out if norm(p)]
 
 
+RESTART_CUES = [("no", "wait", "i", "mean"), ("no", "no", "i", "mean"), ("sorry", "i", "mean"), ("no", "i", "mean"),
+                ("wait", "i", "mean"), ("no", "wait"), ("இல்ல", "இல்ல"), ("இல்லை", "இல்லை"), ("இல்ல", "இல்லை"),
+                ("ஐயோ", "இல்ல"), ("சாரி", "இல்ல")]
+
+
+def drop_restart(raw: str) -> str:
+    """A student who restarts a phrase mid-sentence: "Provided the temperature stays the same, no
+    wait, I mean provided the temperature is constant." The words from where the correction picks
+    up again ("provided …") to the cue are dropped, so only the corrected phrase stays. Only when
+    the first word after the cue was said before it; otherwise nothing changes. Words are only
+    removed, never changed or added (the server keeps the whole utterance and its recording)."""
+    toks = (raw or "").split()
+    key = [re.sub(r"[^\w\u0B80-\u0BFF]", "", t).lower() for t in toks]
+    for _ in range(3):  # at most a few corrections in one breath
+        hit = None
+        for i in range(len(key)):
+            for cue in RESTART_CUES:
+                if tuple(key[i:i + len(cue)]) == cue:
+                    hit = (i, i + len(cue))
+                    break
+            if hit:
+                break
+        if not hit:
+            break
+        start, end = hit
+        after = [k for k in range(end, len(key)) if key[k]]
+        if not after or start == 0:
+            break
+        first = key[after[0]]
+        # the same sentence only: never reach back past a full stop
+        lo = max((k + 1 for k in range(start) if toks[k][-1:] in ".?!।"), default=0)
+        back = [k for k in range(lo, start) if key[k] == first]
+        if not back:
+            break
+        cut = back[-1]
+        nxt = toks[after[0]]
+        if toks[cut][:1].isupper() and nxt[:1].islower():  # the restart begins the sentence: keep its capital
+            nxt = nxt[:1].upper() + nxt[1:]
+        toks = toks[:cut] + [nxt] + toks[after[0] + 1:]
+        key = key[:cut] + key[after[0]:]
+    return " ".join(toks)
+
+
 def clean_utterance(raw: str) -> dict:
     """Cleanup + guard. If the guard ever fails, fall back to the raw words (never add content)."""
-    cleaned = cleanup_rules(raw)
+    cleaned = cleanup_rules(drop_restart(raw))
     ok, untraced = trace_check(raw, cleaned)
     if not ok:
         cleaned = raw.strip()
@@ -136,7 +179,11 @@ CARD = {"ஒன்று": 1, "ஒண்ணு": 1, "ஒன்னு": 1, "இ�
         "பதினஞ்சு": 15, "இருபது": 20,
         "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
-        "fifteen": 15, "twenty": 20}
+        "fifteen": 15, "twenty": 20,
+        # tens (round 37: "தொண்ணூறு டிகிரி" for an option "90 டிகிரி")
+        "முப்பது": 30, "நாற்பது": 40, "நாப்பது": 40, "ஐம்பது": 50, "அம்பது": 50, "அறுபது": 60, "எழுபது": 70,
+        "எண்பது": 80, "தொண்ணூறு": 90, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+        "eighty": 80, "ninety": 90}
 
 
 CASE_ENDINGS = ("க்கு", "ஐ", "ல", "ல்")
@@ -289,6 +336,11 @@ PHRASE_INTENTS = {
                "நான் எங்கே இருக்கேன்", "இது எந்த கேள்வி"],
 }
 # Tamil students' own ways of saying them, often with English words in Tamil script (round 36)
+PHRASE_INTENTS["undo"] += ["scratch that", "actually scratch that", "no scratch that", "forget that", "forget it"]
+PHRASE_INTENTS.setdefault("flag", [])
+PHRASE_INTENTS["flag"] += ["இந்த கேள்வியை குறி வை", "இந்த கேள்வியைக் குறி வை", "குறி வை", "குறிச்சு வை", "இதை குறி வை"]
+PHRASE_INTENTS.setdefault("review", [])
+PHRASE_INTENTS["review"] += ["மறுபார்வை", "மறுபார்வை செய்", "மறுபார்வை பண்ணு", "எல்லாத்தையும் சரிபார்"]
 PHRASE_INTENTS["readback"] += ["நான் எழுதியதைப் படி", "நான் எழுதியதை படி", "எழுதியதைப் படி", "எழுதியதை படி",
                                "நான் எழுதினதை படி", "என் ஆன்சரை படி", "என் ஆன்சர் படி", "ஆன்சரை படி",
                                "என் பதிலைப் படி", "நான் எழுதியதைப் படிச்சுக் காட்டு", "ரீட் மை ஆன்சர்"]
@@ -996,7 +1048,7 @@ def resolve_choice_any(text: str, options: list, alt: list | None = None):
     """resolve_choice in the exam's language first; then, for a paper that also has the options in
     the other language, those words too: a Tamil-medium student often says "acid" for அமிலம்."""
     k = resolve_choice(text, options)
-    if k is None and alt and len(alt) == len(options) and all(alt):
+    if k is None and alt and len(alt) == len(options) and all(alt) and parse_intent(text, "answer") is None:
         k = resolve_choice(text, alt)
     return k
 
