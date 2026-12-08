@@ -83,6 +83,11 @@ async function loadPapers(selectId) {
     sel.appendChild(o);
   }
   if (selectId) sel.value = selectId;
+  const ml = $("mlpaper");
+  const keep = ml.value;
+  ml.length = 1;
+  for (const p of papers) ml.appendChild(el("option", { value: p.id }, `${p.title} (one column per question)`));
+  ml.value = keep;
   const ed = $("pedit");
   if (ed) {
     const keep = ed.value;
@@ -350,7 +355,8 @@ async function loadSessions() {
     const when = fmt.format(new Date(r.created * 1000));
     const who = r.student || "unnamed student";
     const cells = [when, r.student || "—",
-      `${r.lang === "en" ? "English" : "தமிழ்"} · ${r.mode}`, r.total ? `${r.answered ?? 0}/${r.total}` : "—", r.objective || "—", status];
+      `${r.lang === "en" ? "English" : "தமிழ்"} · ${r.mode}`, r.total ? `${r.answered ?? 0}/${r.total}` : "—",
+      r.marks ? r.marks + (r.to_mark ? ` · ${r.to_mark} to mark` : "") : (r.objective ? `${r.objective} so far` : "—"), status];
     for (const c of cells) {
       const td = document.createElement("td");
       td.textContent = c;
@@ -413,6 +419,9 @@ $("pcheck").addEventListener("click", checkPaper);
 $("pedit").addEventListener("change", editPaper);
 $("pdelete").addEventListener("click", deletePaper);
 $("padd").addEventListener("click", addQuestion);
+$("mlpaper").addEventListener("change", () => {
+  $("marks-csv").href = "/api/marks.csv" + ($("mlpaper").value ? "?paper_id=" + encodeURIComponent($("mlpaper").value) : "");
+});
 $("pfrompaste").addEventListener("click", () => fromText("paste"));
 $("pfromdict").addEventListener("click", () => fromText("dictation"));
 PQ = [blankQ()];

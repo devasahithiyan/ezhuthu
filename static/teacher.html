@@ -108,13 +108,15 @@
       <h2>2 · Answer papers <small class="hint">submitted papers appear here; open one to read, replay or print it</small></h2>
       <div class="answers-tools">
         <label>Find a student <input id="find" type="search" placeholder="name or roll number" autocomplete="off"></label>
+        <label>Mark list for <select id="mlpaper"><option value="">all papers (totals only)</option></select></label>
+        <a id="marks-csv" class="btn" href="/api/marks.csv" download>Download mark list (spreadsheet)</a>
         <a id="export" class="btn" href="/api/export.zip">Back up all papers (ZIP)</a>
         <button type="button" id="changepin" class="btn">Change teacher PIN</button>
       </div>
       <p id="count" class="hint" aria-live="polite"></p>
       <table>
         <caption class="sr-only">Answer papers, submitted first</caption>
-        <thead><tr><th>Started</th><th>Student</th><th>Exam</th><th>Answered</th><th>Objective*</th><th>Status</th><th>Paper</th><th><span class="sr-only">Delete</span></th></tr></thead>
+        <thead><tr><th>Started</th><th>Student</th><th>Exam</th><th>Answered</th><th>Marks</th><th>Status</th><th>Paper</th><th><span class="sr-only">Delete</span></th></tr></thead>
         <tbody id="rows"><tr><td colspan="8">Loading…</td></tr></tbody>
       </table>
       <p class="hint">* Blanks and choices, marked automatically and provisionally; the teacher confirms. Written answers are marked by the teacher.</p>

@@ -870,3 +870,49 @@ def test_form_routes_need_the_pin(tmp_path, monkeypatch):
     c.post("/api/teacher/pin", json={"pin": "246810"})
     assert c.post("/api/papers/parse", json={"text": "1. Q"}).status_code == 401
     assert c.post("/api/papers", json={"title": "T", "questions": FORM}).status_code == 401
+
+
+def _finished(c, student="Kavin"):
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "student": student}).json()
+    body = {"id": ses["id"], "paper_id": "class10_science", "answers": [["oxygen"], [], ["Current flows."], []],
+            "events": [], "q": 0}
+    h = {"X-Session-Token": ses["token"]}
+    c.post("/api/session", json=body, headers=h)
+    return ses, body, h
+
+
+def test_teacher_marks_written_answers_and_gets_a_mark_list(client):
+    c, m = client
+    ses, body, h = _finished(c, "=cmd|Kavin")
+    sid = ses["id"]
+    assert c.post(f"/api/session/{sid}/grades", json={"marks": {"2": 1}}).status_code == 409  # still writing
+    c.post("/api/session", json={**body, "finished": True}, headers=h)
+    assert c.post(f"/api/session/{sid}/grades", json={"marks": {"2": 9}}).status_code == 400
+    assert c.post(f"/api/session/{sid}/grades", json={"marks": {"2": 0.3}}).status_code == 400
+    assert c.post(f"/api/session/{sid}/grades", json={"marks": {"9": 1}}).status_code == 400
+    r = c.post(f"/api/session/{sid}/grades", json={"marks": {"2": 1.5}}).json()
+    paper = c.get("/api/papers/class10_science").json()
+    out_of = sum(q["marks"] for q in paper["questions"])
+    assert r["out_of"] == out_of and r["to_mark"] == 0  # q4 was left empty: 0, nothing to mark
+    assert r["total"] == 1 + 1.5  # the blank (provisional) + the teacher's mark
+    sheet = c.get(f"/sheet/{sid}").text
+    assert 'class="give-in"' in sheet and 'value="1.5"' in sheet
+    row = next(x for x in c.get("/api/sessions").json() if x["id"] == sid)
+    assert row["marks"] == f"2.5/{out_of}"
+    csv_all = c.get("/api/marks.csv").text
+    assert "'=cmd|Kavin" in csv_all and "2.5" in csv_all
+    csv_one = c.get("/api/marks.csv", params={"paper_id": "class10_science"}).text
+    assert "Q1" in csv_one.splitlines()[0] and csv_one.startswith("﻿")
+    # clearing a mark gives it back to the teacher to mark
+    r = c.post(f"/api/session/{sid}/grades", json={"marks": {"2": None}}).json()
+    assert r["to_mark"] == 1
+
+
+def test_students_cannot_mark_or_download_marks(tmp_path, monkeypatch):
+    c, m = _locked_client(tmp_path, monkeypatch)
+    c.post("/api/teacher/pin", json={"pin": "246810"})
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "exam"},
+                 headers={"X-Teacher-Pin": "246810"}).json()
+    assert c.post(f"/api/session/{ses['id']}/grades", json={"marks": {"0": 1}}).status_code == 401
+    assert c.get("/api/marks.csv").status_code == 401
+    assert 'class="give-in"' not in c.get(f"/sheet/{ses['id']}", params={"k": ses["token"]}).text

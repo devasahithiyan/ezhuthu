@@ -612,11 +612,67 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
                 mk = mark_objective(exam_paper(cfg["id"]), s["answers"], cfg.get("lang", "ta"))
                 if mk["possible"]:
                     row["objective"] = f'{mk["got"]}/{mk["possible"]}' + (f' +{mk["unsure"]}?' if mk["unsure"] else '')
+                if s.get("finished"):
+                    fm = final_marks(cfg["id"], exam_paper(cfg["id"]), s["answers"], cfg.get("lang", "ta"))
+                    row["marks"] = f'{num(fm["total"])}/{fm["out_of"]}'
+                    row["to_mark"] = fm["to_mark"]
             except HTTPException:
                 pass
         rows.append(row)
     response.headers["X-Total-Count"] = str(total)
     return rows
+
+
+def _csv_cell(v) -> str:
+    v = "" if v is None else str(v)
+    if v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        v = "'" + v  # a spreadsheet must never run a student's name as a formula
+    return v
+
+
+@app.get("/api/marks.csv")
+def marks_csv(paper_id: str = Query("", max_length=60), x_teacher_pin: str | None = Header(None),
+              ezpin: str | None = Cookie(None)):
+    """The class mark list for a spreadsheet: one row per submitted paper. For one paper, one
+    column per question too. Opens in Excel / LibreOffice / Google Sheets (UTF-8, Tamil names kept)."""
+    import csv
+    import io
+    require_teacher(x_teacher_pin or ezpin)
+    rows, nq = [], 0
+    for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime):
+        if not (d / "setup.json").exists() or not (d / "session.json").exists():
+            continue
+        cfg = read_json(d / "setup.json")
+        if paper_id and cfg.get("paper_id") != paper_id:
+            continue
+        with LOCK:
+            finalize_if_over(cfg)
+        s = read_json(d / "session.json")
+        if not s.get("finished"):
+            continue
+        try:
+            paper_ = exam_paper(cfg["id"])
+        except HTTPException:
+            continue
+        fm = final_marks(cfg["id"], paper_, s["answers"], cfg.get("lang", "ta"))
+        nq = max(nq, len(paper_["questions"]))
+        rows.append((cfg, s, paper_, fm))
+    out = io.StringIO()
+    w = csv.writer(out)
+    head = ["Student", "Started", "Paper", "Mode", "Audit check"]
+    if paper_id:
+        head += [f"Q{i + 1}" for i in range(nq)]
+    w.writerow(head + ["Total", "Out of", "Answers still to mark"])
+    for cfg, s, paper_, fm in rows:
+        title = (paper_.get("title_en") if cfg.get("lang") == "en" else None) or paper_.get("title", cfg.get("paper_id"))
+        line = [cfg.get("student") or "", fmt_time(s.get("started_server")), title,
+                cfg.get("mode"), "passed" if s["integrity"]["ok"] else "FAILED"]
+        if paper_id:
+            line += [num(fm["per"][i][0]) if i in fm["per"] else "" for i in range(nq)]
+        w.writerow([_csv_cell(x) for x in line + [num(fm["total"]), fm["out_of"], fm["to_mark"]]])
+    name = f"marks_{paper_id or 'all'}.csv"
+    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/export.zip")
@@ -1125,6 +1181,73 @@ def marks_visible(sid: str, pin: str | None) -> bool:
         not (USER_PAPERS / f"{cfg.get('paper_id')}.json").exists()
 
 
+# ---------------------------------------------------------------- the teacher's marks
+# Kept apart from the student's session file, so marking never touches what the audit checks.
+def load_grades(sid: str) -> dict:
+    p = session_dir(sid) / "grades.json"
+    if not p.exists():
+        return {}
+    return {int(k): v for k, v in read_json(p).get("marks", {}).items()}
+
+
+def final_marks(sid: str, paper_: dict, answers: list, lang: str) -> dict:
+    """Per question: the teacher's mark if given, else the provisional one for blanks and choices
+    (None while the teacher still has to mark it). Totals count only what has a mark."""
+    given = load_grades(sid)
+    prov = mark_objective(paper_, answers, lang)["per"]
+    per, total, out_of, to_mark = {}, 0.0, 0, 0
+    for i, q in enumerate(paper_["questions"]):
+        out_of += q.get("marks", 0)
+        if i in given and given[i] is not None:
+            per[i] = (given[i], "teacher")
+        elif prov.get(i) is not None:
+            per[i] = (q.get("marks", 0) if prov[i] else 0, "provisional")
+        elif i < len(answers) and not answers[i]:
+            per[i] = (0, "no answer")  # nothing written: nothing to mark
+        else:
+            per[i] = (None, "to mark")
+            to_mark += 1
+            continue
+        total += per[i][0]
+    return {"per": per, "total": total, "out_of": out_of, "to_mark": to_mark,
+            "teacher_marked": bool(given)}
+
+
+def num(x) -> str:
+    return f"{x:g}" if isinstance(x, (int, float)) else ""
+
+
+class GradesIn(BaseModel):
+    marks: dict[str, float | None] = Field(..., max_length=60)
+
+
+@app.post("/api/session/{sid}/grades")
+def save_grades(sid: str, body: GradesIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """The teacher's marks for each question (written answers, and any provisional mark to change)."""
+    require_teacher(x_teacher_pin or ezpin)
+    load_setup(sid)
+    s = load_saved(sid)
+    if not s.get("finished"):
+        raise HTTPException(409, "the exam is still being written; mark it after it is submitted")
+    paper_ = exam_paper(sid)
+    n = len(paper_["questions"])
+    marks = {}
+    for k, v in body.marks.items():
+        if not re.fullmatch(r"\d{1,2}", k) or int(k) >= n:
+            raise HTTPException(400, f"no question {k}")
+        i, top = int(k), paper_["questions"][int(k)].get("marks", 0)
+        if v is not None and not (0 <= v <= top and (v * 2) == int(v * 2)):
+            raise HTTPException(400, f"question {i + 1}: marks must be from 0 to {top}, in halves")
+        marks[str(i)] = v
+    with LOCK:
+        old = {str(k): v for k, v in load_grades(sid).items()}
+        old.update(marks)
+        old = {k: v for k, v in old.items() if v is not None}
+        write_json(session_dir(sid) / "grades.json", {"marks": old, "updated": time.time()})
+    fm = final_marks(sid, paper_, s["answers"], load_setup(sid).get("lang", "ta"))
+    return {"total": fm["total"], "out_of": fm["out_of"], "to_mark": fm["to_mark"]}
+
+
 def access_qs(k: str | None, pin: str | None) -> str:
     from urllib.parse import urlencode
     q = {x: y for x, y in (("k", k), ("pin", pin)) if y}
@@ -1189,8 +1312,12 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
         return '<span class="norec">no recording</span>'
 
     marks_ = mark_objective(paper_, s["answers"], lang)
-    if not marks_visible(sid, ezpin):
+    show = marks_visible(sid, ezpin)
+    if not show:
         marks_ = {"per": {}, "got": 0, "possible": 0, "unsure": 0}  # no ✓ / ✗ while the exam is open
+    marking = bool(s.get("finished")) and teacher_ok(ezpin) and (pin_configured() or DEMO_OPEN)
+    given = load_grades(sid) if show else {}
+    fm = final_marks(sid, paper_, s["answers"], lang) if show else None
     rows = []
     for sec in secs:
         qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]
@@ -1230,8 +1357,18 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
                 else:
                     tick = (f'<span class="tick {"ok" if ok_ else "no"}" title="provisional mark">'
                             f'{"✓" if ok_ else "✗"} {q["marks"] if ok_ else 0}/{q["marks"]}</span>')
+            give = ""
+            if marking:
+                prov = fm["per"][i]
+                ph = num(prov[0]) if prov[1] in ("provisional", "no answer") else ""
+                give = (f'<label class="give">Marks given <input type="number" class="give-in" data-q="{i}" min="0" '
+                        f'max="{q["marks"]}" step="0.5" inputmode="decimal" value="{num(given.get(i))}" placeholder="{ph}" '
+                        f'aria-label="Marks for question {i + 1}, out of {q["marks"]}'
+                        f'{f", provisional {ph}" if ph else ""}"> / {q["marks"]}</label>')
+            elif show and i in given:
+                give = f'<span class="tick ok">{"Marks" if lang == "en" else "மதிப்பெண்"}: {num(given[i])}/{q["marks"]}</span>'
             rows.append(f'<article class="qp-item"><span class="qp-n">{i + 1}.</span><div class="qp-body">{body}'
-                        f'<p class="en">{e(other)}</p></div><span class="qp-m">({q["marks"]}){tick}</span>'
+                        f'<p class="en">{e(other)}</p>{give}</div><span class="qp-m">({q["marks"]}){tick}</span>'
                         f'<div class="qp-audio">{plays}</div></article>')
     if recorded == 0:  # no recordings at all: the summary says so once; no chip on every answer
         rows = [r.replace('<span class="norec">no recording</span>', "") for r in rows]
@@ -1265,6 +1402,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
 <p class="qp-meta">{'Student' if lang == 'en' else 'மாணவர்'}: <span class="hw">{e(s.get('student') or '—')}</span> ·
 {'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
 {f'<p class="qp-meta objective">Objective questions (provisional, for the teacher to confirm): <b>{marks_["got"]} / {marks_["possible"]}</b>{f' · {marks_["unsure"]} to check (?)' if marks_["unsure"] else ''} · written answers: to be marked by the teacher</p>' if marks_["possible"] else ''}
+{f'<p class="qp-meta total-line">Marks: <b id="give-total">{num(fm["total"])} / {fm["out_of"]}</b> <span id="give-left">{f"({fm['to_mark']} answers still to mark)" if fm["to_mark"] else ("(marked by the teacher)" if fm["teacher_marked"] else "")}</span></p>' if fm else ''}
 <p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>
 <section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
 <p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
@@ -1272,7 +1410,36 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
 <p><a href="/api/session/{e(sid)}/file/answer_sheet.txt{e(qs)}">Download answer sheet</a> ·
 <a href="/api/session/{e(sid)}/file/audit.jsonl{e(qs)}">Audit log</a> ·
 <a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Server's utterance record</a></p></section>
-{''.join(rows)}</main></body></html>"""
+{''.join(rows)}</main>
+{MARKING_JS.replace("__SID__", e(sid)) if marking else ""}</body></html>"""
+
+
+MARKING_JS = """<div class="give-bar no-print"><span id="give-msg" role="status">Type the marks for each answer; each one is saved when you leave the box.
+Empty = keep the provisional mark.</span></div>
+<script>
+(() => {
+  const msg = document.getElementById("give-msg");
+  async function save(inp) {
+    const v = inp.value.trim();
+    const top = Number(inp.max);
+    if (v !== "" && !(Number(v) >= 0 && Number(v) <= top && Number(v) * 2 === Math.round(Number(v) * 2))) {
+      msg.textContent = `Question ${Number(inp.dataset.q) + 1}: marks must be from 0 to ${top} (halves allowed).`;
+      inp.focus();
+      return;
+    }
+    const r = await fetch("/api/session/__SID__/grades", {method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({marks: {[inp.dataset.q]: v === "" ? null : Number(v)}})});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.textContent = "Not saved: " + (d.detail || r.status); return; }
+    document.getElementById("give-total").textContent = `${d.total} / ${d.out_of}`;
+    document.getElementById("give-left").textContent = d.to_mark ? `(${d.to_mark} answers still to mark)` : "(all marked)";
+    msg.textContent = `Saved question ${Number(inp.dataset.q) + 1}. Total ${d.total} / ${d.out_of}` +
+      (d.to_mark ? `, ${d.to_mark} still to mark.` : ", all marked.");
+  }
+  document.querySelectorAll(".give-in").forEach((inp) => inp.addEventListener("change", () => save(inp)));
+})();
+</script>"""
 
 
 @app.get("/healthz", response_class=PlainTextResponse)
