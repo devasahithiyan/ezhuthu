@@ -338,8 +338,8 @@ def test_groq_understands_short_phrases(client, monkeypatch):
     assert ask("இன்னொரு கேள்விக்கு போகலாமா")["intent"] == {"intent": "next", "n": None}  # run directly
     r = ask("வால்வு நிலை")
     assert r["intent"] is None and r["near_command"] is None  # answer text, no interruption
-    r = ask("தேர்வை முடிச்சிடலாம்")
-    assert r["intent"] is None and r["near_command"] == "finish"  # submit is never automatic
+    r = ask("தேர்வை முடிச்சிடலாம்")  # a known phrase now (round 36): "finish" still asks yes / no before submitting
+    assert r["intent"] == {"intent": "finish", "n": None}
     r = ask("நான் இதை சொல்லலாமா")
     assert r["intent"] is None  # low confidence: not run
     long = "இதயம் நான்கு அறைகளைக் கொண்டது அவை இரண்டு ஆரிக்கிள்கள் இரண்டு வென்ட்ரிக்கிள்கள் ஆகும்"

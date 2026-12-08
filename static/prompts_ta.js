@@ -395,7 +395,14 @@ export const P = {
       (mins !== null ? ` ${mins} minutes left.` : ""),
   }),
   timeLeft: (m) => ({ ta: `இன்னும் ${m} நிமிடங்கள் உள்ளன.`, en: `${m} minutes left.` }),
-  timeWarn: (m) => ({ important: true, ta: `இன்னும் ${m} நிமிடங்கள் மட்டுமே உள்ளன.`, en: `Only ${m} minutes left.` }),
+  timeWarn: (secs) => {  // seconds left: "1 minute", "30 seconds", never "1 minutes" with 30 s to go
+    const m = Math.round(secs / 60);
+    return secs >= 90
+      ? { important: true, ta: `இன்னும் ${m} நிமிடங்கள் மட்டுமே உள்ளன.`, en: `Only ${m} minutes left.` }
+      : secs >= 50
+        ? { important: true, ta: "இன்னும் ஒரு நிமிடம் மட்டுமே உள்ளது.", en: "Only 1 minute left." }
+        : { important: true, ta: `இன்னும் ${secs} விநாடிகள் மட்டுமே உள்ளன.`, en: `Only ${secs} seconds left.` };
+  },
   timeUp: { ta: "நேரம் முடிந்தது. உங்கள் பதில்களைச் சமர்ப்பிக்கிறேன்.", en: "Time is up. Submitting your answers." },
   noTimer: { ta: "இந்தத் தேர்வுக்கு நேரக் கட்டுப்பாடு இல்லை.", en: "This paper has no time limit." },
   firstQuestion: { ta: "இதுதான் முதல் கேள்வி.", en: "This is the first question." },

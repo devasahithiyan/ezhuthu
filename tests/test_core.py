@@ -1337,3 +1337,41 @@ def test_match_instruction_is_heard_once():
                                            "left": ["Edison", "Bell"], "right": ["bulb", "phone"], "correct": [0, 1]}], "en")
     assert p["questions"][0]["text_en"].startswith("Match the scientists with inventions. ")
     assert "scientists" not in p["questions"][1]["text_en"]
+
+
+# ---- round 36: Tamil voice exam
+@pytest.mark.parametrize("text, edit", [
+    ("ரெண்டாவது sentence-ஐ delete பண்ணுங்க.", {"op": "delete", "target": 2}),
+    ("ரெண்டாவது லைனை மாத்துங்க.", {"op": "replace", "target": 2}),
+    ("last sentence-ஐ நீக்கிடு", {"op": "delete", "target": "last"}),
+    ("ஃபர்ஸ்ட் சென்டென்ஸ் டெலீட் பண்ணு", {"op": "delete", "target": 1}),
+    ("முந்தைய வாக்கியத்தை நீக்கு", {"op": "delete", "target": "last"}),
+    ("இப்ப சொன்னதை நீக்கிடுங்க", {"op": "delete", "target": "last"}),
+    ("வாக்கியம் இரண்டை நீக்கு", {"op": "delete", "target": 2}),
+])
+def test_tamil_code_mixed_edit_commands(text, edit):
+    from app.scribe_core import direct_edit, parse_command
+    assert direct_edit(text) == edit and parse_command(text) == edit
+
+
+@pytest.mark.parametrize("text, intent", [
+    ("நான் எழுதியதைப் படிங்க", "readback"), ("என் ஆன்சரை படிங்க", "readback"),
+    ("நான் எந்த கேள்வியில் இருக்கேன்", "status"), ("ஐ ஆம் டன்", "finish"), ("தேர்வை முடிச்சிடலாம்", "finish"),
+    ("ஆப்ஷன்ஸ் மறுபடியும் சொல்லுங்க", "repeat"),
+])
+def test_tamil_phrases_for_commands(text, intent):
+    from app.scribe_core import parse_intent
+    assert parse_intent(text, "answer")["intent"] == intent
+
+
+def test_tamil_script_english_yes_no():
+    from app.scribe_core import confirm_reply
+    assert confirm_reply("யெஸ்")["reply"] == "yes" and confirm_reply("கரெக்ட்")["reply"] == "yes"
+    assert confirm_reply("கேன்சல்")["reply"] == "no"
+
+
+@pytest.mark.parametrize("answer", ["இந்த சேர்மம் நீரில் கரையும்", "இரண்டாவது வேறுபாடு காரம் லிட்மஸை மாற்றும்",
+                                    "ஒளிச்சேர்க்கை என்பது தாவரங்கள் உணவு தயாரிக்கும் முறை", "டன்"])
+def test_round36_answers_stay_answers(answer):
+    from app.scribe_core import parse_intent, direct_edit
+    assert parse_intent(answer, "answer") is None and direct_edit(answer) is None

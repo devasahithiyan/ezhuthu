@@ -124,7 +124,9 @@ ORD = [("முதலாவது", 1), ("முதல்", 1), ("ஒண்ண�
        ("பதிமூன்றாவது", 13), ("பதிமூணாவது", 13), ("பதினான்காவது", 14), ("பதினாலாவது", 14),
        ("பதினைந்தாவது", 15), ("பதினஞ்சாவது", 15),
        ("first", 1), ("second", 2), ("third", 3), ("fourth", 4), ("fifth", 5), ("sixth", 6),
-       ("seventh", 7), ("eighth", 8), ("ninth", 9), ("tenth", 10), ("eleventh", 11), ("twelfth", 12)]
+       ("seventh", 7), ("eighth", 8), ("ninth", 9), ("tenth", 10), ("eleventh", 11), ("twelfth", 12),
+       ("ஃபர்ஸ்ட்", 1), ("பர்ஸ்ட்", 1), ("செகண்ட்", 2), ("செகன்ட்", 2), ("தேர்ட்", 3), ("தேர்டு", 3), ("ஃபோர்த்", 4),
+       ("ஃபிஃப்த்", 5)]
 ORD.sort(key=lambda kv: -len(kv[0]))  # longest first, so பதினொன்றாவது is not read as ஒன்றாவது
 ORD += [("ரெண்டை", 2), ("மூணை", 3)]
 CARD = {"ஒன்று": 1, "ஒண்ணு": 1, "ஒன்னு": 1, "இரண்டு": 2, "ரெண்டு": 2, "மூன்று": 3, "மூணு": 3,
@@ -145,6 +147,8 @@ def token_number(tok: str):
     for end in CASE_ENDINGS:  # கேள்வி மூணுக்கு போ, ஒன்னுக்கு
         if tok.endswith(end) and tok[: -len(end)] in CARD:
             return CARD[tok[: -len(end)]]
+    if tok.endswith("ை") and tok[:-1] + "ு" in CARD:  # "வாக்கியம் இரண்டை நீக்கு": இரண்டு with the object ending
+        return CARD[tok[:-1] + "ு"]
     m = re.match(r"^(\d{1,3})(?:வது|ஆவது|ம்|st|nd|rd|th)?\D*$", tok)
     if m:
         return int(m.group(1))
@@ -284,6 +288,18 @@ PHRASE_INTENTS = {
                "how many questions left", "where am i", "which question is this", "what question am i on", "which question am i on",
                "நான் எங்கே இருக்கேன்", "இது எந்த கேள்வி"],
 }
+# Tamil students' own ways of saying them, often with English words in Tamil script (round 36)
+PHRASE_INTENTS["readback"] += ["நான் எழுதியதைப் படி", "நான் எழுதியதை படி", "எழுதியதைப் படி", "எழுதியதை படி",
+                               "நான் எழுதினதை படி", "என் ஆன்சரை படி", "என் ஆன்சர் படி", "ஆன்சரை படி",
+                               "என் பதிலைப் படி", "நான் எழுதியதைப் படிச்சுக் காட்டு", "ரீட் மை ஆன்சர்"]
+PHRASE_INTENTS["status"] += ["நான் எந்த கேள்வியில் இருக்கேன்", "எந்த கேள்வியில் இருக்கேன்", "நான் எந்த கேள்வியில இருக்கேன்",
+                             "இது எந்த கேள்வி", "நான் எங்கே இருக்கேன்"]
+PHRASE_INTENTS["finish"] += ["ஐ ஆம் டன்", "ஐ அம் டன்", "ஐ ம் டன்", "ஐ ஆம் ஃபினிஷ்ட்", "தேர்வை முடிச்சிடலாம்",
+                             "தேர்வை முடிக்கலாம்", "தேர்வை முடிச்சுடலாம்", "முடிச்சிடலாம்", "தேர்வை சமர்ப்பி",
+                             "சப்மிட் பண்ணு", "சப்மிட் பண்ணிடு"]
+PHRASE_INTENTS["repeat"] += ["ஆப்ஷன்ஸ் மறுபடியும் சொல்லு", "ஆப்ஷன்ஸ் சொல்லு", "ஆப்ஷன்ஸ் திரும்ப சொல்லு",
+                             "விடைகளை மறுபடியும் சொல்லு", "தேர்வுகளை சொல்லு", "say the options", "say the options again",
+                             "read the options", "options again", "what are the options", "what were the options"]
 PHRASE_LOOKUP = {tuple(p.split()): name for name, ps in PHRASE_INTENTS.items() for p in ps}
 PHRASE_STRIP = {"please", "um", "uh", "hmm", "okay", "ok", "so", "ma'am", "sir", "teacher", "now"}
 
@@ -484,11 +500,14 @@ def parse_intent(text: str, state: str = "answer"):
 YES_WORDS = {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "சரிதான்", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay", "yeah",
              "sure", "yep", "yup", "correct", "right", "alright", "ahead", "proceed", "do",
              "absolutely", "definitely", "certainly", "course", "கண்டிப்பா", "கண்டிப்பாக",
-             "aama", "aamaa", "aamam", "seri", "sari"}
+             "aama", "aamaa", "aamam", "seri", "sari",
+             # English said in a Tamil exam, as Wispr writes it in Tamil script
+             "யெஸ்", "யேஸ்", "கரெக்ட்", "கரக்ட்", "ரைட்", "ஷூர்"}
 NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "தப்பா", "ரத்து", "போதும்", "நோ", "no", "not", "cancel",
             "illa", "illai", "venam", "vendam", "வேண்டா", "கூடாது", "இருக்கட்டும்", "keep", "yet",
             "இல்லீங்க", "வேணாங்க", "வேண்டாங்க",
-            "wrong", "don't", "dont", "nope", "nah", "never", "stop"}
+            "wrong", "don't", "dont", "nope", "nah", "never", "stop",
+            "கேன்சல்", "நோப்", "ராங்"}
 # Tamil puts negation at the END of a verb: நீக்காதீங்க (don't delete), முடியல / முடிக்கல (not done),
 # சரியில்லை (not right). Any such form in the opening words of a reply means NO.
 NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "ாத", "ாது", "யல", "க்கல", "கல", "வில்லை", "ல்லை", "ல்ல",
@@ -645,14 +664,21 @@ def near_command(text: str):
 # filler. "இந்த சேர்மம் நீரில் கரையும்" or "இரண்டாவது வேறுபாடு காரம் லிட்மஸை மாற்றும்" are answers.
 EDIT_COMMAND_FORMS = {"எடுத்துடு", "எடுத்துடுங்க", "எடு", "அழிச்சிடு", "அழிச்சிடுங்க", "அழிச்சுடு", "நீக்கு", "நீக்கவும்", "நீக்கணும்", "அழி", "அழிக்கவும்", "டெலீட்", "டிலீட்", "மாற்று",
                       "மாற்றவும்", "மாத்து", "மாத்தணும்", "மாற்றணும்", "ரீப்ளேஸ்", "சேர்", "சேர்க்கவும்",
-                      "சேர்க்கணும்", "ஆட்", "delete", "remove", "replace", "change", "add"}
-EDIT_TARGET_WORDS = {"கடைசி", "கடைசியில்", "கடைசியா", "சொன்னதை", "last", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு", "அதுக்கு", "இதற்குப்", "இதற்கு",
+                      "சேர்க்கணும்", "ஆட்", "delete", "remove", "replace", "change", "add",
+                      "நீக்கிடு", "நீக்கிவிடு", "நீக்கிடுங்க", "மாத்திடு", "மாற்றிவிடு", "எடுத்துவிடு", "ரிமூவ்", "சேஞ்ச்"}
+EDIT_TARGET_WORDS = {"கடைசி", "கடைசியில்", "கடைசியா", "சொன்னதை", "last", "லாஸ்ட்", "முந்தைய", "முந்தின", "previous",
+                     "இப்ப", "இப்போ", "இப்போது", "இப்பொழுது", "just", "now", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு", "அதுக்கு", "இதற்குப்", "இதற்கு",
                      "அதற்குப்", "அதற்கு", "பிறகு", "அப்புறம்", "after", "this", "that", "the", "a", "ஒரு"}
-EDIT_FILLERS = {"பண்ணு", "பண்ணுங்க", "செய்", "செய்யுங்கள்", "please", "என்", "my"}
+EDIT_FILLERS = {"பண்ணு", "பண்ணுங்க", "செய்", "செய்யுங்கள்", "please", "என்", "my",
+                # "sentence-ஐ delete பண்ணிடுங்க": the case ending arrives as its own word, and helper verbs
+                "ஐ", "யை", "ஆ", "பண்ணிடு", "பண்ணிடுங்க", "பண்ணுங்கள்", "செய்யவும்", "செஞ்சிடு", "செஞ்சிடுங்க", "பண்ணவும்"}
+
+
+SENTENCE_WORDS = ("வாக்கிய", "லைன்", "லைன", "sentence", "line", "வரி", "சென்டென்", "சென்டன்", "செண்டன்", "செண்டென்")
 
 
 def is_edit_target(w: str) -> bool:
-    return (w in EDIT_TARGET_WORDS or w.startswith(("வாக்கிய", "லைன்", "sentence", "line", "வரி"))
+    return (w in EDIT_TARGET_WORDS or w.startswith(SENTENCE_WORDS)
             or token_number(w) is not None)
 
 
@@ -687,8 +713,8 @@ def sentence_number(toks):
     for i, w in enumerate(toks):
         if re.match(r"^\d", w) or ordinal(w) is not None:
             return token_number(w)
-        if w in CARD and i > 0 and toks[i - 1].startswith(("வாக்கிய", "லைன்", "sentence", "line")):
-            return CARD[w]
+        if token_number(w) is not None and i > 0 and toks[i - 1].startswith(SENTENCE_WORDS):
+            return token_number(w)
     return None
 
 
@@ -712,7 +738,8 @@ def parse_command(text: str):
         return None
     toks = t.split()
     n = sentence_number(toks)
-    last = any(k in toks for k in ("கடைசி", "கடைசியா", "கடைசியில்", "last"))
+    last = any(k in toks for k in ("கடைசி", "கடைசியா", "கடைசியில்", "last", "லாஸ்ட்", "முந்தைய", "முந்தின", "previous",
+                                   "சொன்னதை"))
     cur = any(k in toks for k in ("அந்த", "இந்த", "அதை", "இதை", "இதற்குப்", "இதற்கு", "இதுக்கு", "அதுக்கு",
                                   "அதற்குப்", "அதற்கு", "that", "this"))
     if op == "append":
@@ -882,7 +909,9 @@ def blank_answer(raw: str) -> str:
 SPLIT_EXCLUDE = ("yes", "no", "clear", "undo", "start")
 REJECT_START = {"no", "not", "wrong", "இல்லை", "இல்ல", "இல்லீங்க", "தப்பு", "தவறு", "sorry"}
 # one word after a full stop is a command only if it cannot be the end of an answer ("…starts again. Repeat.")
-ONE_WORD_SPLIT = {"next", "previous", "help", "status", "time", "அடுத்தது", "அடுத்த", "முந்தைய", "உதவி", "நேரம்", "நிலை"}
+ONE_WORD_SPLIT = {"next", "previous", "help", "status", "time", "அடுத்தது", "அடுத்த", "முந்தைய", "உதவி", "நேரம்", "நிலை",
+                  # "…நடக்கும். முடிஞ்சது.": the answer, then "I'm done" (which still asks yes / no)
+                  "முடிஞ்சது", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "முடித்துவிட்டேன்", "done", "finished"}
 
 
 def _answer_head(head: str) -> bool:

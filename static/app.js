@@ -578,13 +578,24 @@ async function takeUtterance() {
   // After a read-back of the student's own words, a match is an echo only if it carries the
   // app's frame words ("நான் கேட்டது", "வாக்கியம் 4", "இதை நீக்கவா"); a student restating their
   // own sentence is kept.
-  if (removed && S.lastLineStudent && !/(நான் கேட்டது|வாக்கியம்|நீக்கவா|சேர்க்கவா|சரியா|மாறும்|heard|Sentence)/.test(removed)) {
-    kept = text;
-    removed = "";
+  // A student who starts a sentence again from its beginning ("ஒளிச்சேர்க்கை என்பது…") keeps it. An
+  // echo of a read-back is its END (or the app's own instruction after it: "'அடுத்த கேள்வி' என்று
+  // சொல்லுங்கள்"), which is removed, and the student is told which words were removed.
+  if (removed && S.lastLineStudent) {
+    const flat = (t) => String(t || "").replace(/[\s.,?!:;'"“”‘’()\-—_]/g, "").toLowerCase().replace(/[கசதப]்/g, "");
+    const r = flat(removed);
+    const mine = (S.answers[S.q] || []).map(flat);
+    if (/(நான் கேட்டது|வாக்கியம்|நீக்கவா|சேர்க்கவா|சரியா|மாறும்|heard|Sentence)/.test(removed)) { /* the app's frame: an echo */ }
+    else if (mine.some((m) => m.startsWith(r))) { kept = text; removed = ""; }
   }
   S.appSpeech = [];
   S.echoRisk = false;
   text = kept;
+  // a time warning spoken while the student held the key can land in the MIDDLE of their words
+  if (S.warnText && Date.now() - S.warnAt < 120_000) {
+    const cut = cutInnerRun(text, S.warnText);
+    if (cut.removed) { text = cut.kept; removed = removed ? `${removed} … ${cut.removed}` : cut.removed; S.warnText = null; }
+  }
   if (!text) return say(P.echoRemoved(removed));
   cue("received");
   S.busy = true;
@@ -627,6 +638,22 @@ async function uploadCut() {
     console.warn("audio upload failed", e);
     return null;
   }
+}
+
+// The words of a fixed app line (4 or more in a row) anywhere in the text: removed.
+function cutInnerRun(text, line) {
+  const norm = (w) => w.replace(/[.,?!:;'"“”‘’()\-—_]/g, "").toLowerCase();
+  const said = line.split(/\s+/).map(norm).filter(Boolean).join(" ");
+  const ws = text.split(/\s+/);
+  const nw = ws.map(norm);
+  for (let k = Math.min(ws.length, 12); k >= 4; k--) {
+    for (let i = 0; i + k <= ws.length; i++) {
+      if (said.includes(nw.slice(i, i + k).join(" "))) {
+        return { kept: [...ws.slice(0, i), ...ws.slice(i + k)].join(" ").trim(), removed: ws.slice(i, i + k).join(" ") };
+      }
+    }
+  }
+  return { kept: text, removed: "" };
 }
 
 // If the student held the Wispr key while the app was still talking, Wispr typed the END of
@@ -1191,11 +1218,17 @@ setInterval(async () => {
   const quiet = !S.listening && !S.busy && !$("wispr-box").value && Date.now() - (S.lastInput || 0) > 4000;
   const warnAt = Math.min(5 * 60_000, (S.minutes || 0) * 60_000 / 2); // 5 min, or half of a short exam
   if (left <= warnAt && left > 0 && !S.warned && quiet) {
-    S.warned = true; // spoken only while the student is quiet, so Wispr cannot type it
+    S.warned = true; // spoken only while the student seems quiet (the key may still be held: see cutInnerRun)
     cue("warn");
-    await say(P.timeWarn(Math.max(1, Math.ceil(left / 60_000))));
+    const w = P.timeWarn(Math.ceil(left / 1000));
+    S.warnText = S.lang === "en" || !speaker.hasTamil ? w.en : w.ta;
+    S.warnAt = Date.now();
+    await say(w);
   }
-  if (left <= 0 && !S.listening && !S.timeUpSaid) {
+  // With Wispr the box stays empty while the student holds the key, so the last sentence may still be
+  // on its way: wait 10 seconds after time is up (the server allows 2 minutes) before closing.
+  const inFlight = S.input === "wispr-app" && left > -10_000;
+  if (left <= 0 && !S.listening && !S.timeUpSaid && !(inFlight && !$("wispr-box").value.trim() && !S.busy)) {
     if ($("wispr-box").value.trim() || S.busy) {
       // words are still arriving: let them in first (the server allows a short grace period)
       if (!S.busy && !S.rescuing) {
