@@ -123,6 +123,75 @@ async function startExam() {
   }
 }
 
+// ---------------------------------------------------------------- a whole class
+let classes = [];
+async function loadClasses(keep) {
+  try { classes = await api("/api/classes"); } catch (_) { classes = []; }
+  const sel = $("cls");
+  sel.length = 1;
+  for (const c of classes) sel.appendChild(el("option", { value: c.id }, `${c.name} (${c.students.length})`));
+  sel.value = keep || "";
+  $("cls-del").hidden = !sel.value;
+}
+function pickClass() {
+  const c = classes.find((x) => x.id === $("cls").value);
+  $("cls-name").value = c ? c.name : "";
+  $("cls-names").value = c ? c.students.join("\n") : "";
+  $("cls-del").hidden = !c;
+}
+const classNames = () => $("cls-names").value.split("\n").map((x) => x.trim()).filter(Boolean);
+async function saveClass() {
+  try {
+    if (!$("cls-name").value.trim()) { $("cls-name").focus(); throw new Error("give the list a name, e.g. Class 10 A."); }
+    if (!classNames().length) { $("cls-names").focus(); throw new Error("type the students, one per line."); }
+    const r = await api("/api/classes", { name: $("cls-name").value.trim(), students: classNames() });
+    await loadClasses(r.id);
+    $("cls-msg").textContent = `Saved the list “${$("cls-name").value.trim()}”.`;
+  } catch (e) { $("cls-msg").textContent = "Not saved: " + e.message; }
+}
+async function deleteClass() {
+  const c = classes.find((x) => x.id === $("cls").value);
+  if (!c || !confirm(`Delete the class list “${c.name}”? Answer papers are kept.`)) return;
+  try { await api(`/api/classes/${c.id}`, undefined, "DELETE"); await loadClasses(); pickClass(); $("cls-msg").textContent = "Class list deleted."; }
+  catch (e) { $("cls-msg").textContent = "Not deleted: " + e.message; }
+}
+let lastCodes = [];
+async function startClass() {
+  const names = classNames();
+  if (!names.length) { $("cls-names").focus(); $("cls-msg").textContent = "Type the students, one per line (or pick a saved list)."; return; }
+  if (!$("paper").value) { $("paper").focus(); $("cls-msg").textContent = "Choose a question paper first."; return; }
+  if (!confirm(`Start “${$("paper").selectedOptions[0].textContent}” for ${names.length} students?`)) return;
+  try {
+    const r = await api("/api/class-start", {
+      paper_id: $("paper").value, lang: $("lang").value, mode: $("mode").value, input: $("input").value,
+      readback: $("readback").value, extra_minutes: Number($("extra").value || 0), students: names,
+    });
+    lastCodes = r.sessions;
+    const tb = $("cls-rows");
+    tb.innerHTML = "";
+    for (const x of lastCodes) tb.appendChild(el("tr", {}, el("td", {}, x.student), el("td", { class: "code" }, x.code)));
+    $("cls-out").hidden = false;
+    $("cls-msg").textContent = `${lastCodes.length} answer papers are ready. On each laptop open ${joinUrl()} and type that student's code. The clock starts when the student starts.`;
+    loadSessions();
+  } catch (e) { $("cls-msg").textContent = "Could not start: " + e.message; }
+}
+function joinUrl() {
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  return local && cfg.lan_url ? `${cfg.lan_url}/join` : `${location.origin}/join`;
+}
+function printCodes() {
+  const w = window.open("", "_blank");
+  if (!w) return alert("Allow pop-ups to print the codes.");
+  const d = w.document;
+  d.title = "Exam codes";
+  d.body.append(el("h1", {}, `Exam codes · ${$("paper").selectedOptions[0]?.textContent || ""}`),
+    el("p", {}, `On each student's laptop open ${joinUrl()} and type the code. Each code works once.`));
+  const t = el("table", { border: 1, cellpadding: 8, style: "border-collapse:collapse;font-size:18px" });
+  for (const x of lastCodes) t.append(el("tr", {}, el("td", {}, x.student), el("td", { style: "font-family:monospace;font-size:24px" }, x.code)));
+  d.body.append(t);
+  w.print();
+}
+
 // ---------------------------------------------------------------- paper builder
 // The form is the paper. Dictated or pasted text is first turned into questions for the form, so a
 // teacher can type, dictate or paste, and then correct anything before saving.
@@ -371,6 +440,17 @@ async function loadSessions() {
       a.setAttribute("aria-label", `Open paper of ${who}, ${when}`);
       td.appendChild(a);
     }
+    if (!r.finished) {  // a lost tab or broken laptop: a new one-time code for the same answer paper
+      const nb = el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}` }, "New code");
+      nb.addEventListener("click", async () => {
+        try {
+          const c = await api(`/api/session/${r.id}/new-code`);
+          $("status-msg").textContent = `New exam code for ${who}: ${c.code}. Open ${joinUrl()} on the laptop and type it. Old codes no longer work.`;
+          alert(`New exam code for ${who}: ${c.code}`);
+        } catch (e) { alert("No new code: " + e.message); }
+      });
+      td.append(" ", nb);
+    }
     tr.appendChild(td);
     const del = document.createElement("td");
     const b = document.createElement("button");
@@ -419,6 +499,11 @@ $("pcheck").addEventListener("click", checkPaper);
 $("pedit").addEventListener("change", editPaper);
 $("pdelete").addEventListener("click", deletePaper);
 $("padd").addEventListener("click", addQuestion);
+$("cls").addEventListener("change", pickClass);
+$("cls-save").addEventListener("click", saveClass);
+$("cls-del").addEventListener("click", deleteClass);
+$("cls-start").addEventListener("click", startClass);
+$("cls-print").addEventListener("click", printCodes);
 $("mlpaper").addEventListener("change", () => {
   $("marks-csv").href = "/api/marks.csv" + ($("mlpaper").value ? "?paper_id=" + encodeURIComponent($("mlpaper").value) : "");
 });
@@ -430,5 +515,6 @@ fetch("/api/config").then((r) => r.json()).then((c) => {
   cfg = c;
   if (!cfg.teacher_pin && !cfg.demo_open) showSetPin();
   if (!cfg.paper_builder) $("builder").hidden = true;
-  return loadPapers().then(loadSessions);
+  $("join-url").textContent = joinUrl();
+  return loadPapers().then(loadSessions).then(() => loadClasses());
 }).catch((e) => alert(e.message));

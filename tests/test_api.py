@@ -1,5 +1,6 @@
 """API tests: session tokens, server-side integrity, exam clock, recordings, abuse cases."""
 import base64
+import re
 import struct
 import time
 
@@ -916,3 +917,37 @@ def test_students_cannot_mark_or_download_marks(tmp_path, monkeypatch):
     assert c.post(f"/api/session/{ses['id']}/grades", json={"marks": {"0": 1}}).status_code == 401
     assert c.get("/api/marks.csv").status_code == 401
     assert 'class="give-in"' not in c.get(f"/sheet/{ses['id']}", params={"k": ses["token"]}).text
+
+
+def test_whole_class_with_one_time_join_codes(client):
+    c, m = client
+    assert c.post("/api/classes", json={"name": "Class 10 A", "students": ["Meena", " meena ", "Arun", ""]}).json()["id"] == "class-10-a"
+    cl = c.get("/api/classes").json()
+    assert cl[0]["students"] == ["Meena", "Arun"]
+    r = c.post("/api/class-start", json={"paper_id": "class10_science", "lang": "en", "mode": "exam",
+                                         "students": cl[0]["students"]}).json()["sessions"]
+    assert [x["student"] for x in r] == ["Meena", "Arun"] and all(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", x["code"]) for x in r)
+    j = c.post("/api/join", json={"code": r[0]["code"].lower().replace("-", " ")}).json()
+    assert j["id"] == r[0]["id"] and j["student"] == "Meena"
+    assert c.get(f"/api/session/{j['id']}", headers={"X-Session-Token": j["token"]}).status_code == 200
+    again = c.post("/api/join", json={"code": r[0]["code"]})
+    assert again.status_code == 404 and "used already" in again.json()["detail"]  # once only
+    assert c.post("/api/join", json={"code": "nonsense"}).status_code == 404
+    # a lost laptop: a new code; the old key stops working, the new one opens the same paper
+    code = c.post(f"/api/session/{j['id']}/new-code").json()["code"]
+    j2 = c.post("/api/join", json={"code": code}).json()
+    assert j2["id"] == j["id"]
+    assert c.get(f"/api/session/{j['id']}", headers={"X-Session-Token": j["token"]}).status_code in (401, 403)
+    import zipfile, io
+    z = zipfile.ZipFile(io.BytesIO(c.get("/api/export.zip").content))
+    assert not any("_join" in n or "_classes" in n for n in z.namelist())
+    assert c.delete("/api/classes/class-10-a").status_code == 200
+
+
+def test_join_is_rate_limited_and_class_routes_need_the_pin(tmp_path, monkeypatch):
+    c, m = _locked_client(tmp_path, monkeypatch)
+    c.post("/api/teacher/pin", json={"pin": "246810"})
+    assert c.post("/api/classes", json={"name": "X", "students": ["a"]}).status_code == 401
+    assert c.post("/api/class-start", json={"paper_id": "class10_science", "students": ["a"]}).status_code == 401
+    codes = [c.post("/api/join", json={"code": "ABCD-EFGH"}).status_code for _ in range(35)]
+    assert codes[0] == 404 and codes[-1] == 429

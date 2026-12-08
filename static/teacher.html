@@ -60,6 +60,26 @@
       <label>Student name or roll number (optional) <input id="student" maxlength="80"></label>
       <button id="start" class="primary">Start exam on this device</button>
       <p class="hint">The student's screen opens. Hand the device over: the student presses any key once and does everything else by voice. The exam starts by itself.</p>
+      <details id="class-box" class="class-box">
+        <summary>Or start it for a whole class, each student on their own laptop</summary>
+        <p class="hint">Uses the language, paper, mode, voice input, read-back and extra time chosen above. Each student gets a one-time exam code: on the student's laptop open <b id="join-url">/join</b> and type the code.</p>
+        <div class="brow">
+          <label>Class list <select id="cls"><option value="">(a new list)</option></select></label>
+          <label>Name of the list <input id="cls-name" maxlength="80" placeholder="Class 10 A"></label>
+        </div>
+        <label>Students, one per line (name or roll number) <textarea id="cls-names" rows="6" spellcheck="false"></textarea></label>
+        <div class="answers-tools">
+          <button type="button" id="cls-save" class="btn">Save class list</button>
+          <button type="button" id="cls-del" class="btn" hidden>Delete class list</button>
+          <button type="button" id="cls-start" class="primary">Start for the whole class</button>
+        </div>
+        <p id="cls-msg" class="hint" role="alert"></p>
+        <div id="cls-out" hidden>
+          <table class="class-codes"><caption class="sr-only">Exam codes</caption>
+            <thead><tr><th>Student</th><th>Exam code</th></tr></thead><tbody id="cls-rows"></tbody></table>
+          <p><button type="button" id="cls-print" class="btn">Print the codes</button></p>
+        </div>
+      </details>
     </section>
 
     <section class="card builder" id="builder" aria-labelledby="builder-h">

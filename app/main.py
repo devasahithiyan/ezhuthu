@@ -53,7 +53,7 @@ def _load_local_env():
 _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
-from .papers import (PaperError, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
+from .papers import (PaperError, slugify, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
                      save_new_paper)
 from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
@@ -137,7 +137,7 @@ async def no_stale_pages(request, call_next):
     CLIENT.set(request.client.host if request.client else "?")
     response = await call_next(request)
     path = request.url.path
-    if path in ("/", "/teacher") or path.startswith("/static/"):
+    if path in ("/", "/teacher", "/join") or path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
 TEACHER_PIN = os.environ.get("TEACHER_PIN", "").strip()
@@ -167,8 +167,23 @@ def write_json(p: Path, d: dict):
 
 
 # ---------------------------------------------------------------- config + papers
+def lan_url(port) -> str | None:
+    """This computer's address on the school network, for the /join page on students' laptops
+    (none inside Docker, where the container's own address would be wrong)."""
+    import socket
+    if Path("/.dockerenv").exists() or not port:
+        return None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+            so.connect(("10.255.255.255", 1))  # no packet is sent; this only picks the outgoing address
+            ip = so.getsockname()[0]
+    except OSError:
+        return None
+    return f"http://{ip}:{port}" if re.match(r"(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.", ip) else None
+
+
 @app.get("/api/config")
-def config():
+def config(request: Request = None):
     """What is available. The Wispr Flow app needs no key; every key below is optional."""
     notes = []
     if not engines.wispr_enabled():
@@ -182,7 +197,7 @@ def config():
     if tts.engine() is None:
         notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
                      "which in Chrome on macOS may not speak Tamil.")
-    return {"paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
+    return {"lan_url": lan_url(request.url.port) if request else None, "paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
             "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
             "teacher_pin": pin_configured(), "demo_open": DEMO_OPEN and not pin_configured()}
 
@@ -525,20 +540,7 @@ class SetupIn(BaseModel):
     student: str = Field("", max_length=80)
 
 
-@app.post("/api/setup")
-def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(None),
-          ezpin: str | None = Cookie(None)):
-    """Invigilator (or parent) prepares a session. The student then only speaks.
-    Practice sessions are open to anyone; exam sessions need the teacher PIN if one is set."""
-    if body.mode == "exam":
-        require_teacher(x_teacher_pin or ezpin)
-    # per-address limit, so reloads elsewhere cannot block a teacher; a teacher with the PIN is exempt
-    if not (pin_configured() and teacher_ok(x_teacher_pin or ezpin)):
-        now, who = time.time(), request.client.host if request.client else "?"
-        recent = [t for t in SETUPS.get(who, []) if now - t < 60]
-        if len(recent) >= 120:  # generous: a whole lab behind one NAT address must still get in
-            raise HTTPException(429, "too many new sessions; try again in a minute")
-        SETUPS[who] = recent + [now]
+def _create_session(body: "SetupIn") -> tuple:
     paper_ = load_paper(body.paper_id)
     if body.lang not in paper_langs(paper_):
         raise HTTPException(400, f"this paper has no {'English' if body.lang == 'en' else 'Tamil'} text")
@@ -554,7 +556,176 @@ def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(No
            "created": time.time(), "token_hash": hash_token(token)}
     write_json(d / "paper.json", paper_)
     write_json(d / "setup.json", cfg)
+    return cfg, token
+
+
+@app.post("/api/setup")
+def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(None),
+          ezpin: str | None = Cookie(None)):
+    """Invigilator (or parent) prepares a session. The student then only speaks.
+    Practice sessions are open to anyone; exam sessions need the teacher PIN if one is set."""
+    if body.mode == "exam":
+        require_teacher(x_teacher_pin or ezpin)
+    # per-address limit, so reloads elsewhere cannot block a teacher; a teacher with the PIN is exempt
+    if not (pin_configured() and teacher_ok(x_teacher_pin or ezpin)):
+        now, who = time.time(), request.client.host if request.client else "?"
+        recent = [t for t in SETUPS.get(who, []) if now - t < 60]
+        if len(recent) >= 120:  # generous: a whole lab behind one NAT address must still get in
+            raise HTTPException(429, "too many new sessions; try again in a minute")
+        SETUPS[who] = recent + [now]
+    cfg, token = _create_session(body)
     return {**public(cfg), "token": token}
+
+
+# ---------------------------------------------------------------- a whole class at once
+# The teacher starts one exam for every student in a class list; each student's laptop joins with
+# a short one-time code typed by the invigilator at /join (no long links to copy, works offline).
+CLASSES = SESSIONS / "_classes"
+JOINS = SESSIONS / "_join"  # code -> session; never in the backup
+CODE_ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: easy to read out and type
+JOIN_TRIES: dict = {}  # client address -> times of recent join attempts
+JOIN_TTL = 24 * 3600
+
+
+class ClassIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    students: list[str] = Field(..., min_length=1, max_length=80)
+
+
+def _students(names: list) -> list:
+    out = []
+    for n in names:
+        n = re.sub(r"\s+", " ", str(n)).strip()[:80]
+        if n and n.casefold() not in {x.casefold() for x in out}:
+            out.append(n)
+    if not out:
+        raise HTTPException(400, "add at least one student, one per line")
+    return out
+
+
+@app.get("/api/classes")
+def list_classes(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    require_teacher(x_teacher_pin or ezpin)
+    if not CLASSES.exists():
+        return []
+    return [{"id": f.stem, **read_json(f)} for f in sorted(CLASSES.glob("*.json"))]
+
+
+@app.post("/api/classes")
+def save_class(body: ClassIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    require_teacher(x_teacher_pin or ezpin)
+    cid = slugify(body.name)
+    CLASSES.mkdir(exist_ok=True)
+    with LOCK:
+        write_json(CLASSES / f"{cid}.json", {"name": body.name.strip(), "students": _students(body.students)})
+    return {"id": cid}
+
+
+@app.delete("/api/classes/{cid}")
+def delete_class(cid: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    require_teacher(x_teacher_pin or ezpin)
+    p = CLASSES / f"{cid}.json"
+    if not re.fullmatch(r"[a-z0-9_-]{1,60}", cid) or not p.exists():
+        raise HTTPException(404, "no such class list")
+    with LOCK:
+        p.unlink()
+    return {"ok": True}
+
+
+class ClassStartIn(BaseModel):
+    paper_id: str
+    mode: Literal["exam", "practice"] = "exam"
+    input: Literal["wispr-app", "voice"] = "wispr-app"
+    readback: Literal["full", "brief"] = "full"
+    lang: Literal["ta", "en"] = "ta"
+    extra_minutes: int = Field(0, ge=0, le=240)
+    students: list[str] = Field(..., min_length=1, max_length=80)
+
+
+def _new_code() -> str:
+    while True:
+        c = "".join(secrets.choice(CODE_ABC) for _ in range(8))
+        if not (JOINS / f"{c}.json").exists():
+            return c
+
+
+@app.post("/api/class-start")
+def class_start(body: ClassStartIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """One session per student, each with a one-time join code for the student's laptop."""
+    require_teacher(x_teacher_pin or ezpin)
+    names = _students(body.students)
+    JOINS.mkdir(exist_ok=True)
+    out = []
+    with LOCK:
+        for f in JOINS.glob("*.json"):  # forget codes nobody used within a day
+            try:
+                if time.time() - read_json(f)["created"] > JOIN_TTL:
+                    f.unlink()
+            except (OSError, ValueError, KeyError):
+                pass
+    for name in names:
+        cfg, _token = _create_session(SetupIn(paper_id=body.paper_id, mode=body.mode, input=body.input,
+                                              readback=body.readback, lang=body.lang,
+                                              extra_minutes=body.extra_minutes, student=name))
+        with LOCK:
+            code = _new_code()
+            write_json(JOINS / f"{code}.json", {"sid": cfg["id"], "created": time.time()})
+        out.append({"student": name, "id": cfg["id"], "code": f"{code[:4]}-{code[4:]}"})
+    return {"sessions": out}
+
+
+class JoinIn(BaseModel):
+    code: str = Field(..., max_length=40)
+
+
+@app.post("/api/join")
+def join(body: JoinIn, request: Request):
+    """The invigilator types the student's code on the student's laptop. Each code works once: it
+    gives this laptop a fresh session key."""
+    now, who = time.time(), request.client.host if request.client else "?"
+    recent = [t for t in JOIN_TRIES.get(who, []) if now - t < 60]
+    if len(recent) >= 30:
+        raise HTTPException(429, "too many tries; wait a minute")
+    JOIN_TRIES[who] = recent + [now]
+    code = re.sub(r"[\s\-–]", "", body.code).upper()
+    if not re.fullmatch(f"[{CODE_ABC}]{{8}}", code):
+        raise HTTPException(404, "that is not an exam code (8 letters and numbers, e.g. K7PQ-2MXD)")
+    p = JOINS / f"{code}.json"
+    with LOCK:
+        if not p.exists():
+            raise HTTPException(404, "no exam with that code, or it was used already: ask the teacher for a new one")
+        d = read_json(p)
+        p.unlink()  # once only
+        cfg = load_setup(d["sid"])
+        token = secrets.token_urlsafe(18)
+        cfg["token_hash"] = hash_token(token)
+        write_json(session_dir(d["sid"]) / "setup.json", cfg)
+    return {"id": d["sid"], "token": token, "student": cfg.get("student", "")}
+
+
+@app.post("/api/session/{sid}/new-code")
+def new_code(sid: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """A laptop broke or the tab was lost: a new one-time code for the same answer paper."""
+    require_teacher(x_teacher_pin or ezpin)
+    load_setup(sid)
+    if (session_dir(sid) / "session.json").exists() and read_json(session_dir(sid) / "session.json").get("finished"):
+        raise HTTPException(409, "this exam was already submitted")
+    JOINS.mkdir(exist_ok=True)
+    with LOCK:
+        for f in JOINS.glob("*.json"):
+            try:
+                if read_json(f).get("sid") == sid:
+                    f.unlink()
+            except (OSError, ValueError):
+                pass
+        code = _new_code()
+        write_json(JOINS / f"{code}.json", {"sid": sid, "created": time.time()})
+    return {"code": f"{code[:4]}-{code[4:]}"}
+
+
+@app.get("/join", response_class=HTMLResponse)
+def join_page():
+    return _versioned("join.html")
 
 
 def public(cfg: dict) -> dict:

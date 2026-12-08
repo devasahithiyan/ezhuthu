@@ -57,6 +57,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Mark the written answers on the sheet:** type the marks for each answer (halves allowed; blanks and choices start with their provisional mark, which the teacher can change). The total updates as you go, and the answer-papers list shows each paper's marks and how many answers are still to mark.
 - **A class mark list** to download as a spreadsheet (CSV for Excel, LibreOffice or Google Sheets, Tamil names kept): totals for every paper, or one column per question for one paper.
 - Print or save the paper as PDF; a list of all papers with status and objective score, a search by student, delete, and a one-click backup (ZIP) of every paper.
+- **A whole class at once:** save a class list (one student per line), then start the exam for everyone; each student gets a one-time exam code. On each laptop the invigilator opens `/join` and types the code; a lost tab or broken laptop gets a new code for the same answer paper. (The other laptops reach this computer over the school Wi-Fi: `docker compose up` already listens on the network; the teacher page shows the address.)
 - **A teacher PIN** set on first use; five wrong tries lock it for five minutes.
 - **Make a question paper three ways:** type it in a simple form, paste a paper you already have (from Word or a PDF; numbered questions, options and marks are picked up, and the form lists what is still missing), or dictate it by voice. Fill-in-the-blank, choose-the-answer, short and long questions with their marks, answers and key words, in Tamil or English. "Check the paper" lists every question as students will get it before saving; papers can be edited or deleted later, and exams already taken keep the version they were taken on.
 
@@ -73,7 +74,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **851 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
+- **853 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
 - **31 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Answer keys stay on the server:** the student's browser never receives correct options, accepted answers or model answers.
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".

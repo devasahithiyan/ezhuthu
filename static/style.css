@@ -344,3 +344,15 @@ button.del:hover, button.del:focus-visible { color: var(--bad); border-color: va
 .give-bar { position: sticky; bottom: 0; padding: .6rem 1rem; background: #fffbe6; color: #222; border-top: 2px solid #c9a400; }
 .total-line b { font-size: 1.1em; }
 @media print { .give input { border: none; width: 3rem; } .give-bar { display: none; } }
+.join-box { display: block; max-width: 34rem; margin: 10vh auto; padding: 1.5rem; }
+.join-box h1 span { display: block; font-size: 1.1rem; font-weight: 600; margin-top: .3rem; }
+.join-box form { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; margin-top: 1rem; }
+.join-box label { flex-basis: 100%; font-weight: 700; }
+.join-box #code { font-size: 2rem; letter-spacing: .15em; text-transform: uppercase; width: 12ch; padding: .3rem .6rem; font-family: ui-monospace, monospace; }
+.join-box #join-msg { margin-top: 1rem; font-weight: 700; }
+.class-codes { width: 100%; border-collapse: collapse; margin-top: .6rem; }
+.class-codes td, .class-codes th { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid rgba(127,127,127,.3); }
+.class-codes .code { font-family: ui-monospace, monospace; font-size: 1.3rem; letter-spacing: .1em; font-weight: 700; }
+body.join { display: block; }
+.join-box button.primary { font-size: 1.3rem; padding: .6rem 1.4rem; }
+.join-box .hint { max-width: 34rem; }
