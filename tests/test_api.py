@@ -1014,3 +1014,18 @@ def test_round34_long_question_text_is_accepted_by_intent(client):
     r = c.post("/api/intent", json={"text": "next question", "question": "word " * 300, "qtype": "short",
                                     "lang": "en", "state": "answer"})
     assert r.status_code == 200 and r.json()["intent"]["intent"] == "next"
+
+
+def test_round35_absent_students_are_listed_and_damaged_lines_skipped(client):
+    c, m = client
+    gone = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "exam", "student": "Zoya"}).json()
+    csv_all = c.get("/api/marks.csv").text
+    assert "Zoya" in csv_all and "not started" in csv_all
+    ses, body, h = _finished(c, "Arun")
+    with open(m.utterances_path(ses["id"]), "a", encoding="utf-8") as f:
+        f.write('{"uid": "broken", "raw": "half a li')  # a crash in the middle of a write
+    r = c.post("/api/clean", json={"text": "Oxygen.", "session_id": ses["id"], "lang": "en"}, headers=h)
+    assert r.status_code == 200
+    utts = m.load_utterances(ses["id"])
+    assert any(u["raw"] == "Oxygen." for u in utts.values())
+    assert c.post("/api/session", json={**body, "finished": True}, headers=h).status_code == 200

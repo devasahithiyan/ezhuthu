@@ -908,6 +908,14 @@ def split_trailing_command(text: str, options=()):
 
     def head_ok(head):  # an option that is itself "yes" / "no" / "stop" is still an answer
         return _answer_head(head) or tuple(words(head)) in opt_words
+    # "yes next", "ஆம் அடுத்தது", "No, finish": an option said first, then a command, with or without a stop
+    toks = t.split()
+    for opt in sorted(opt_words, key=len, reverse=True):
+        if len(toks) > len(opt) and tuple(words(" ".join(toks[:len(opt)]))) == opt:
+            tail = " ".join(toks[len(opt):])
+            it = parse_intent(tail, "answer")
+            if it and it["intent"] not in SPLIT_EXCLUDE and not (it["intent"] != "goto" and it.get("n") is not None):
+                return " ".join(toks[:len(opt)]).rstrip(","), it
     parts = re.split(r"(?<=[.,!?;।])\s+", t)
     for cut in range(len(parts) - 1, 0, -1):
         head, tail = " ".join(parts[:cut]).strip(), " ".join(parts[cut:]).strip()
@@ -915,8 +923,9 @@ def split_trailing_command(text: str, options=()):
         if not it or it["intent"] in SPLIT_EXCLUDE or words(tail)[:1] and words(tail)[0] in REJECT_START \
                 or (it["intent"] != "goto" and it.get("n") is not None):  # a number belongs to the answer
             continue
-        if len(words(tail)) < 2 and (not head.endswith((".", "!", "?", "।")) or words(tail)[0] not in ONE_WORD_SPLIT):
-            continue
+        if len(words(tail)) < 2 and (not head.endswith((".", "!", "?", "।")) or words(tail)[0] not in ONE_WORD_SPLIT) \
+                and not (tuple(words(head)) in opt_words and head.endswith((".", "!", "?", "।"))):
+            continue  # ("Yes. Done." on a yes / no question: the option, then the command)
         if head_ok(head):
             return head.rstrip(","), it
         if is_chatter(head) and len(words(tail)) >= 2:

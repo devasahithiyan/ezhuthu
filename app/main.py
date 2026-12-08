@@ -161,8 +161,12 @@ def read_json(p: Path) -> dict:
 
 
 def write_json(p: Path, d: dict):
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(p, json.dumps(d, ensure_ascii=False, indent=1))
+
+
+def write_text_atomic(p: Path, text: str):
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(p)
 
 
@@ -507,8 +511,8 @@ def finalize_if_over(cfg: dict):
         if not s.get("finished"):
             s.update(finished=dl, auto_submitted=True)
             write_json(p, s)
-            (p.parent / "answer_sheet.txt").write_text(
-                render_text(exam_paper(cfg["id"]), s, load_utterances(cfg["id"])), encoding="utf-8")
+            write_text_atomic(p.parent / "answer_sheet.txt",
+                              render_text(exam_paper(cfg["id"]), s, load_utterances(cfg["id"])))
 
 
 def start_clock(cfg: dict):
@@ -825,17 +829,21 @@ def marks_csv(paper_id: str = Query("", max_length=60), x_teacher_pin: str | Non
     import csv
     import io
     require_teacher(x_teacher_pin or ezpin)
-    rows, nq = [], 0
+    rows, nq, missing = [], 0, []
     for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime):
-        if not (d / "setup.json").exists() or not (d / "session.json").exists():
+        if not (d / "setup.json").exists():
             continue
         cfg = read_json(d / "setup.json")
         if paper_id and cfg.get("paper_id") != paper_id:
             continue
         with LOCK:
             finalize_if_over(cfg)
-        s = read_json(d / "session.json")
-        if not s.get("finished"):
+        s = read_json(d / "session.json") if (d / "session.json").exists() else None
+        if not s or not s.get("finished"):
+            if cfg.get("mode") == "exam":  # a student of the class with no submitted paper is still listed
+                said = utterances_path(cfg["id"]).exists()
+                missing.append((cfg, "not submitted yet" if s else
+                                "spoke, but nothing was saved (see the server's record)" if said else "not started"))
             continue
         try:
             paper_ = exam_paper(cfg["id"])
@@ -857,6 +865,14 @@ def marks_csv(paper_id: str = Query("", max_length=60), x_teacher_pin: str | Non
         if paper_id:
             line += [num(fm["per"][i][0]) if i in fm["per"] else "" for i in range(nq)]
         w.writerow([_csv_cell(x) for x in line + [num(fm["total"]), fm["out_of"], fm["to_mark"]]])
+    for cfg, status in missing:
+        try:
+            p_ = exam_paper(cfg["id"])
+            title = (p_.get("title_en") if cfg.get("lang") == "en" else None) or p_.get("title", cfg.get("paper_id"))
+        except HTTPException:
+            title = cfg.get("paper_id")
+        w.writerow([_csv_cell(x) for x in [cfg.get("student") or "", "", title, cfg.get("mode"), status]
+                    + ([""] * nq if paper_id else []) + ["", "", ""]])
     name = f"marks_{paper_id or 'all'}.csv"
     return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
@@ -943,8 +959,11 @@ def load_utterances(sid: str) -> dict:
     out = {}
     for line in p.read_text(encoding="utf-8").splitlines():
         if line.strip():
-            u = json.loads(line)
-            out[u["uid"]] = u
+            try:
+                u = json.loads(line)
+                out[u["uid"]] = u
+            except (ValueError, KeyError, TypeError):
+                log.warning("skipped a damaged line in %s", p)  # a crash mid-write must not lock the student out
     return out
 
 
@@ -991,8 +1010,14 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
                 audio = body.audio
         rec = {"uid": uuid.uuid4().hex[:12], "t": time.time(), "raw": body.text,
                "sentences": c["sentences"], "audio": audio}
-        with open(utterances_path(body.session_id), "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        up = utterances_path(body.session_id)
+        with open(up, "a+b") as f:  # after a damaged last line, start on a fresh line
+            f.seek(0, 2)
+            gap = b""
+            if f.tell():
+                f.seek(-1, 2)
+                gap = b"" if f.read(1) == b"\n" else b"\n"
+            f.write(gap + (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
     return {**c, "uid": rec["uid"]}
 
 
@@ -1296,10 +1321,8 @@ def save_session(s: SessionIn, x_session_token: str | None = Header(None)):
                 "auto_submitted": late and not s.finished, "saved": time.time()}
         data["integrity"] = verify_session(data, utts)
         write_json(d / "session.json", data)
-        with open(d / "audit.jsonl", "w", encoding="utf-8") as f:
-            for e in s.events:
-                f.write(json.dumps(e, ensure_ascii=False) + "\n")
-        (d / "answer_sheet.txt").write_text(render_text(paper_, data, utts), encoding="utf-8")
+        write_text_atomic(d / "audit.jsonl", "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in s.events))
+        write_text_atomic(d / "answer_sheet.txt", render_text(paper_, data, utts))
     return {"ok": True, "integrity": data["integrity"], "finished": bool(data["finished"]),
             "sheet": f"/sheet/{s.id}"}
 

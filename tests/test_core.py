@@ -1315,6 +1315,13 @@ def test_yes_no_option_then_a_command_keeps_the_answer():
     assert split_trailing_command("no. next", ["yes", "no"])[0].startswith("no")
     assert split_trailing_command("ஆம். அடுத்த கேள்வி", ["ஆம்", "இல்லை"])[0].startswith("ஆம்")
     assert split_trailing_command("Yes, next question.")[0] == ""  # without such an option: just go on
+    assert split_trailing_command("Yes. Done.", ["yes", "no"]) == ("Yes.", {"intent": "finish", "n": None})
+    assert split_trailing_command("Yes. Done.") is None
+    for t in ("yes next", "Yes, next", "no, next", "Yes, finish"):  # round 35: no full stop
+        assert split_trailing_command(t, ["Yes", "No"])[0].lower() in ("yes", "no"), t
+    for t in ("ஆம் அடுத்தது", "இல்லை அடுத்தது"):
+        assert split_trailing_command(t, ["ஆம்", "இல்லை"])[0] in ("ஆம்", "இல்லை"), t
+    assert split_trailing_command("yes no", ["Yes", "No"]) is None
 
 
 def test_blank_whose_only_answer_is_a_command_is_refused():
