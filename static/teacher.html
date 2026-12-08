@@ -124,6 +124,16 @@
             <li><b>Read the answers.</b> Each paper appears under <em>Answer papers</em>.</li>
           </ol>
           <p class="help">Student laptops need to be on the same Wi-Fi as this computer.</p>
+          <p class="help" id="addr-saved" hidden>Using the address you saved. <button type="button" class="link" id="addr-forget">Type it again</button></p>
+          <div id="addr-box" class="addr-box" hidden>
+            <h3 id="addr-h">This computer's address on the Wi-Fi</h3>
+            <p class="help" id="addr-help">Student laptops cannot open “localhost”. Type this computer's Wi-Fi address, for example 192.168.1.20. Windows: Settings › Network &amp; internet › Wi-Fi › your network › IPv4 address. Mac: System Settings › Wi-Fi › Details › IP address.</p>
+            <div class="addr-row">
+              <input id="addr-in" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20" aria-labelledby="addr-h" aria-describedby="addr-help addr-msg">
+              <button type="button" class="btn" id="addr-check">Check and save</button>
+            </div>
+            <p id="addr-msg" class="addr-msg" role="status"></p>
+          </div>
         </aside>
       </div>
 
@@ -261,6 +271,10 @@
           <label><input type="radio" name="filter" value="mark"><span>To mark</span></label>
           <label><input type="radio" name="filter" value="writing"><span>Still writing</span></label>
         </div>
+        <div class="seg small" id="view-mode" role="radiogroup" aria-label="How to show the students">
+          <label><input type="radio" name="view-mode" value="list" checked><span>List</span></label>
+          <label><input type="radio" name="view-mode" value="live"><span>Live</span></label>
+        </div>
       </div>
       <div id="sitting-bar" class="panel soft sitting-bar" hidden>
         <p id="sitting-sum" role="status"></p>
@@ -272,6 +286,7 @@
         </div>
       </div>
       <p class="muted count-line"><span id="count" aria-live="polite"></span> <span id="updated"></span></p>
+      <div id="live" class="live-grid" hidden aria-label="Students in this exam, live"></div>
       <div class="table-wrap">
         <table class="results">
           <caption class="sr-only">Answer papers, newest first</caption>

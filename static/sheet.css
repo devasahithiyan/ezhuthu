@@ -1,0 +1,11 @@
+/* Answer paper: the words exactly as the voice app typed them, under an answer Ezhuthu cleaned.
+   Muted and small so the handwriting stays the paper's voice; the same on screen and in print. */
+.as-heard { margin: 6px 0 0; padding: 4px 8px; font: .82rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Tamil", "Tamil Sangam MN", sans-serif;
+  color: #555; background: rgba(0, 0, 0, .035); border-radius: 6px; overflow-wrap: anywhere; }
+ul.as-heard { list-style: none; display: grid; gap: 2px; }
+.as-heard li { margin: 0; padding: 0; }
+.as-heard span { font-weight: 600; color: #444; }
+.as-heard-key { margin: 6px 0 0; color: #444; }
+@media print {
+  .as-heard { color: #333; background: #f1f1f1; -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; }
+}

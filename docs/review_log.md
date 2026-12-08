@@ -545,3 +545,14 @@ Held: every round 36 fix (echo of the app's own words, words in flight at time-u
 - **Added:** a class exam stays together (its own list, summary, mark list), "Code not used yet" and "On the laptop, not started", marking paper after paper with Enter and "Next paper to mark", printing every answer paper of a class and a printable mark list.
 - **Added:** practice asks yes or no once, as the exam does; the time left is said at 30, 10 and 5 minutes.
 - **Left:** restoring a backup from the teacher page; English option words in Tamil script; spoken punctuation; undo history across a reload.
+
+## Round 41 — what the finale jury will look for (jury strategist, term planner, two implementers)
+A jury of Wispr leadership, AI founders and investors scores voice-first use, India relevance, a working product and originality. Planned from a scorecard of the product as it stands; only things a school would also use were built.
+- **Added:** "Understood as" on the student screen, with code-mixed Tamil and English words marked, so Wispr Flow's mixed speech is seen being understood.
+- **Added:** a live class view for the invigilator (question, last spoke, time left; never answer text).
+- **Added:** "As heard" on the answer paper: the exact words Wispr Flow typed, wherever cleanup changed something. `replay()` now tracks utterance ids; the audit result is unchanged on every test.
+- **Added:** a one-click demo stage where the answer paper appears by itself after "yes".
+- **Fixed (major):** in Docker the teacher page gave student laptops a "localhost" address they cannot open. The teacher can now set and check the address; `EZHUTHU_ADDRESS` sets it for all.
+- **Fixed (minor):** after submitting a timed exam there was no way back to the teacher page; "about 30%" error claim without a source removed from the README.
+- **Stability:** browser tests now allow a slow page load or server start on a busy laptop; 20 browser tests green three runs in a row.
+- **Left (next round):** time given back when the exam computer was off; "Open again" after a restart; help that fits the question; disk space and clean-up.

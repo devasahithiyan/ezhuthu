@@ -85,12 +85,17 @@ function showTab(name, focus = false) {
     $(`view-${t}`).hidden = !on;
   }
   if (focus) $(`tab-${name}`).focus();
-  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  const want = name === "results" && viewMode() === "live" ? "live" : name;
+  if (location.hash !== `#${want}`) history.replaceState(null, "", `#${want}`);
   if (name === "results") loadSessions().catch((e) => toast(e.message, true));
   window.scrollTo(0, 0);
 }
 for (const t of TABS) $(`tab-${t}`).addEventListener("click", () => showTab(t));
-window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.includes(t)) showTab(t); });
+window.addEventListener("hashchange", () => {
+  const t = location.hash.slice(1);
+  if (t === "live") { setViewMode("live", false); showTab("results"); }  // #live: the results tab, as cards
+  else if (TABS.includes(t)) showTab(t);
+});
 document.querySelector(".tabs").addEventListener("keydown", (e) => {
   const i = TABS.findIndex((t) => $(`tab-${t}`).getAttribute("aria-selected") === "true");
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -136,6 +141,7 @@ function updateTime() {
 }
 function whoChanged() {
   const cls = radio("who") === "class";
+  showJoin();
   $("one-box").hidden = cls;
   $("class-box").hidden = !cls;
   $("how-one").hidden = cls;
@@ -254,9 +260,45 @@ async function startClass() {
     loadSittings(true).then(() => loadSessions()).catch(() => {});
   } catch (e) { examError("The codes were not made. " + e.message); }
 }
+// The address students' laptops open. A teacher's own typed address wins, then the one the server found
+// (or was given), then the address this page was opened on, unless that is "localhost" (no use to a laptop).
+const ADDR_KEY = "ezhuthu:address";
+const isLocalHost = () => /^(localhost|127\.|\[::1\])/.test(location.hostname);
+function savedAddress() { try { return localStorage.getItem(ADDR_KEY) || ""; } catch (_) { return ""; } }
 function joinUrl() {
-  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
-  return local && cfg.lan_url ? `${cfg.lan_url}/join` : `${location.origin}/join`;
+  const a = savedAddress();
+  if (a) return `http://${a}/join`;
+  if (cfg.lan_url) return `${cfg.lan_url}/join`;
+  if (!isLocalHost()) return `${location.origin}/join`;
+  return null;
+}
+const joinText = () => joinUrl() || `http://<this computer's Wi-Fi address>:${location.port || 3000}/join`;
+let addrKeep = false;  // the box stays after a successful save, so the teacher reads the answer
+function showJoin() {
+  for (const x of $$(".join-url")) x.textContent = joinText();
+  const need = joinUrl() === null;
+  $("addr-box").hidden = !(radio("who") === "class" && (need || addrKeep));
+  $("addr-saved").hidden = !(savedAddress() && !addrKeep) || radio("who") !== "class";
+}
+const ADDR_OK = /^(\d{1,3}(\.\d{1,3}){3}|[a-z0-9.-]+)(:\d{2,5})?$/;
+async function checkAddress() {
+  const msg = $("addr-msg");
+  const a = $("addr-in").value.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!ADDR_OK.test(a)) { msg.textContent = "Type only the address, for example 192.168.1.20."; $("addr-in").focus(); return; }
+  const hostport = /:\d+$/.test(a) ? a : `${a}:${location.port || 3000}`;
+  msg.textContent = "Checking…";
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 3000);
+  try {
+    await fetch(`http://${hostport}/healthz`, { mode: "no-cors", signal: ctl.signal, cache: "no-store" });
+  } catch (_) {
+    msg.textContent = `Nothing answered at http://${hostport}. Check the number and that this computer is on the Wi-Fi.`;
+    return;
+  } finally { clearTimeout(timer); }
+  try { localStorage.setItem(ADDR_KEY, hostport); } catch (_) { /* private window: used for this visit only */ cfg.lan_url = `http://${hostport}`; }
+  addrKeep = true;
+  msg.textContent = `Saved. Student laptops open http://${hostport}/join. This computer answers there; the laptops must be on the same Wi-Fi.`;
+  showJoin();
 }
 
 // ---------------------------------------------------------------- 2. question papers: the list
@@ -729,13 +771,18 @@ function rowStatus(r) {
   if (r.to_mark) return [`${r.to_mark} answer${r.to_mark === 1 ? "" : "s"} to mark`, "mark"];
   return ["Marked", "done"];
 }
+let loadSeq = 0;
+// /teacher?only=<id> (used by the demo stage) lists one answer paper and hides the rest
+const ONLY = (new URLSearchParams(location.search).get("only") || "").replace(/[^a-f0-9]/g, "");
 async function loadSessions() {
   const tb = $("rows");
   const q = $("find").value.trim();
   await loadSittings();
   const sit = $("sitting").value;
+  const mine = ++loadSeq;
   let rows = await api(`/api/sessions?q=${encodeURIComponent(q)}` + (sit ? `&sitting=${encodeURIComponent(sit)}` : ""));
-  const total = lastTotal ?? rows.length;
+  if (mine !== loadSeq) return;  // a newer load started meanwhile: never draw an older answer over it
+  const total = ONLY ? rows.filter((r) => r.id === ONLY).length : (lastTotal ?? rows.length);
   $("sitting-bar").hidden = !sit;
   if (sit) {
     const sum = sittingSummary(rows);
@@ -747,6 +794,7 @@ async function loadSessions() {
     $("results-badge").textContent = toMark ? String(toMark) : "";
     $("results-badge").title = `${toMark} paper${toMark === 1 ? "" : "s"} to mark`;
   }
+  if (ONLY) rows = rows.filter((r) => r.id === ONLY);  // the demo stage shows just its own exam
   const f = radio("filter");
   if (f === "mark") rows = rows.filter((r) => r.damaged || (r.finished && (r.to_mark || !r.integrity)));
   if (f === "writing") rows = rows.filter((r) => !r.finished);
@@ -755,6 +803,10 @@ async function loadSessions() {
     (sit ? " in this class exam" : "") + (f !== "all" ? `, ${rows.length} shown` : "") + ".";
   if ($("count").textContent !== countText) $("count").textContent = countText;  // a screen reader hears only a real change
   $("updated").textContent = "Updated " + fmtT.format(new Date());
+  const live = viewMode() === "live";
+  $("live").hidden = !live;
+  document.querySelector("#view-results .table-wrap").hidden = live;
+  if (live) { drawLive(rows, sit, q, f); return; }
   const keep = tb.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
   tb.innerHTML = "";
   if (!rows.length) {
@@ -809,6 +861,82 @@ async function loadSessions() {
     if (again) again.focus();
   }
 }
+// ---------------------------------------------------------------- live view: one card for each student
+// Only what the server's rows hold: names, positions and times. Never any answer text.
+const VIEW_KEY = "ezhuthu:teacher:view";
+function viewMode() {
+  const r = document.querySelector('input[name="view-mode"]:checked');
+  return r ? r.value : "list";
+}
+function setViewMode(v, remember = true) {
+  setRadio("view-mode", v);
+  if (remember) { try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /* not remembered */ } }
+}
+function spokeText(r) {
+  const s = r.spoke_ago;
+  if (s == null) return ["Has not spoken yet", false];
+  if (s < 10) return ["Spoke just now", true];
+  if (s < 60) return [`Last spoke ${s} s ago`, false];
+  return [`Last spoke ${Math.floor(s / 60)} min ago`, false];
+}
+function liveLine(r) {
+  if (r.damaged) return rowStatus(r)[0];
+  if (r.integrity === false) return rowStatus(r)[0];
+  if (r.finished) return "Submitted";
+  if (r.integrity === undefined) return rowStatus(r)[0];
+  if (r.paused) return "Paused";
+  if (r.q != null && r.total) return `Question ${Math.min(r.q + 1, r.total)} of ${r.total}`;
+  return rowStatus(r)[0];
+}
+function timeText(r) {
+  if (r.mode !== "exam" || !r.minutes) return "Practice";
+  if (r.seconds_left == null) return `${r.minutes} min exam`;
+  if (r.seconds_left <= 0) return "Time is up";
+  return r.seconds_left < 60 ? "Less than a minute left" : `${Math.ceil(r.seconds_left / 60)} min left`;
+}
+function liveCard(r) {
+  const who = r.student || "No name";
+  if (r.damaged) {
+    return el("article", { class: "live-card warn", "aria-label": who === "No name" ? "A damaged answer paper" : who },
+      el("h3", { class: "lname" }, "A damaged answer paper"), el("p", { class: "lq" }, "File damaged"),
+      el("p", { class: "lmeta" }, "Save a backup copy, then ask for help."));
+  }
+  const noContact = !r.finished && r.mode === "exam" && r.minutes && r.started && !r.paused && r.seen_ago >= 90;
+  const [spoke, fresh] = spokeText(r);
+  const card = el("article", { class: "live-card" + (noContact || r.integrity === false ? " warn" : r.finished ? " done" : ""), "aria-label": who },
+    el("h3", { class: "lname" }, who, r.code ? el("span", { class: "lcode" }, r.code) : null),
+    el("p", { class: "lq" }, liveLine(r)),
+    r.total ? el("p", { class: "lmeta" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
+    el("p", { class: "lmeta" + (fresh ? " fresh" : "") }, spoke),
+    r.finished ? null : el("p", { class: "lmeta" }, timeText(r)),
+    noContact ? el("p", { class: "lmeta warn" }, `No contact from this laptop for ${r.seen_ago < 120 ? "over a minute" : Math.round(r.seen_ago / 60) + " minutes"}. Check its Wi-Fi and that the exam page is open.`) : null);
+  const acts = el("div", { class: "lacts" });
+  if (!r.finished && r.mode === "exam" && r.minutes && r.started) {
+    acts.append(r.paused
+      ? el("button", { type: "button", class: "btn small primary", "aria-label": `Start the clock again for ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, false)) }, "Resume")
+      : el("button", { type: "button", class: "btn small", "aria-label": `Pause the exam of ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, true)) }, "Pause"));
+  }
+  if (r.integrity !== undefined) acts.append(el("a", { class: "btn small" + (r.finished ? " primary" : ""), href: `/sheet/${r.id}`, "aria-label": `Open the answer paper of ${who}` }, "Open"));
+  if (acts.children.length) card.append(acts);
+  return card;
+}
+function drawLive(rows, sit, q, f) {
+  const box = $("live");
+  const keep = box.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+  const name = (r) => (r.student || "").toLowerCase();
+  const shown = [...rows].sort((a, b) => (!!a.finished - !!b.finished) || name(a).localeCompare(name(b), undefined, { numeric: true }));
+  box.replaceChildren();
+  if (!shown.length) {
+    box.append(el("p", { class: "empty-live" }, q ? `No students match “${q}”.` : f === "writing" ? "Nobody is writing right now." : f === "mark" ? "Nothing to mark. Well done!"
+      : sit ? "No students in this class exam." : "No students yet. They appear here as soon as an exam is started."));
+    return;
+  }
+  for (const r of shown) box.append(liveCard(r));
+  if (keep) {  // the cards were rebuilt: put the keyboard back on the same button
+    const again = [...box.querySelectorAll("[aria-label]")].find((x) => x.getAttribute("aria-label") === keep);
+    if (again) again.focus();
+  }
+}
 async function pauseExam(r, who, pause) {
   if (pause && !await confirmDo(`Pause the exam of ${who}?`,
     ["The clock stops and the student hears that the exam is paused. Nothing is lost and no time is used.",
@@ -824,7 +952,7 @@ async function newCode(r, who) {
   if (!await confirmDo(`New exam code for ${who}?`, "Use this when the student's laptop or browser tab was closed. The old code stops working; the answers so far are kept.", "Make a new code", false)) return;
   try {
     const c = await api(`/api/session/${r.id}/new-code`, {}, "POST");
-    await dialog({ title: `New exam code for ${who}`, body: [el("div", { class: "big-code" }, c.code), `On the student's laptop open ${joinUrl()} and type this code.`], ok: "Done", cancel: null });
+    await dialog({ title: `New exam code for ${who}`, body: [el("div", { class: "big-code" }, c.code), `On the student's laptop open ${joinText()} and type this code.`], ok: "Done", cancel: null });
   } catch (e) { toast("No new code. " + e.message, true); }
 }
 async function deleteSession(r, who, d) {
@@ -890,6 +1018,22 @@ window.addEventListener("beforeunload", (e) => { if (dirty && !$("editor").hidde
 let findTimer = null;
 $("find").addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(() => loadSessions().catch(() => {}), 300); });
 for (const r of $$('input[name="filter"]')) r.addEventListener("change", () => loadSessions().catch(() => {}));
+for (const r of $$('input[name="view-mode"]')) r.addEventListener("change", () => {
+  setViewMode(viewMode());
+  if (location.hash.slice(1) === "live" || location.hash.slice(1) === "results") history.replaceState(null, "", viewMode() === "live" ? "#live" : "#results");
+  loadSessions().catch(() => {});
+});
+$("addr-check").addEventListener("click", () => busy($("addr-check"), checkAddress));
+$("addr-in").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); busy($("addr-check"), checkAddress); } });
+$("addr-forget").addEventListener("click", () => {
+  try { localStorage.removeItem(ADDR_KEY); } catch (_) { /* nothing saved */ }
+  addrKeep = false;
+  $("addr-msg").textContent = "";
+  showJoin();
+  $("addr-box").hidden = false;
+  $("addr-in").value = "";
+  $("addr-in").focus();
+});
 $("marks-open").addEventListener("click", () => {
   const open = $("marks-box").hidden;
   $("marks-box").hidden = !open;
@@ -909,14 +1053,23 @@ $("export").addEventListener("click", () => busy($("export"), () => download("/a
 
 fetch("/api/config").then((r) => r.json()).then(async (c) => {
   cfg = c;
-  for (const x of $$(".join-url")) x.textContent = joinUrl();
+  showJoin();
+  try { setViewMode(localStorage.getItem(VIEW_KEY) === "live" ? "live" : "list", false); } catch (_) { /* list */ }
   if (!cfg.paper_builder) { $("new-paper").hidden = true; }
   await loadPapers();
   await loadClasses();
   whoChanged();
   loadSessions().catch(() => {});
-  const start = (location.hash || "").slice(1);
+  let start = (location.hash || "").slice(1);
+  if (start === "live") { setViewMode("live", false); start = "results"; }  // opened on #live: the cards, without changing the saved choice
   showTab(TABS.includes(start) ? start : "exam");
-  // the list and the "to mark" count stay fresh on every tab; never while a dialog is open or the page is hidden
-  setInterval(() => { if (document.hidden || $("dlg").open) return; loadSessions().catch(() => {}); }, 15000);
+  // Every 4 s. The live view reloads each time; otherwise the list and the "to mark" count reload
+  // every 4th time (about 16 s). Never while a dialog is open or the page is hidden.
+  let tick = 0;
+  setInterval(() => {
+    if (document.hidden || $("dlg").open) return;
+    tick++;
+    const watching = viewMode() === "live" && !$("view-results").hidden;
+    if (watching || tick % 4 === 0) loadSessions().catch(() => {});
+  }, 4000);
 }).catch((e) => toast("Ezhuthu is not answering: " + e.message, true));

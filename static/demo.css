@@ -1,0 +1,21 @@
+/* Demo stage: two panes side by side, sized to the window so nothing scrolls around them. */
+body.demo { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+.demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 10px 20px 8px;
+  border-bottom: 1px solid var(--line); }
+.demo-bar h1 { margin: 0; font-size: 1.25rem; }
+.demo-bar h1 span { color: var(--muted); font-weight: 500; }
+.demo-actions { display: flex; gap: 10px; align-items: center; }
+.demo-btn { font: inherit; font-size: .9rem; font-weight: 700; padding: 6px 16px; border-radius: 999px; cursor: pointer;
+  border: 2px solid var(--accent); background: transparent; color: var(--accent); }
+.demo-btn:hover, .demo-btn:focus-visible { background: var(--accent); color: var(--bg); }
+.demo-link { font-size: .9rem; font-weight: 600; }
+.demo-status { margin: 0; margin-left: auto; color: var(--muted); font-size: .9rem; max-width: 46ch; }
+.demo-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; padding: 8px 20px 14px; }
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pane h2 { margin: 0 0 6px; font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+
+/* The student page is tall: show it at 80% so the whole exam screen fits the pane */
+.pane-frame { flex: 1; min-height: 0; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.pane-frame iframe { position: absolute; top: 0; left: 0; border: 0; border-radius: 0; }
+.pane-student iframe { width: 125%; height: 125%; transform: scale(.8); transform-origin: 0 0; }
+.pane-teacher iframe { width: 100%; height: 100%; }

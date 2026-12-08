@@ -98,7 +98,7 @@ def server(data_dir):
                              "--log-level", "warning"], cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT)
     base = f"http://127.0.0.1:{port}"
     try:
-        deadline = time.time() + 20
+        deadline = time.time() + 60  # normally about 1 s; a busy laptop can be far slower
         while time.time() < deadline:
             if proc.poll() is not None:
                 raise RuntimeError("the server exited: " + (data_dir / "server.log").read_text(errors="replace")[-800:])
@@ -108,7 +108,7 @@ def server(data_dir):
             except OSError:
                 time.sleep(0.2)
         else:
-            raise RuntimeError("the server did not start within 20 s")
+            raise RuntimeError("the server did not start within 60 s")
         yield base
     finally:
         proc.terminate()
@@ -152,6 +152,7 @@ def new_page(browser, server):
         ctx.add_init_script(SPEECH_STUB)
         page = ctx.new_page()
         page.set_default_timeout(FAST)
+        page.set_default_navigation_timeout(45_000)  # a page load on a busy laptop can take far longer than a turn
         page.errors = []
         page.on("pageerror", lambda e: page.errors.append(str(e)))
         return page
@@ -188,7 +189,7 @@ def session_row(base_url: str, sid: str) -> dict:
 
 
 def open_exam(page, base_url: str, sid: str, token: str, debug=True):
-    page.goto(f"{base_url}/?session={sid}&k={token}" + ("&debug=1" if debug else ""))
+    page.goto(f"{base_url}/?session={sid}&k={token}" + ("&debug=1" if debug else ""), wait_until="domcontentloaded")
     wait_boot(page)
 
 

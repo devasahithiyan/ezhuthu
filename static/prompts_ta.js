@@ -492,9 +492,9 @@ export const P = {
     en: `The exam is closed. ${words} ${words === 1 ? "word" : "words"} in total. Please tell your teacher, so they can check your answer paper.`,
   }) : ({
     ta: `தேர்வு சமர்ப்பிக்கப்பட்டது. மொத்தம் ${words} சொற்கள். ` +
-      (ok ? "உங்கள் பதில்கள் சரியாகச் சேமிக்கப்பட்டன." : "சேமிப்பில் சிக்கல் உள்ளது. ஆசிரியரிடம் தெரிவியுங்கள்."),
+      (ok ? "உங்கள் பதில்கள் சரியாகச் சேமிக்கப்பட்டன. முடித்துவிட்டதை ஆசிரியரிடம் தெரிவியுங்கள்." : "சேமிப்பில் சிக்கல் உள்ளது. ஆசிரியரிடம் தெரிவியுங்கள்."),
     en: `Exam submitted. ${words} ${words === 1 ? "word" : "words"} in total. ` +
-      (ok ? "Your answers were saved correctly." : "There was a problem saving. Tell your teacher."),
+      (ok ? "Your answers were saved correctly. Please tell your teacher that you have finished." : "There was a problem saving. Tell your teacher."),
   }),
   saveError: {
     ta: "இப்போது சேமிக்க முடியவில்லை. இந்தக் கணினியில் ஒரு நகல் வைத்துள்ளேன்; நானே மீண்டும் முயற்சிக்கிறேன். இந்தப் பக்கத்தை மூட வேண்டாம்.",

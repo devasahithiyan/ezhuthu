@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ezhuthu · live demo</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/demo.css">
+</head>
+<body class="demo">
+  <header class="demo-bar">
+    <h1>எழுத்து <span>Ezhuthu</span> · live demo</h1>
+    <div class="demo-actions">
+      <button id="demo-ta" type="button" lang="ta" class="demo-btn">New Tamil exam</button>
+      <button id="demo-en" type="button" class="demo-btn">New English exam</button>
+      <a id="demo-back" class="demo-link" href="#" hidden>Back to the class</a>
+    </div>
+    <p id="demo-status" class="demo-status" role="status">Choose an exam to begin. The student pane is voice only.</p>
+  </header>
+  <main class="demo-panes">
+    <section class="pane pane-student" aria-labelledby="lbl-student">
+      <h2 id="lbl-student">Student: voice only (eyes closed) · <span lang="ta">மாணவர்: குரல் மட்டும்</span></h2>
+      <div class="pane-frame"><iframe id="student" title="Student exam screen" allow="microphone; autoplay"></iframe></div>
+    </section>
+    <section class="pane pane-teacher" aria-labelledby="lbl-teacher">
+      <h2 id="lbl-teacher">Teacher / invigilator</h2>
+      <div class="pane-frame"><iframe id="teacher" title="Teacher page"></iframe></div>
+    </section>
+  </main>
+  <script src="/static/demo.js"></script>
+</body>
+</html>

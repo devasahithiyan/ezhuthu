@@ -69,6 +69,9 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - One command, no keys: `docker compose up`. Optional free Groq key to understand any wording.
 - A diagnostic log (no answer text unless debugging) and an accuracy tool for real speech (`tools/accuracy/`).
 
+## For evaluators: the demo stage
+Open `/static/demo.html` for a one-click demo: press "New Tamil exam" or "New English exam", and the student pane (voice only) and the teacher pane appear side by side. When the student says yes to submitting, the teacher pane turns into the answer paper by itself. It is not linked from any school page.
+
 ## What we will add
 - **More Indian languages:** Hindi, Telugu, Kannada, Malayalam, Bengali, Marathi. A language is a set of prompts, command words and a voice.
 - **More subjects and papers:** Maths (spoken formulas), Social Science, languages; past board papers.
@@ -78,16 +81,17 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **999 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock, pausing it.
-- **End-to-end tests in a real browser** (9 of them, in `tests/e2e`): the real student page in headless Chrome against the real server, speaking through the same box Wispr Flow types into. A timed exam from start to marking and the mark list, pause and resume, a reload mid-exam, a submit made while offline, a whole class joining with codes, the teacher's view of a class exam, the practice round and a Tamil exam. Run them with `pip install -r requirements-e2e.txt` and `pytest -m e2e` (Google Chrome must be installed; without Playwright they are skipped).
+- **1056 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock, pausing it.
+- **End-to-end tests in a real browser** (20 of them, in `tests/e2e`): the real student page in headless Chrome against the real server, speaking through the same box Wispr Flow types into. A timed exam from start to marking and the mark list, pause and resume, a reload mid-exam, a submit made while offline, a whole class joining with codes, the teacher's view of a class exam, the practice round and a Tamil exam. Run them with `pip install -r requirements-e2e.txt` and `pytest -m e2e` (Google Chrome must be installed; without Playwright they are skipped).
 - **36 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Answer keys stay off the exam screen:** the student's exam page never receives correct options, accepted answers or model answers. The teacher page has no password, so anyone on the school Wi-Fi who opens it can see papers and answer sheets; run Ezhuthu on a network only staff and exam laptops use.
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".
 - **Optional AI:** with a free `GROQ_API_KEY`, any wording is understood ("can we move on?"); it never writes answer text, never submits, and answer content is never obeyed as a command. Without it, built-in rules cover the common phrasings. See `.env.example` for all optional keys.
 
 ## Honest current state
+- **Code-mixed speech is expected.** Students speak Tamil with English words ("ரெண்டாவது sentence-ஐ delete பண்ணுங்க"). The student screen shows "You said" with the other-script words underlined, then "Understood as" (for example "Edit: delete sentence 2"). These two lines are for sighted helpers and are never spoken.
 - **Not approved by any exam board.** Boards decide which devices are allowed. Today this is a working tool for practice and school-level tests, built so a board could audit it.
-- **Tamil speech recognition is not perfect.** One independent study reports about 30% word error for leading Tamil engines, so the app reads back every answer and makes correction easy. Our own measured numbers will be published here once recorded: `tools/accuracy/wispr_accuracy.py` measures word error rate and command understanding on real speech through Wispr Flow (20 lines per language, about 5 minutes).
+- **Tamil speech recognition is not perfect.** We quote no error rate yet, so the app reads back every answer and makes correction easy. Measured numbers will be published here once recorded: `tools/accuracy/wispr_accuracy.py` measures word error rate and command understanding on real speech through Wispr Flow (20 lines per language, about 5 minutes).
 - **Not yet tested with a blind student.** The demo was run by a sighted builder with eyes closed.
 - **Prompts may not sound natural.** The Tamil prompts were written by the team and need review by more native speakers and teachers.
 

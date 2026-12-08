@@ -1330,10 +1330,11 @@ class ReplayError(ValueError):
     pass
 
 
-def replay(events: list, n_questions: int, utterances: dict):
+def replay(events: list, n_questions: int, utterances: dict, with_uids: bool = False):
     """Rebuild every answer from the audit log, taking the words ONLY from the server's own
     utterance records (never from what the browser claims). Returns (answers, sources) where
-    sources holds, for every sentence, the recording it came from.
+    sources holds, for every sentence, the recording it came from. With with_uids=True it returns
+    (answers, sources, uids), where uids holds, for every sentence, the utterance it came from.
     Raises ReplayError on any event that is invalid."""
     ans = {i: [] for i in range(n_questions)}
     src = {i: [] for i in range(n_questions)}
@@ -1369,10 +1370,10 @@ def replay(events: list, n_questions: int, utterances: dict):
         if kind == "dictate":
             u = utt()
             s.extend(u["sentences"])
-            so.extend([u.get("audio")] * len(u["sentences"]))
+            so.extend([e["u"]] * len(u["sentences"]))
         elif kind == "replace":
             u, n = utt(), pos("n", 1, len(s))
-            s[n - 1], so[n - 1] = " ".join(u["sentences"]), u.get("audio")
+            s[n - 1], so[n - 1] = " ".join(u["sentences"]), e["u"]
         elif kind == "delete":
             n = pos("n", 1, len(s))
             del s[n - 1]
@@ -1380,7 +1381,7 @@ def replay(events: list, n_questions: int, utterances: dict):
         elif kind == "insert":
             u, at = utt(), pos("after", 0, len(s))
             s[at:at] = u["sentences"]
-            so[at:at] = [u.get("audio")] * len(u["sentences"])
+            so[at:at] = [e["u"]] * len(u["sentences"])
         elif kind == "clear":  # the whole answer to this question, to be said again
             s.clear()
             so.clear()
@@ -1388,7 +1389,8 @@ def replay(events: list, n_questions: int, utterances: dict):
             if not hist[q]:
                 raise ReplayError(f"event {k}: undo with nothing to undo")
             ans[q], src[q] = hist[q].pop()
-    return ans, src
+    audio = {i: [utterances[u].get("audio") for u in us] for i, us in src.items()}  # src held utterance ids
+    return (ans, audio, src) if with_uids else (ans, audio)
 
 
 def verify_session(session: dict, utterances: dict) -> dict:

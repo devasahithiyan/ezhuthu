@@ -78,6 +78,8 @@ async def lifespan(_app):
     # say at startup which optional keys are missing, so it shows in `docker compose up` output
     for line in config()["notes"]:
         log.info("Ezhuthu: %s", line)
+    for line in startup_lines():
+        log.info(line)
     yield
 
 
@@ -184,11 +186,32 @@ def write_text_atomic(p: Path, text: str):
 
 
 # ---------------------------------------------------------------- config + papers
+def _address_from_env(raw: str | None, port) -> str | None:
+    """EZHUTHU_ADDRESS: `192.168.1.20`, `192.168.1.20:3000` or `http://host:3000/`, as `http://host:port`.
+    Anything else is logged and ignored, so a typo never breaks the start."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    m = re.fullmatch(r"(?:https?://)?([A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(?::(\d{2,5}))?/?(?:join/?)?", raw)
+    if not m or (m.group(2) and not 1 <= int(m.group(2)) <= 65535):
+        log.warning("Ezhuthu: EZHUTHU_ADDRESS=%r is not an address like 192.168.1.20 or 192.168.1.20:3000; ignored.", raw)
+        return None
+    host, p = m.group(1), m.group(2) or (str(port) if port else "3000")
+    return f"http://{host}:{p}"
+
+
+def in_docker() -> bool:
+    return Path("/.dockerenv").exists()
+
+
 def lan_url(port) -> str | None:
-    """This computer's address on the school network, for the /join page on students' laptops
-    (none inside Docker, where the container's own address would be wrong)."""
+    """This computer's address on the school network, for the /join page on students' laptops.
+    EZHUTHU_ADDRESS wins (needed in Docker, where the container cannot know the host's address)."""
     import socket
-    if Path("/.dockerenv").exists() or not port:
+    given = _address_from_env(os.environ.get("EZHUTHU_ADDRESS"), port)
+    if given:
+        return given
+    if in_docker() or not port:
         return None
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
@@ -197,6 +220,19 @@ def lan_url(port) -> str | None:
     except OSError:
         return None
     return f"http://{ip}:{port}" if re.match(r"(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.", ip) else None
+
+
+def startup_lines(port=None) -> list:
+    """Two plain lines for the console when the server starts: where the teacher opens it, and what to
+    type on the students' laptops."""
+    if not port:  # the port the server was started with, if it was given on the command line
+        import sys
+        av = sys.argv
+        port = next((int(av[i + 1]) for i, x in enumerate(av[:-1]) if x == "--port" and av[i + 1].isdigit()), 3000)
+    lan = lan_url(port)
+    return [f"Ezhuthu is ready. Teacher page on this computer: http://localhost:{port}/teacher",
+            f"Student laptops: {lan}/join" if lan else
+            f"Student laptops: http://<this computer's Wi-Fi address>:{port}/join (set EZHUTHU_ADDRESS to print it)"]
 
 
 @app.get("/api/config")
@@ -214,7 +250,7 @@ def config(request: Request = None):
     if tts.engine() is None:
         notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
                      "which in Chrome on macOS may not speak Tamil.")
-    return {"lan_url": lan_url(request.url.port) if request else None, "paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
+    return {"lan_url": lan_url(request.url.port) if request else None, "in_docker": in_docker(), "paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
             "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes}
 
 
@@ -975,6 +1011,10 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         row["started"] = bool(cfg.get("started_server"))
         seen = SEEN.get(cfg["id"])
         row["seen_ago"] = round(time.time() - seen) if seen else None
+        spoke = _mtime(d / "utterances.jsonl")  # a stat only: the file is never read here, so no answer text leaves
+        row["spoke_ago"] = max(0, round(time.time() - spoke)) if spoke else None
+        row["q"] = None
+        row["seconds_left"] = None
         s = read_json_safe(d / "session.json") if (d / "session.json").exists() else None
         if (d / "session.json").exists() and (s is None or "answers" not in s or "integrity" not in s):
             row["damaged"] = True
@@ -982,6 +1022,8 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
             row.update({"finished": s.get("finished"), "integrity": s["integrity"]["ok"],
                         "answered": sum(1 for a in s["answers"] if a), "total": len(s["answers"]),
                         "lang": cfg.get("lang", "ta")})
+            q_ = s.get("q")
+            row["q"] = q_ if isinstance(q_, int) and not isinstance(q_, bool) and q_ >= 0 else None
             try:
                 mk = mark_objective(exam_paper(cfg["id"]), s["answers"], cfg.get("lang", "ta"))
                 if mk["possible"]:
@@ -992,6 +1034,9 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
                     row["to_mark"] = fm["to_mark"]
             except HTTPException:
                 pass
+        dl = deadline(cfg)
+        if dl and not row.get("finished"):  # deadline() already pushes out by the pause still running, so this holds still while paused
+            row["seconds_left"] = max(0, round(dl - time.time()))
         rows.append(row)
     response.headers["X-Total-Count"] = str(total)
     return rows
@@ -1690,6 +1735,41 @@ def download(sid: str, name: str, k: str | None = Query(None)):
     return FileResponse(p, filename=f"ezhuthu_{sid}_{name}")
 
 
+def _plain(text: str) -> str:
+    """Words only: no case, punctuation, symbols or spaces. Two texts that differ only in those are the same words."""
+    import unicodedata
+    return "".join(c for c in str(text).casefold() if unicodedata.category(c)[0] not in "PZSC")
+
+
+def _as_heard(uids_q: list, utts: dict, lang: str, kind: str) -> str:
+    """The words exactly as the voice app typed them, for each answer where Ezhuthu changed more than
+    case, punctuation or spaces (a filler or a corrected word removed). Nothing is shown for a clean answer."""
+    e = html.escape
+    seen, out = {}, []
+    for pos, uid in enumerate(uids_q, 1):
+        seen.setdefault(uid, []).append(pos)
+    for uid, where in seen.items():
+        u = utts.get(uid) or {}
+        raw = " ".join(str(u.get("raw") or "").split())
+        if not raw or _plain(raw) == _plain(" ".join(u.get("sentences") or [])):
+            continue
+        out.append((where, e(raw)))
+    if not out:
+        return ""
+    if kind == "blank":
+        label = "Heard:" if lang == "en" else "கேட்டது:"
+        return "".join(f'<p class="as-heard"><span>{label}</span> “{raw}”</p>' for _, raw in out)
+    items = []
+    for where, raw in out:
+        if len(where) == 1:
+            label = f"Sentence {where[0]} as heard:" if lang == "en" else f"வாக்கியம் {where[0]}, கேட்டபடி:"
+        else:
+            rng = f"{where[0]}–{where[-1]}" if where[-1] - where[0] + 1 == len(where) else ", ".join(map(str, where))
+            label = f"Sentences {rng} as heard:" if lang == "en" else f"வாக்கியங்கள் {rng}, கேட்டபடி:"
+        items.append(f'<li><span>{label}</span> “{raw}”</li>')
+    return f'<ul class="as-heard">{"".join(items)}</ul>'
+
+
 def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
     """The pieces of one answer paper: heading, audit note and question rows. printing=True gives the
     paper as it prints: no sound, no records, no boxes to type marks in; the marks given are shown."""
@@ -1703,9 +1783,9 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
     e = html.escape
     ok = s["integrity"]["ok"]
     try:
-        _, sources = replay(s["events"], len(paper_["questions"]), utts)
+        _, sources, uids = replay(s["events"], len(paper_["questions"]), utts, with_uids=True)
     except ReplayError:
-        sources = {}
+        sources, uids = {}, {}
     adir = session_dir(sid) / "audio"
     total, recorded = 0, 0
     letters = (lambda k: option_letter(k, lang))
@@ -1731,6 +1811,7 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
     given = load_grades(sid) if marking else {}
     fm = final_marks(sid, paper_, s["answers"], lang) if marking else None
     rows = []
+    any_heard = False
     for sec in secs:
         qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]
         if not qlist:
@@ -1761,6 +1842,10 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
                 n_lines = max(6 if kind == "long" else 3, len(ans))
                 lines = "".join(f'<p class="hw">{e(ans[j]) if j < len(ans) else "&nbsp;"}</p>' for j in range(n_lines))
                 body = f'<p class="qp-q">{qtext}</p><div class="ruled">{lines}</div>'
+            heard_ = _as_heard(uids.get(i, []), utts, lang, kind) if kind != "choose" else ""
+            if heard_:
+                body += heard_
+                any_heard = True
             tick = ""
             if i in marks_["per"] and not printing:
                 ok_ = marks_["per"][i]
@@ -1822,7 +1907,14 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
 {f'<p class="qp-meta objective">Marked by the app (blanks and choices; you can change these): <b>{marks_["got"]} / {marks_["possible"]}</b>{f' · {marks_["unsure"]} for you to check (?)' if marks_["unsure"] else ''} · written answers are marked by you</p>' if marks_["possible"] else ''}
 {total_line}
 <p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>"""
-    audit = f"""<section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
+    key = ""
+    if any_heard:
+        key = ('<p class="as-heard-key">' + (
+            "Where Ezhuthu removed fillers or a corrected word, the words exactly as Wispr Flow typed them are shown "
+            "under the answer. Nothing was added." if lang == "en" else
+            "நிரப்புச் சொற்கள் அல்லது திருத்தப்பட்ட சொல் நீக்கப்பட்ட இடங்களில், Wispr Flow தட்டச்சு செய்தபடியே உள்ள "
+            "சொற்கள் விடையின் கீழ் காட்டப்படுகின்றன. எதுவும் சேர்க்கப்படவில்லை.") + '</p>')
+    audit = f"""<section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{key}{f'<ul>{probs}</ul>' if probs else ''}
 {''.join(f'<p class="exam-record">{e(x)}</p>' for x in exam_record(sid))}
 """
     if not printing:
@@ -1842,7 +1934,8 @@ SHEET_HEAD = """<meta charset="utf-8">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <!-- handwriting fonts: optional; never blocks the page when the school has no internet -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="/static/style.css">"""
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/sheet.css">"""
 
 
 def _day(cfg: dict) -> str:

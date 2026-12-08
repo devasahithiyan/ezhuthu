@@ -381,3 +381,11 @@ body.sheet main.marks-page { max-width: 1100px; }
   .marklist tr { break-inside: avoid; }
   .print-cover { padding: 0 0 8px; }
 }
+
+/* "You said" / "Understood as": code-mixed words are marked with an underline, never a side border */
+.mix { border-bottom: 2px solid var(--accent); padding: 0 1px; }
+.mixchip { margin-left: .5em; padding: 0 .55em; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent);
+  font-size: .72rem; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.understood { margin: 0; font-weight: 600; }
+.understood-gloss:empty { display: none; }
+#done-teacher { margin: 10px 0 0; font-size: .95rem; }

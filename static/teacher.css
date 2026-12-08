@@ -308,3 +308,25 @@ html { scrollbar-color: #c9c5ba transparent; }
 #dlg-body label.check input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
 #dlg-body label.field-inline { display: flex; gap: 10px; align-items: center; margin: 12px 0 0; }
 #dlg-body label.field-inline select { min-height: 40px; padding: 4px 10px; border: 1px solid var(--line, #d6d3cb); border-radius: 8px; font: inherit; background: #fff; }
+
+/* ---------- live view: a card for each student */
+.live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 8px; }
+.live-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; min-width: 0; }
+.live-card .lname { font-size: 1rem; font-weight: 650; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; overflow-wrap: anywhere; }
+.live-card .lcode { font: 600 .8rem/1.4 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
+.live-card .lq { font-size: 1.5rem; font-weight: 700; margin: 4px 0; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.live-card .lmeta { margin: 0; font-size: .9rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.live-card .fresh { color: var(--accent); font-weight: 600; }
+.live-card .lmeta.warn { color: var(--warn); font-weight: 600; margin-top: 6px; }
+.live-card.warn { border-color: var(--warn); background: var(--warn-soft); }
+.live-card.done { background: var(--ok-soft); border-color: var(--ok); }
+.live-card .lacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 12px; }
+.empty-live { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 40px 16px; margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+
+/* ---------- the address students' laptops type */
+.addr-box { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.addr-box h3 { font-size: 1rem; font-weight: 650; }
+.addr-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.addr-row input { flex: 1 1 160px; width: auto; min-width: 0; }
+.addr-msg { margin: 8px 0 0; font-size: .92rem; overflow-wrap: anywhere; }
+.addr-msg:empty { display: none; }

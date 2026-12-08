@@ -11,6 +11,9 @@ services:
       - GROQ_MODEL=${GROQ_MODEL:-qwen/qwen3.8-27b}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-opus-5-5}
+      # This computer's address on the school Wi-Fi, e.g. 192.168.1.20 (or 192.168.1.20:3000). Docker cannot find it
+      # itself; with it, the teacher page and the start-up message show students' laptops where to go.
+      - EZHUTHU_ADDRESS=${EZHUTHU_ADDRESS:-}
     volumes:
       - ezhuthu-data:/data # sessions, recordings and teacher-built papers survive restarts
     restart: unless-stopped

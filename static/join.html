@@ -20,6 +20,14 @@
     <p id="join-msg" role="alert"></p>
   </main>
   <script>
+    // /join?code=ABCD-EFGH (from a printed link): fill the box and leave the pressing to the invigilator
+    (() => {
+      const c = new URLSearchParams(location.search).get("code");
+      if (c === null) return;
+      document.getElementById("code").value = c.trim().slice(0, 12);
+      document.getElementById("join-btn").focus();
+      history.replaceState(null, "", "/join");
+    })();
     document.getElementById("join-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const msg = document.getElementById("join-msg");

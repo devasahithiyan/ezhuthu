@@ -753,10 +753,83 @@ function stripLeadingEcho(text, appSpeech, minRun = 4, own = []) {
   return { kept: text, removed: "" };
 }
 
+// ---------------------------------------------------------------- "You said" and "Understood as"
+// Both lines are for sighted helpers only (screen, never spoken). They never change what the app does.
+// Split a line into runs; `other` marks words in the other script than the exam's language
+// (Latin on a Tamil exam, Tamil on an English exam). Digits and punctuation are never `other`.
+function scriptRuns(text, lang) {
+  const parts = String(text || "").match(/[A-Za-z]+(?:['’\-][A-Za-z]+)*|[\u0B80-\u0BFF]+|[^A-Za-z\u0B80-\u0BFF]+/g) || [];
+  return parts.map((t) => ({ t, other: lang === "ta" ? /^[A-Za-z]/.test(t) : /^[\u0B80-\u0BFF]/.test(t) }));
+}
+
+function showHeard(text) {
+  const el = $("heard");
+  const runs = scriptRuns(text, S.lang);
+  el.textContent = "";
+  if (!runs.length) el.textContent = "—";
+  for (const r of runs) {
+    if (!r.other) { el.appendChild(document.createTextNode(r.t)); continue; }
+    const sp = document.createElement("span");
+    sp.className = "mix";
+    sp.lang = S.lang === "ta" ? "en" : "ta";
+    sp.textContent = r.t;
+    el.appendChild(sp);
+  }
+  const hasTa = runs.some((r) => /^[\u0B80-\u0BFF]/.test(r.t));
+  const hasEn = runs.some((r) => /^[A-Za-z]/.test(r.t));
+  $("mixchip").hidden = !(hasTa && hasEn);
+  $("understood").textContent = "…";
+  $("understood-en").textContent = "";
+}
+
+const SENT_EN = (v) => (v.target === "last" ? "the last sentence" : `sentence ${v.n}`);
+const SENT_TA = (v) => (v.target === "last" ? "கடைசி வாக்கியம்" : `வாக்கியம் ${v.n}`);
+const UNDERSTOOD = {
+  next: { en: "Command: next question", ta: "கட்டளை: அடுத்த கேள்வி" },
+  prev: { en: "Command: previous question", ta: "கட்டளை: முந்தைய கேள்வி" },
+  repeat: { en: "Command: read the question again", ta: "கட்டளை: கேள்வியை மீண்டும் படி" },
+  readback: { en: "Command: read my answer", ta: "கட்டளை: என் விடையைப் படி" },
+  status: { en: "Command: where am I", ta: "கட்டளை: நான் எங்கே இருக்கிறேன்" },
+  time: { en: "Command: time left", ta: "கட்டளை: மீதி நேரம்" },
+  help: { en: "Command: help", ta: "கட்டளை: உதவி" },
+  goto: { en: (v) => (v.n === -1 ? "Command: go to the last question" : `Command: go to question ${v.n}`),
+    ta: (v) => (v.n === -1 ? "கட்டளை: கடைசிக் கேள்விக்குச் செல்" : `கட்டளை: கேள்வி ${v.n}-க்குச் செல்`) },
+  flag: { en: "Command: flag this question", ta: "கட்டளை: இந்தக் கேள்வியைக் குறி" },
+  unflag: { en: "Command: remove the flag", ta: "கட்டளை: குறியை நீக்கு" },
+  edit: { en: "Command: change a sentence", ta: "கட்டளை: வாக்கியத்தைத் திருத்து" },
+  review: { en: "Command: review", ta: "கட்டளை: மறுபார்வை" },
+  undo: { en: "Command: undo", ta: "கட்டளை: பழையபடி" },
+  clear: { en: "Command: rewrite this answer (asks yes or no)", ta: "கட்டளை: விடையை மீண்டும் எழுது (ஆம் / இல்லை கேட்கும்)" },
+  finish: { en: "Command: finish the exam (asks yes or no)", ta: "கட்டளை: தேர்வை முடி (ஆம் / இல்லை கேட்கும்)" },
+  slower: { en: "Command: speak slower", ta: "கட்டளை: மெதுவாக" },
+  faster: { en: "Command: speak faster", ta: "கட்டளை: வேகமாக" },
+  yes: { en: "Reply: yes", ta: "பதில்: ஆம்" },
+  no: { en: "Reply: no", ta: "பதில்: இல்லை" },
+  edit_delete: { en: (v) => `Edit: delete ${SENT_EN(v)}`, ta: (v) => `திருத்தம்: ${SENT_TA(v)}${v.target === "last" ? "த்தை" : "-ஐ"} நீக்கு` },
+  edit_replace: { en: (v) => `Edit: change ${SENT_EN(v)}`, ta: (v) => `திருத்தம்: ${SENT_TA(v)}${v.target === "last" ? "த்தை" : "-ஐ"} மாற்று` },
+  edit_insert: { en: (v) => `Edit: add after ${SENT_EN(v)}`, ta: (v) => `திருத்தம்: ${SENT_TA(v)}${v.target === "last" ? "த்துக்குப்" : "-க்குப்"} பின் சேர்` },
+  choice: { en: (v) => `Answer: option (${v.L})`, ta: (v) => `விடை: (${v.L})` },
+  blank: { en: "Answer: written in the blank", ta: "விடை: கோடிட்ட இடத்தில் எழுதப்பட்டது" },
+  written: { en: (v) => (v.b > v.a ? `Answer: sentences ${v.a}–${v.b} written` : `Answer: sentence ${v.a} written`),
+    ta: (v) => (v.b > v.a ? `விடை: வாக்கியங்கள் ${v.a}–${v.b} எழுதப்பட்டன` : `விடை: வாக்கியம் ${v.a} எழுதப்பட்டது`) },
+  asked: { en: "Not sure: asked you", ta: "உறுதியில்லை: உங்களிடம் கேட்டது" },
+};
+
+// Show what the app made of the words, in the exam's language (and English too on a Tamil exam).
+// Display only: it never throws and never touches a decision.
+function showUnderstood(key, vars = {}) {
+  try {
+    const row = UNDERSTOOD[key];
+    const pick = (lng) => (row ? (typeof row[lng] === "function" ? row[lng](vars) : row[lng]) : "—");
+    $("understood").textContent = pick(S.lang === "ta" ? "ta" : "en");
+    $("understood-en").textContent = S.lang === "ta" && row ? pick("en") : "";
+  } catch (_) { /* a display line must never break the exam */ }
+}
+
 // ---------------------------------------------------------------- the brain
 async function handle(text) {
   S.lastText = text;
-  $("heard").textContent = text || "—";
+  showHeard(text);
   if (S.paused) return say(P.stillPaused); // nothing is written while the teacher has paused the exam
   if (!text || !text.trim()) {
     cue("error"); await say(P.notHeard);
@@ -765,6 +838,7 @@ async function handle(text) {
   const handlers = { welcome: onWelcome, practice: onPractice, answer: onAnswer, edit: onEdit, payload: onPayload, confirm: onConfirm };
   try {
     await (handlers[S.state] || (() => {}))(text);
+    if ($("understood").textContent === "…") $("understood").textContent = "—"; // nothing was decided
   } catch (e) {
     console.error(e);
     if (e.status === 423) { setPaused(true); return; }
@@ -866,6 +940,7 @@ async function onAnswer(text, force = false) {
     }
     if (S.lastChoice === null) return cue("error"), say(P.whichOption(q.options.length));
     const k = S.lastChoice;
+    showUnderstood("choice", { L: LET(k) });
     const c = await record(text);
     if (!c.sentences.length || !c.uid) return cue("error"), say(P.notHeard);
     writeOne(c);
@@ -889,6 +964,7 @@ async function onAnswer(text, force = false) {
   const c = await record(text, qType(q) === "blank" ? "blank" : "text");
   if (!c.sentences.length || !c.uid) return cue("error"), say(P.notHeard);
   if (oneAnswer(q)) {
+    showUnderstood("blank");
     writeOne(c);
     render();
     save();
@@ -896,6 +972,7 @@ async function onAnswer(text, force = false) {
   }
   snapshot(P.descAdded(c.sentences.join(" ")));
   const from = S.answers[S.q].length + 1;
+  showUnderstood("written", { a: from, b: from + c.sentences.length - 1 });
   S.answers[S.q].push(...c.sentences);
   S.cursor[S.q] = S.answers[S.q].length;
   log("dictate", { u: c.uid, text: c.sentences.join(" ") });
@@ -939,6 +1016,7 @@ function writeOne(c) {
 async function command(it) {
   const n = S.paper.questions.length;
   const sents = S.answers[S.q];
+  showUnderstood(it.intent, { n: it.n });
   switch (it.intent) {
     case "repeat":
       // straight after the app was cut off, "repeat" brings back what it was saying
@@ -1076,6 +1154,11 @@ async function onEdit(text) {
 // Delete is confirmed; replace and add ask for the new words first, then confirm.
 async function runEdit(cmd) {
   const sents = S.answers[S.q];
+  {
+    const k = cmd.target === "last" || cmd.target === "end" ? "last" : resolveTarget(cmd.target);
+    const key = { delete: "edit_delete", replace: "edit_replace", append: "edit_insert", undo: "undo" }[cmd.op];
+    showUnderstood(key, k === "last" ? { target: "last" } : { n: k });
+  }
   if (!sents.length) {
     setState("answer");
     return say(P.emptyAnswer);
@@ -1127,6 +1210,7 @@ async function requestUndo() {
 }
 
 async function askConfirm(pending, line) {
+  if (pending.kind === "maybeCommand" || pending.kind === "write") showUnderstood("asked");
   S.pending = pending;
   S.pendingLine = line;
   pending.q = S.q; // a pending change always belongs to the question it was asked on
@@ -1141,6 +1225,7 @@ async function onConfirm(text) {
   // words means no ("நீக்காதீங்க", "இன்னும் முடியல"), yes needs a yes word or the action's own
   // verb, and submitting needs a plain yes. Words after the yes/no come back as "rest".
   const { reply, rest } = S.lastReply || { reply: "unclear", rest: "" };
+  if (reply === "yes" || reply === "no") showUnderstood(reply);
   if (reply === "move") {
     // not an answer to the question: the student moved on (kept dictating, or gave a command).
     // Never drop their words: skip the question, then handle what they said.
@@ -1292,6 +1377,7 @@ async function showFinished(r) {
   if (r) { try { localStorage.removeItem(`ezhuthu:${S.sid}`); } catch (_) { /* ignore */ } }
   $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
   $("done").hidden = false;
+  $("done-teacher").hidden = false;
   const words = S.answers.flat().join(" ").split(/\s+/).filter(Boolean).length;
   cue("done");
   await say(P.finished(words, r ? r.integrity.ok : null));
@@ -1840,6 +1926,7 @@ async function boot() {
     render();
     $("sheet-link").href = `/sheet/${S.sid}?k=${encodeURIComponent(S.token)}`;
     $("done").hidden = false;
+    $("done-teacher").hidden = false;
     $("intro").hidden = true;
     return;
   }
