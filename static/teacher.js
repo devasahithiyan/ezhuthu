@@ -27,7 +27,10 @@ async function api(path, body, method) {
     if (p) throw new Error("The teacher PIN is digits only (0-9).");
   }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+  if (!r.ok) {
+    const d = data.detail;
+    throw new Error(Array.isArray(d) ? d.map((x) => `${(x.loc || []).slice(1).join(" ")}: ${x.msg}`).join("; ") : d || `HTTP ${r.status}`);
+  }
   if (r.headers.get("X-Total-Count") !== null) lastTotal = Number(r.headers.get("X-Total-Count"));
   return data;
 }
@@ -160,7 +163,9 @@ async function startClass() {
   const names = classNames();
   if (!names.length) { $("cls-names").focus(); $("cls-msg").textContent = "Type the students, one per line (or pick a saved list)."; return; }
   if (!$("paper").value) { $("paper").focus(); $("cls-msg").textContent = "Choose a question paper first."; return; }
-  if (!confirm(`Start “${$("paper").selectedOptions[0].textContent}” for ${names.length} students?`)) return;
+  const same = names.length - new Set(names.map((x) => x.toLowerCase())).size;
+  if (!confirm(`Start “${$("paper").selectedOptions[0].textContent}” for ${names.length} students?` +
+    (same ? `\n${same} name(s) appear twice; they get “(2)” after the name.` : ""))) return;
   try {
     const r = await api("/api/class-start", {
       paper_id: $("paper").value, lang: $("lang").value, mode: $("mode").value, input: $("input").value,
@@ -171,7 +176,9 @@ async function startClass() {
     tb.innerHTML = "";
     for (const x of lastCodes) tb.appendChild(el("tr", {}, el("td", {}, x.student), el("td", { class: "code" }, x.code)));
     $("cls-out").hidden = false;
+    $("cls-out").querySelector("table").tabIndex = -1;
     $("cls-msg").textContent = `${lastCodes.length} answer papers are ready. On each laptop open ${joinUrl()} and type that student's code. The clock starts when the student starts.`;
+    $("cls-out").querySelector("table").focus();
     loadSessions();
   } catch (e) { $("cls-msg").textContent = "Could not start: " + e.message; }
 }
@@ -260,7 +267,11 @@ function drawForm(focus) {
       const ol = el("ol", { class: "pq-opts", type: "A" });
       q.options.forEach((o, k) => {
         const rm = el("button", { type: "button", class: "btn small", "aria-label": `Remove option ${LETTERS[k]} of question ${n}` }, "✕");
-        rm.addEventListener("click", () => { readForm(); q.options.splice(k, 1); if (q.correct === k) q.correct = null; else if (q.correct > k) q.correct--; drawForm(`#pq${i} .pq-add-opt`); });
+        rm.addEventListener("click", () => {
+          readForm(); q.options.splice(k, 1);
+          if (q.correct === k) q.correct = null; else if (q.correct > k) q.correct--;
+          drawForm(`#pq${i} .pq-add-opt`); status(`Option ${LETTERS[k]} of question ${n} removed.`);
+        });
         ol.append(el("li", {}, el("div", { class: "pq-row-opt" },
           el("input", { class: "pq-opt", value: o, "aria-label": `Question ${n}, option ${LETTERS[k]}` }),
           el("label", { class: "pq-ok" }, el("input", { type: "radio", class: "pq-correct", name: `pq-correct-${i}`, value: k, checked: q.correct === k,
@@ -268,7 +279,7 @@ function drawForm(focus) {
           rm)));
       });
       const add = el("button", { type: "button", class: "btn small pq-add-opt", disabled: q.options.length >= 6 }, "+ Add an option");
-      add.addEventListener("click", () => { readForm(); q.options.push(""); drawForm(`#pq${i} .pq-opt:last-of-type`); });
+      add.addEventListener("click", () => { readForm(); q.options.push(""); drawForm(`#pq${i} .pq-opts li:last-child .pq-opt`); });
       fs.append(el("div", { role: "group", "aria-label": `Options of question ${n}` }, ol, add));
     } else {
       fs.append(el("label", {}, "Key words for marking (teacher only, separate with commas)",
@@ -282,11 +293,12 @@ function drawForm(focus) {
       b.addEventListener("click", () => { readForm(); fn(); });
       tools.append(b);
     };
-    btn("↑ Move up", `Move question ${n} up`, () => { [PQ[i - 1], PQ[i]] = [PQ[i], PQ[i - 1]]; drawForm(`#pq${i - 1} legend`); }, i === 0);
-    btn("↓ Move down", `Move question ${n} down`, () => { [PQ[i + 1], PQ[i]] = [PQ[i], PQ[i + 1]]; drawForm(`#pq${i + 1} legend`); }, i === PQ.length - 1);
+    btn("↑ Move up", `Move question ${n} up`, () => { [PQ[i - 1], PQ[i]] = [PQ[i], PQ[i - 1]]; drawForm(`#pq${i - 1} legend`); status(`Moved: it is now question ${n - 1}.`); }, i === 0);
+    btn("↓ Move down", `Move question ${n} down`, () => { [PQ[i + 1], PQ[i]] = [PQ[i], PQ[i + 1]]; drawForm(`#pq${i + 1} legend`); status(`Moved: it is now question ${n + 1}.`); }, i === PQ.length - 1);
     btn("Remove", `Remove question ${n}`, () => {
       if ((PQ[i].text || "").trim() && !confirm(`Remove question ${n}?`)) return;
       PQ.splice(i, 1); drawForm(PQ.length ? `#pq${Math.max(0, i - 1)} legend` : "#padd");
+      status(`Question ${n} removed. ${PQ.length} questions left.`);
     });
     fs.append(tools);
     box.append(fs);
@@ -297,6 +309,7 @@ function drawForm(focus) {
   }
 }
 
+function status(msg) { $("status-msg").textContent = msg; }  // a polite live region: read after the focus move
 function addQuestion() {
   readForm();
   const last = PQ[PQ.length - 1];
@@ -328,7 +341,15 @@ function say(msg, notes) {
   const m = $("pmsg");
   m.innerHTML = "";
   m.append(el("p", {}, msg));
-  if (notes && notes.length) m.append(el("ul", {}, ...notes.map((x) => el("li", {}, x))));
+  if (notes && notes.length) {
+    m.append(el("ul", {}, ...notes.map((x) => {
+      const k = /^question (\d+)/i.exec(x);
+      if (!k) return el("li", {}, x);
+      const b = el("button", { type: "button", class: "linkish" }, x);
+      b.addEventListener("click", () => focusQuestionIn(x));
+      return el("li", {}, b);
+    })));
+  }
 }
 function focusQuestionIn(message) {  // "question 3: …" → put the cursor in question 3
   const k = /question (\d+)/i.exec(message);
@@ -343,8 +364,10 @@ async function fromText(kind) {
   try {
     const r = await api("/api/papers/parse", { text, lang: $("plang").value, kind });
     PQ = r.questions;
-    drawForm(PQ.length ? "#pq0 legend" : null);
-    say(`${PQ.length} questions are now in the form below. Check each one` + (r.notes.length ? ", and:" : ", then Save."), r.notes);
+    drawForm();
+    say(`${PQ.length} questions are now in the form below. Check each one` + (r.notes.length ? ". Still to do (each item takes you to its question):" : ", then Save."), r.notes);
+    $("pmsg").tabIndex = -1;
+    $("pmsg").focus();  // the list of what is missing is read first, not cut off by a focus jump
   } catch (e) { say("Could not read it: " + e.message); }
 }
 async function checkPaper() {

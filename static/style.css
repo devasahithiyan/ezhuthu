@@ -356,3 +356,4 @@ button.del:hover, button.del:focus-visible { color: var(--bad); border-color: va
 body.join { display: block; }
 .join-box button.primary { font-size: 1.3rem; padding: .6rem 1.4rem; }
 .join-box .hint { max-width: 34rem; }
+.linkish { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; text-align: left; }

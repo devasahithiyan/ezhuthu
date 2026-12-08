@@ -32,7 +32,9 @@
         // this laptop is the student's now: no teacher PIN may stay on it
         document.cookie = "ezpin=; Max-Age=0; path=/; SameSite=Strict";
         try { sessionStorage.removeItem("ezhuthu-pin"); } catch (_) { /* private mode */ }
-        location.href = `/?session=${d.id}&k=${encodeURIComponent(d.token)}`;
+        // say whose paper this is, so a code typed on the wrong student's laptop is noticed at once
+        msg.textContent = `Exam of ${d.student || "this student"}. Opening… · ${d.student || ""} தேர்வு திறக்கிறது…`;
+        setTimeout(() => { location.href = `/?session=${d.id}&k=${encodeURIComponent(d.token)}`; }, 2500);
       } catch (e) {
         msg.textContent = e.message;
         document.getElementById("code").focus();

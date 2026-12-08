@@ -32,7 +32,7 @@ from fastapi import Cookie, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictFloat, StrictInt
 
 def _load_local_env():
     """Read KEY=value lines from ezhuthu/.env when running without Docker (Docker Compose passes
@@ -379,7 +379,7 @@ def paper(paper_id: str):
 class PaperIn(BaseModel):
     title: str = Field(..., max_length=200)
     lang: Literal["ta", "en"] = "ta"
-    minutes: int | None = None
+    minutes: StrictInt | None = None
     text: str = Field("", max_length=30_000)  # dictated text, or…
     questions: list[dict] | None = Field(None, max_length=60)  # …the typed form (see papers.form_question)
     replace: str | None = Field(None, max_length=60)  # id of a paper built here, to save over it
@@ -590,14 +590,19 @@ JOIN_TTL = 24 * 3600
 class ClassIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
     students: list[str] = Field(..., min_length=1, max_length=80)
+    replace: bool = False
 
 
 def _students(names: list) -> list:
     out = []
     for n in names:
-        n = re.sub(r"\s+", " ", str(n)).strip()[:80]
-        if n and n.casefold() not in {x.casefold() for x in out}:
-            out.append(n)
+        n = re.sub(r"\s+", " ", str(n)).strip()[:74]
+        if not n:
+            continue
+        base, k = n, 2
+        while n.casefold() in {x.casefold() for x in out}:  # two students called Kumar: "Kumar (2)"
+            n, k = f"{base} ({k})", k + 1
+        out.append(n)
     if not out:
         raise HTTPException(400, "add at least one student, one per line")
     return out
@@ -616,6 +621,9 @@ def save_class(body: ClassIn, x_teacher_pin: str | None = Header(None), ezpin: s
     require_teacher(x_teacher_pin or ezpin)
     cid = slugify(body.name)
     CLASSES.mkdir(exist_ok=True)
+    old = CLASSES / f"{cid}.json"
+    if old.exists() and read_json(old).get("name", "").casefold() != body.name.strip().casefold() and not body.replace:
+        raise HTTPException(409, f"the list “{read_json(old).get('name')}” has almost the same name; choose another name")
     with LOCK:
         write_json(CLASSES / f"{cid}.json", {"name": body.name.strip(), "students": _students(body.students)})
     return {"id": cid}
@@ -683,19 +691,26 @@ def join(body: JoinIn, request: Request):
     """The invigilator types the student's code on the student's laptop. Each code works once: it
     gives this laptop a fresh session key."""
     now, who = time.time(), request.client.host if request.client else "?"
+    for k in [k for k, v in JOIN_TRIES.items() if not v or now - v[-1] > 60]:
+        JOIN_TRIES.pop(k, None)
     recent = [t for t in JOIN_TRIES.get(who, []) if now - t < 60]
-    if len(recent) >= 30:
-        raise HTTPException(429, "too many tries; wait a minute")
-    JOIN_TRIES[who] = recent + [now]
+    if len(recent) >= 60:  # only wrong codes count: a whole class joining through one address is fine
+        raise HTTPException(429, "too many wrong codes; wait a minute")
+
+    def wrong(msg):
+        JOIN_TRIES[who] = recent + [now]
+        raise HTTPException(404, msg)
     code = re.sub(r"[\s\-–]", "", body.code).upper()
     if not re.fullmatch(f"[{CODE_ABC}]{{8}}", code):
-        raise HTTPException(404, "that is not an exam code (8 letters and numbers, e.g. K7PQ-2MXD)")
+        wrong("that is not an exam code (8 letters and numbers, e.g. K7PQ-2MXD)")
     p = JOINS / f"{code}.json"
     with LOCK:
         if not p.exists():
-            raise HTTPException(404, "no exam with that code, or it was used already: ask the teacher for a new one")
+            wrong("no exam with that code, or it was used already: ask the teacher for a new one")
         d = read_json(p)
         p.unlink()  # once only
+        if now - d.get("created", 0) > JOIN_TTL:
+            wrong("that code is more than a day old: ask the teacher for a new one")
         cfg = load_setup(d["sid"])
         token = secrets.token_urlsafe(18)
         cfg["token_hash"] = hash_token(token)
@@ -905,6 +920,12 @@ def delete_session(sid: str, x_teacher_pin: str | None = Header(None), ezpin: st
         raise HTTPException(404, "no such session")
     with LOCK:
         shutil.rmtree(d)
+        for f in (JOINS.glob("*.json") if JOINS.exists() else []):  # its unused exam codes go too
+            try:
+                if read_json(f).get("sid") == sid:
+                    f.unlink()
+            except (OSError, ValueError):
+                pass
     log.info("Ezhuthu: session %s deleted by a teacher", sid)
     return {"ok": True}
 
@@ -1389,7 +1410,7 @@ def num(x) -> str:
 
 
 class GradesIn(BaseModel):
-    marks: dict[str, float | None] = Field(..., max_length=60)
+    marks: dict[str, StrictFloat | StrictInt | None] = Field(..., max_length=60)
 
 
 @app.post("/api/session/{sid}/grades")
@@ -1397,6 +1418,8 @@ def save_grades(sid: str, body: GradesIn, x_teacher_pin: str | None = Header(Non
     """The teacher's marks for each question (written answers, and any provisional mark to change)."""
     require_teacher(x_teacher_pin or ezpin)
     load_setup(sid)
+    if not (session_dir(sid) / "session.json").exists():
+        raise HTTPException(409, "this exam has not been started; there is nothing to mark")
     s = load_saved(sid)
     if not s.get("finished"):
         raise HTTPException(409, "the exam is still being written; mark it after it is submitted")
@@ -1404,7 +1427,7 @@ def save_grades(sid: str, body: GradesIn, x_teacher_pin: str | None = Header(Non
     n = len(paper_["questions"])
     marks = {}
     for k, v in body.marks.items():
-        if not re.fullmatch(r"\d{1,2}", k) or int(k) >= n:
+        if not re.fullmatch(r"0|[1-9]\d?", k) or int(k) >= n:
             raise HTTPException(400, f"no question {k}")
         i, top = int(k), paper_["questions"][int(k)].get("marks", 0)
         if v is not None and not (0 <= v <= top and (v * 2) == int(v * 2)):

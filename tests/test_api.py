@@ -923,10 +923,10 @@ def test_whole_class_with_one_time_join_codes(client):
     c, m = client
     assert c.post("/api/classes", json={"name": "Class 10 A", "students": ["Meena", " meena ", "Arun", ""]}).json()["id"] == "class-10-a"
     cl = c.get("/api/classes").json()
-    assert cl[0]["students"] == ["Meena", "Arun"]
+    assert cl[0]["students"] == ["Meena", "meena (2)", "Arun"]  # two students with one name both get a paper
     r = c.post("/api/class-start", json={"paper_id": "class10_science", "lang": "en", "mode": "exam",
                                          "students": cl[0]["students"]}).json()["sessions"]
-    assert [x["student"] for x in r] == ["Meena", "Arun"] and all(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", x["code"]) for x in r)
+    assert [x["student"] for x in r] == ["Meena", "meena (2)", "Arun"] and all(re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", x["code"]) for x in r)
     j = c.post("/api/join", json={"code": r[0]["code"].lower().replace("-", " ")}).json()
     assert j["id"] == r[0]["id"] and j["student"] == "Meena"
     assert c.get(f"/api/session/{j['id']}", headers={"X-Session-Token": j["token"]}).status_code == 200
@@ -949,5 +949,44 @@ def test_join_is_rate_limited_and_class_routes_need_the_pin(tmp_path, monkeypatc
     c.post("/api/teacher/pin", json={"pin": "246810"})
     assert c.post("/api/classes", json={"name": "X", "students": ["a"]}).status_code == 401
     assert c.post("/api/class-start", json={"paper_id": "class10_science", "students": ["a"]}).status_code == 401
-    codes = [c.post("/api/join", json={"code": "ABCD-EFGH"}).status_code for _ in range(35)]
+    codes = [c.post("/api/join", json={"code": "ABCD-EFGH"}).status_code for _ in range(65)]
     assert codes[0] == 404 and codes[-1] == 429
+
+
+
+def test_round32_class_and_join_edges(client):
+    c, m = client
+    assert c.post("/api/classes", json={"name": "Class 10 A", "students": ["a"]}).status_code == 200
+    assert c.post("/api/classes", json={"name": "Class 10-A", "students": ["b"]}).status_code == 409
+    r = c.post("/api/class-start", json={"paper_id": "class10_science", "lang": "en",
+                                         "students": ["Kumar", "Kumar", "Kumar "]}).json()["sessions"]
+    assert [x["student"] for x in r] == ["Kumar", "Kumar (2)", "Kumar (3)"]
+    # an old code no longer works
+    f = next(m.JOINS.glob("*.json"))
+    d = m.read_json(f); d["created"] -= 3 * 86400; m.write_json(f, d)
+    assert "a day old" in c.post("/api/join", json={"code": f.stem}).json()["detail"]
+    # deleting a paper removes its unused code
+    f2 = next(m.JOINS.glob("*.json"))
+    sid = m.read_json(f2)["sid"]
+    c.delete(f"/api/session/{sid}")
+    assert not f2.exists()
+
+
+@pytest.mark.parametrize("bad", [{"key_terms": 123}, {"type": ["short"]}, {"options": "a,b", "type": "choose"},
+                                 {"options": [["a"], {"k": 1}], "type": "choose", "correct": 0},
+                                 {"text": {"a": 1}}, {"marks": True}, {"marks": "５"}, {"model_answer": 5}])
+def test_form_rejects_odd_types(client, bad):
+    c, m = client
+    q = {"type": "short", "text": "Q", **bad}
+    r = c.post("/api/papers/preview", json={"title": "T", "lang": "en", "questions": [q]})
+    assert r.status_code in (400, 422), r.text
+
+
+def test_grades_take_numbers_only(client):
+    c, m = client
+    ses, body, h = _finished(c)
+    c.post("/api/session", json={**body, "finished": True}, headers=h)
+    for bad in ({"2": True}, {"2": "1"}, {"02": 1}):
+        assert c.post(f"/api/session/{ses['id']}/grades", json={"marks": bad}).status_code in (400, 422)
+    fresh = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en"}).json()
+    assert c.post(f"/api/session/{fresh['id']}/grades", json={"marks": {"0": 1}}).status_code == 409

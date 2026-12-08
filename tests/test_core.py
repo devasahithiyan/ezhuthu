@@ -1180,3 +1180,48 @@ def test_builder_splits_spoken_question_numbers(text, lang, kinds):
     assert [q["type"] for q in p["questions"]] == kinds
     if kinds == ["blank", "blank"]:
         assert p["questions"][0]["accept"] == ["blue"]
+
+
+STATE_BOARD = """பகுதி - அ
+I. சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக. 5 x 1 = 5
+1. தமிழின் முதல் எழுத்து
+அ) அ ஆ) ஆ இ) இ ஈ) ஈ
+2. திருக்குறளின் ஆசிரியர் யார்?
+அ) கம்பர்
+ஆ) திருவள்ளுவர்
+இ) பாரதியார்
+ஈ) ஒளவையார்
+3. Which is a noun? (a) run (b) Chennai (c) quickly (d) blue
+4. Choose: (i) one (ii) two (iii) three
+II. கோடிட்ட இடங்களை நிரப்புக. 3 x 1 = 3
+5. தமிழ்நாட்டின் தலைநகரம் ______ ஆகும்.
+6. ____ ஆம் ஆண்டு ____ நடந்தது.
+III. பொருத்துக.
+7. பொருத்துக:
+1. நூல் - அ. கம்பர்
+2. ஆசிரியர் - ஆ. இராமாயணம்
+IV. சரியா தவறா எழுதுக.
+8. பூமி உருண்டை. (True / False)
+V. Answer any five of the following 5 x 2 = 10
+9. What is a noun? (2)
+10. Define photosynthesis in 2 marks.
+VI. விரிவாக விடையளி 1 x 8 = 8
+11. சுற்றுச்சூழல் பற்றி எழுதுக.
+12. 2+2 =
+1) 3 2) 4 3) 5 4) 6
+"""
+
+
+def test_paste_reads_a_state_board_paper():
+    from app.papers import import_pasted
+    r = import_pasted(STATE_BOARD, "ta")
+    qs = r["questions"]
+    assert [q["type"] for q in qs] == ["choose"] * 4 + ["blank", "blank", "short", "choose", "short", "short",
+                                                         "long", "choose"]
+    assert qs[1]["options"][1] == "திருவள்ளுவர்" and qs[3]["options"] == ["one", "two", "three"]
+    assert qs[7]["options"] == ["சரி", "தவறு"] and qs[11]["options"] == ["3", "4", "5", "6"]
+    assert qs[9]["marks"] == 2 and qs[9]["text"] == "Define photosynthesis" and qs[10]["marks"] == 8
+    assert "III" not in qs[5]["text"] and "IV" not in qs[6]["text"]
+    joined = " ".join(r["notes"])
+    assert "12 questions" in joined and "match-the-following" in joined and "more than one blank" in joined
+    assert "any five" in joined
