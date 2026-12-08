@@ -107,13 +107,16 @@ pip install -r requirements-dev.txt && python -m pytest
 
 **Teacher / invigilator (`/teacher`)**
 - Start an exam on the device: choose the paper, exam or practice mode, voice input (Wispr Flow app or Chrome speech), extra time, and the student's name.
-- **Make a question paper by voice** (teacher page, section 3; `PAPER_BUILDER=0` hides it). One question per line, dictated with Wispr Flow; start with the kind and marks, then a colon:
+- **Make a question paper** (teacher page, section 3; `PAPER_BUILDER=0` hides it), three ways, all ending in the same form:
+  - **Type it in the form:** "Add a question", pick the kind (blank, choose, short, long), type the question and marks; for a choice, the options with "correct" next to the right one; for a blank, the accepted answers; for short and long, key words and a model answer (teacher only). Questions can be moved up and down or removed. Mistakes are named by question number and the cursor goes to that question.
+  - **Paste a paper you already have** (from Word, a PDF or a website): numbered questions, options "(a) … (b) …" or "அ) … ஆ) …" on one line or several, marks in brackets ("(5 marks)", "[2]"), blanks as ____ or ....., "Ans:" / "விடை:" lines, and headings like "I. Choose the correct answer. 10 x 1 = 10" (the kind and marks of the questions under them). The questions land in the form with a list of what is still missing (the correct option, a blank's answer, guessed marks).
+  - **Dictate it by voice** with Wispr Flow, one question per line, starting with the kind and marks, then a colon; "Turn it into questions" puts it in the form:
   - `Blank, 1 mark: The gas we breathe in is blank. Answer: oxygen, ஆக்சிஜன்` (the word "blank" marks the blank; several accepted answers)
   - `Choose: Which turns blue litmus red? Options: acid, base, salt, water. Answer: A` (answer by letter, அ/ஆ, number or the option's words)
   - `Short, 2 marks: State Ohm's law. Key words: current, voltage, resistance`
   - `Long, 5 marks: What is photosynthesis? Explain its steps.`
   - Tamil: கோடிட்ட இடம் / தேர்ந்தெடு / சுருக்கமாக / விரிவாக, `2 மதிப்பெண்`, `தேர்வுகள்:`, `விடை:`, `முக்கியச் சொற்கள்:`.
-  Marks default to 1 / 1 / 2 / 5. Sections are made from the kinds of question, in order. "Check the paper" lists every question with its options, the correct one and the accepted answers, and names any mistake by question number ("question 3: say which option is right"). Saved papers can be loaded back, corrected and deleted; each exam keeps a copy of the paper it was taken on, so answer sheets never change afterwards. The older `question | marks | key terms` lines still work.
+    Marks default to 1 / 1 / 2 / 5. Sections are made from the kinds of question, in order. "Check the paper" lists every question with its options, the correct one and the accepted answers, and names any mistake by question number ("question 3: say which option is right"). Saved papers can be loaded back, corrected and deleted; each exam keeps a copy of the paper it was taken on, so answer sheets never change afterwards. The older `question | marks | key terms` lines still work.
 - See all answer sheets with their audit status, and download the answer sheet and audit log.
 
 ## How it is built

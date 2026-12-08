@@ -803,3 +803,70 @@ def test_blank_reply_never_depends_on_the_right_answer_with_ai(client, monkeypat
                                         "session_id": ses["id"], "qi": 0}).json()
         out.append(r)
     assert out[0] == out[1] and out[0]["near_command"] is None
+
+
+FORM = [{"type": "choose", "text": "Which turns blue litmus red?", "marks": 1, "options": ["acid", "base", "salt", "water"],
+         "correct": 0},
+        {"type": "blank", "text": "Water boils at ____ degrees.", "accept": ["100", "hundred"]},
+        {"type": "long", "text": "Explain photosynthesis.", "marks": 5, "key_terms": ["light"], "model_answer": "Plants…"}]
+
+
+def test_typed_form_paper_saves_edits_and_hides_answers(client):
+    c, m = client
+    r = c.post("/api/papers", json={"title": "Typed", "lang": "en", "questions": FORM})
+    assert r.status_code == 200, r.text
+    pid = r.json()["id"]
+    src = c.get(f"/api/papers/{pid}/source").json()
+    assert src["questions"][0]["correct"] == 0 and src["questions"][1]["accept"] == ["100", "hundred"]
+    assert src["questions"][2]["model_answer"] == "Plants…"
+    pub = c.get(f"/api/papers/{pid}").json()
+    assert all("correct" not in q for q in pub["questions"]) and "hundred" not in str(pub) and "Plants" not in str(pub)
+    # edit in the form: save over it
+    f2 = [dict(q) for q in src["questions"]]
+    f2[0]["correct"] = 2
+    assert c.post("/api/papers", json={"title": "Typed", "lang": "en", "questions": f2, "replace": pid}).json()["id"] == pid
+    assert c.get(f"/api/papers/{pid}/source").json()["questions"][0]["correct"] == 2
+
+
+@pytest.mark.parametrize("bad,msg", [
+    ({"type": "choose", "text": "Q", "options": ["a", "b"], "correct": None}, "correct"),
+    ({"type": "choose", "text": "Q", "options": ["a", "A"], "correct": 0}, "same"),
+    ({"type": "choose", "text": "Q", "options": ["a"], "correct": 0}, "2 to 6"),
+    ({"type": "choose", "text": "Q", "options": ["a", "b"], "correct": 5}, "correct"),
+    ({"type": "choose", "text": "Q", "options": ["a", "b"], "correct": True}, "correct"),
+    ({"type": "blank", "text": "Sky is ____", "accept": []}, "answer"),
+    ({"type": "blank", "text": "____ and ____", "accept": ["x"]}, "one blank"),
+    ({"type": "short", "text": "  "}, "empty"),
+    ({"type": "short", "text": "Q", "marks": 0}, "1 to 100"),
+    ({"type": "short", "text": "Q", "marks": "two"}, "whole number"),
+    ({"type": "essay", "text": "Q"}, "kind"),
+])
+def test_typed_form_names_the_problem(client, bad, msg):
+    c, m = client
+    r = c.post("/api/papers/preview", json={"title": "T", "lang": "en", "questions": [FORM[0], bad]})
+    assert r.status_code == 400 and "question 2" in r.json()["detail"] and msg in r.json()["detail"]
+
+
+def test_dictation_and_paste_fill_the_form(client):
+    c, m = client
+    d = c.post("/api/papers/parse", json={"kind": "dictation", "lang": "en",
+                                          "text": "Choose: Which? Options: acid, base. Answer: B"}).json()
+    assert d["questions"][0]["options"] == ["acid", "base"] and d["questions"][0]["correct"] == 1
+    pasted = ("I. Choose the correct answer. 2 x 1 = 2\n1. Which turns blue litmus red?\n(a) acid (b) base (c) salt\n"
+              "2. Unit of current\na) volt\nb) ampere\nAns: b\nII. Fill in the blanks\n3. We breathe in ______.\n"
+              "III. Answer in detail\n4. Explain photosynthesis. (5 marks)")
+    p = c.post("/api/papers/parse", json={"kind": "paste", "lang": "en", "text": pasted}).json()
+    assert [q["type"] for q in p["questions"]] == ["choose", "choose", "blank", "long"]
+    assert p["questions"][0]["options"] == ["acid", "base", "salt"] and p["questions"][1]["correct"] == 1
+    assert p["questions"][3]["marks"] == 5
+    assert any("question 1" in n for n in p["notes"]) and any("question 3" in n for n in p["notes"])
+    ta = "பகுதி அ - சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக 1 x 1 = 1\n1. எது அமிலம்\nஅ) அமிலம் ஆ) காரம் இ) உப்பு\nவிடை: அ"
+    t = c.post("/api/papers/parse", json={"kind": "paste", "lang": "ta", "text": ta}).json()
+    assert t["questions"][0]["options"] == ["அமிலம்", "காரம்", "உப்பு"] and t["questions"][0]["correct"] == 0
+
+
+def test_form_routes_need_the_pin(tmp_path, monkeypatch):
+    c, m = _locked_client(tmp_path, monkeypatch)
+    c.post("/api/teacher/pin", json={"pin": "246810"})
+    assert c.post("/api/papers/parse", json={"text": "1. Q"}).status_code == 401
+    assert c.post("/api/papers", json={"title": "T", "questions": FORM}).status_code == 401

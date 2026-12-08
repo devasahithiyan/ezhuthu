@@ -321,3 +321,21 @@ button.del:hover, button.del:focus-visible { color: var(--bad); border-color: va
 .say-list li { margin: .3rem 0; }
 .pview { margin: .6rem 0 0; padding-left: 0; list-style: none; }
 .pview li { padding: .45rem .6rem; border-left: 4px solid currentColor; margin: .35rem 0; background: rgba(127,127,127,.08); }
+.pqs { display: grid; gap: .8rem; margin-top: .8rem; }
+.pq { border: 2px solid rgba(127,127,127,.35); border-radius: 10px; padding: .6rem .9rem .8rem; }
+.pq legend { font-weight: 700; padding: 0 .3rem; }
+.pq label { display: block; margin: .45rem 0; }
+.pq input:not([type=radio]), .pq textarea, .pq select { font: inherit; font-size: 1rem; padding: .4rem; box-sizing: border-box; }
+.pq .pq-text, .pq .pq-model, .pq .pq-accept, .pq .pq-keys { width: 100%; }
+.pq-row { display: flex; flex-wrap: wrap; gap: 1rem; }
+.pq-row label { display: inline-block; }
+.pq-row .pq-marks { width: 5rem; }
+.pq-opts { margin: .3rem 0; padding-left: 1.8rem; }
+.pq-opts li { margin: .3rem 0; }
+.pq-opts li::marker { font-weight: 700; }
+.pq-row-opt { display: flex; align-items: center; gap: .6rem; }
+.pq-opts .pq-opt { flex: 1 1 auto; min-width: 6rem; max-width: 28rem; }
+.pq .pq-ok { display: inline-flex; align-items: center; gap: .3rem; margin: 0; white-space: nowrap; }
+.pq-tools { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.btn.small { padding: .25rem .6rem; font-size: .9rem; }
+#pmsg ul { margin: .3rem 0; }

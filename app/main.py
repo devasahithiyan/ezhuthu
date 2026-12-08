@@ -53,7 +53,8 @@ def _load_local_env():
 _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
-from .papers import PaperError, build_paper, describe, save_new_paper
+from .papers import (PaperError, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
+                     save_new_paper)
 from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
@@ -364,7 +365,8 @@ class PaperIn(BaseModel):
     title: str = Field(..., max_length=200)
     lang: Literal["ta", "en"] = "ta"
     minutes: int | None = None
-    text: str = Field(..., max_length=30_000)
+    text: str = Field("", max_length=30_000)  # dictated text, or…
+    questions: list[dict] | None = Field(None, max_length=60)  # …the typed form (see papers.form_question)
     replace: str | None = Field(None, max_length=60)  # id of a paper built here, to save over it
 
 
@@ -383,7 +385,27 @@ def _teacher_paper(paper_id: str) -> Path:
 
 def _build(body: PaperIn) -> dict:
     try:
+        if body.questions is not None:
+            return build_paper_from_form(body.title, body.minutes, body.questions, body.lang)
         return build_paper(body.title, body.minutes, body.text, body.lang)
+    except PaperError as e:
+        raise HTTPException(400, str(e))
+
+
+class ParseIn(BaseModel):
+    text: str = Field(..., max_length=60_000)
+    lang: Literal["ta", "en"] = "ta"
+    kind: Literal["dictation", "paste"] = "dictation"
+
+
+@app.post("/api/papers/parse")
+def parse_into_form(body: ParseIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+    """Dictated or pasted text, as questions for the form (nothing is saved)."""
+    _builder(x_teacher_pin or ezpin)
+    try:
+        if body.kind == "paste":
+            return import_pasted(body.text, body.lang)
+        return {"questions": form_questions(build_paper("x", None, body.text, body.lang)), "notes": []}
     except PaperError as e:
         raise HTTPException(400, str(e))
 
@@ -414,7 +436,7 @@ def paper_source(paper_id: str, x_teacher_pin: str | None = Header(None), ezpin:
     _builder(x_teacher_pin or ezpin)
     d = read_json(_teacher_paper(paper_id))
     return {"id": paper_id, "title": d["title"], "lang": d.get("lang", "ta"), "minutes": d.get("minutes"),
-            "text": d.get("source", "")}
+            "text": d.get("source", ""), "questions": form_questions(d)}
 
 
 @app.delete("/api/papers/{paper_id}")

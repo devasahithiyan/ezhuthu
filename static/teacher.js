@@ -1,4 +1,4 @@
-// Teacher / invigilator page: set up a session, build a paper from dictated text, list answer sheets.
+// Teacher / invigilator page: set up a session, make a paper (typed, pasted or dictated), list answer sheets.
 
 const $ = (id) => document.getElementById(id);
 let papers = [];
@@ -119,59 +119,192 @@ async function startExam() {
 }
 
 // ---------------------------------------------------------------- paper builder
+// The form is the paper. Dictated or pasted text is first turned into questions for the form, so a
+// teacher can type, dictate or paste, and then correct anything before saving.
+const KINDS = [["blank", "Fill in the blank"], ["choose", "Choose the answer"], ["short", "Short answer"], ["long", "Long answer"]];
+const DEFAULT_MARKS = { blank: 1, choose: 1, short: 2, long: 5 };
+const LETTERS = "ABCDEF";
+let PQ = [];  // the questions in the form
+
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k in e && k !== "list") e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+const blankQ = (type = "short") => ({ type, text: "", marks: DEFAULT_MARKS[type], options: type === "choose" ? ["", "", "", ""] : [],
+  correct: null, accept: [], key_terms: [], model_answer: "" });
+
+function readForm() {  // the DOM into PQ (the form is re-drawn from PQ after structural changes)
+  document.querySelectorAll("#pqs fieldset.pq").forEach((fs, i) => {
+    const q = PQ[i];
+    if (!q) return;
+    q.text = fs.querySelector(".pq-text").value;
+    q.marks = fs.querySelector(".pq-marks").value;
+    if (q.type === "blank") q.accept = fs.querySelector(".pq-accept").value.split(",").map((x) => x.trim()).filter(Boolean);
+    if (q.type === "choose") {
+      q.options = [...fs.querySelectorAll(".pq-opt")].map((x) => x.value);
+      const r = fs.querySelector(".pq-correct:checked");
+      q.correct = r ? Number(r.value) : null;
+    }
+    if (q.type === "short" || q.type === "long") {
+      q.key_terms = fs.querySelector(".pq-keys").value.split(",").map((x) => x.trim()).filter(Boolean);
+      q.model_answer = fs.querySelector(".pq-model").value;
+    }
+  });
+}
+
+function drawForm(focus) {
+  const box = $("pqs");
+  box.innerHTML = "";
+  PQ.forEach((q, i) => {
+    const n = i + 1;
+    const kind = el("select", { class: "pq-kind", "aria-label": `Question ${n}: kind` },
+      ...KINDS.map(([v, t]) => el("option", { value: v, selected: q.type === v }, t)));
+    kind.addEventListener("change", () => {
+      readForm();
+      const t = kind.value;
+      if (q.marks == DEFAULT_MARKS[q.type] || q.marks === "") q.marks = DEFAULT_MARKS[t];
+      q.type = t;
+      if (t === "choose" && q.options.length < 2) q.options = ["", "", "", ""];
+      drawForm(`#pq${i} .pq-kind`);
+    });
+    const fs = el("fieldset", { class: "pq", id: `pq${i}` }, el("legend", {}, `Question ${n}`),
+      el("div", { class: "pq-row" },
+        el("label", {}, "Kind ", kind),
+        el("label", {}, "Marks ", el("input", { class: "pq-marks", type: "number", min: 1, max: 100, value: q.marks ?? "" }))),
+      el("label", {}, q.type === "blank" ? "Question (write ____ or the word “blank” where the blank is)" : "Question",
+        el("textarea", { class: "pq-text", rows: 2, value: q.text })));
+    if (q.type === "blank") {
+      fs.append(el("label", {}, "Accepted answers (separate with commas, e.g. oxygen, ஆக்சிஜன்)",
+        el("input", { class: "pq-accept", value: (q.accept || []).join(", ") })));
+    } else if (q.type === "choose") {
+      const ol = el("ol", { class: "pq-opts", type: "A" });
+      q.options.forEach((o, k) => {
+        const rm = el("button", { type: "button", class: "btn small", "aria-label": `Remove option ${LETTERS[k]} of question ${n}` }, "✕");
+        rm.addEventListener("click", () => { readForm(); q.options.splice(k, 1); if (q.correct === k) q.correct = null; else if (q.correct > k) q.correct--; drawForm(`#pq${i} .pq-add-opt`); });
+        ol.append(el("li", {}, el("div", { class: "pq-row-opt" },
+          el("input", { class: "pq-opt", value: o, "aria-label": `Question ${n}, option ${LETTERS[k]}` }),
+          el("label", { class: "pq-ok" }, el("input", { type: "radio", class: "pq-correct", name: `pq-correct-${i}`, value: k, checked: q.correct === k,
+            "aria-label": `Option ${LETTERS[k]} is correct` }), "correct"),
+          rm)));
+      });
+      const add = el("button", { type: "button", class: "btn small pq-add-opt", disabled: q.options.length >= 6 }, "+ Add an option");
+      add.addEventListener("click", () => { readForm(); q.options.push(""); drawForm(`#pq${i} .pq-opt:last-of-type`); });
+      fs.append(el("div", { role: "group", "aria-label": `Options of question ${n}` }, ol, add));
+    } else {
+      fs.append(el("label", {}, "Key words for marking (teacher only, separate with commas)",
+        el("input", { class: "pq-keys", value: (q.key_terms || []).join(", ") })));
+      fs.append(el("label", {}, "Model answer (teacher only, optional)",
+        el("textarea", { class: "pq-model", rows: 2, value: q.model_answer || "" })));
+    }
+    const tools = el("div", { class: "pq-tools" });
+    const btn = (label, aria, fn, dis) => {
+      const b = el("button", { type: "button", class: "btn small", "aria-label": aria, disabled: !!dis }, label);
+      b.addEventListener("click", () => { readForm(); fn(); });
+      tools.append(b);
+    };
+    btn("↑ Move up", `Move question ${n} up`, () => { [PQ[i - 1], PQ[i]] = [PQ[i], PQ[i - 1]]; drawForm(`#pq${i - 1} legend`); }, i === 0);
+    btn("↓ Move down", `Move question ${n} down`, () => { [PQ[i + 1], PQ[i]] = [PQ[i], PQ[i + 1]]; drawForm(`#pq${i + 1} legend`); }, i === PQ.length - 1);
+    btn("Remove", `Remove question ${n}`, () => {
+      if ((PQ[i].text || "").trim() && !confirm(`Remove question ${n}?`)) return;
+      PQ.splice(i, 1); drawForm(PQ.length ? `#pq${Math.max(0, i - 1)} legend` : "#padd");
+    });
+    fs.append(tools);
+    box.append(fs);
+  });
+  if (focus) {
+    const f = document.querySelector(focus);
+    if (f) { if (f.tagName === "LEGEND") { f.tabIndex = -1; } f.focus(); }
+  }
+}
+
+function addQuestion() {
+  readForm();
+  const last = PQ[PQ.length - 1];
+  PQ.push(blankQ(last ? last.type : "short"));  // the same kind as the one before: papers come in sections
+  drawForm(`#pq${PQ.length - 1} .pq-text`);
+}
+
 function paperBody() {
   if (!$("ptitle").value.trim()) { $("ptitle").focus(); throw new Error("give the paper a title."); }
   if ($("pminutes").validity.badInput || ($("pminutes").value && !$("pminutes").checkValidity())) {
     $("pminutes").focus();
     throw new Error("minutes must be a number from 1 to 300 (type digits, e.g. 30), or leave it empty.");
   }
+  readForm();
+  if (!PQ.length) { $("padd").focus(); throw new Error("add at least one question (or paste or dictate a paper, then “Turn it into questions”)."); }
   return {
-  title: $("ptitle").value.trim(), lang: $("plang").value,
-  minutes: Number($("pminutes").value) || null, text: $("ptext").value,
-  replace: $("pedit").value || null,
+    title: $("ptitle").value.trim(), lang: $("plang").value,
+    minutes: Number($("pminutes").value) || null,
+    questions: PQ.map((q) => ({ ...q, marks: q.marks === "" ? null : Number(q.marks) })),
+    replace: $("pedit").value || null,
   };
 }
 function showLines(lines) {
   const ol = $("pview");
   ol.innerHTML = "";
-  for (const l of lines) {
-    const li = document.createElement("li");
-    li.textContent = l;
-    ol.appendChild(li);
-  }
+  for (const l of lines) ol.appendChild(el("li", {}, l));
+}
+function say(msg, notes) {
+  const m = $("pmsg");
+  m.innerHTML = "";
+  m.append(el("p", {}, msg));
+  if (notes && notes.length) m.append(el("ul", {}, ...notes.map((x) => el("li", {}, x))));
+}
+function focusQuestionIn(message) {  // "question 3: …" → put the cursor in question 3
+  const k = /question (\d+)/i.exec(message);
+  const fs = k && $(`pq${Number(k[1]) - 1}`);
+  if (fs) (fs.querySelector(".pq-text") || fs).focus();
+}
+async function fromText(kind) {
+  const text = $(kind === "paste" ? "ppastetext" : "ptext").value;
+  if (!text.trim()) return say("Nothing to turn into questions yet.");
+  readForm();
+  if (PQ.some((q) => (q.text || "").trim()) && !confirm("Replace the questions in the form with these?")) return;
+  try {
+    const r = await api("/api/papers/parse", { text, lang: $("plang").value, kind });
+    PQ = r.questions;
+    drawForm(PQ.length ? "#pq0 legend" : null);
+    say(`${PQ.length} questions are now in the form below. Check each one` + (r.notes.length ? ", and:" : ", then Save."), r.notes);
+  } catch (e) { say("Could not read it: " + e.message); }
 }
 async function checkPaper() {
-  $("pmsg").textContent = "";
   try {
     const r = await api("/api/papers/preview", paperBody());
     showLines(r.lines);
-    $("pmsg").textContent = `Read each question below as students will get it (${r.questions} questions, ${r.marks} marks), then Save.`;
+    say(`Read each question below as students will get it (${r.questions} questions, ${r.marks} marks), then Save.`);
     $("pview").focus();
-  } catch (e) { showLines([]); $("pmsg").textContent = "Please fix: " + e.message; }
+  } catch (e) { showLines([]); say("Please fix: " + e.message); focusQuestionIn(e.message); }
 }
 async function savePaper() {
-  $("pmsg").textContent = "";
   try {
     const r = await api("/api/papers", paperBody());
     showLines(r.lines);
-    $("pmsg").textContent = `Saved: ${r.questions} questions. It is now selected in step 1.`;
+    say(`Saved: ${r.questions} questions. It is now selected in step 1.`);
     $("lang").value = $("plang").value;
     await loadPapers(r.id);
     $("pedit").value = r.id;
     $("pdelete").hidden = false;
-  } catch (e) { $("pmsg").textContent = "Not saved: " + e.message; }
+  } catch (e) { say("Not saved: " + e.message); focusQuestionIn(e.message); }
 }
 async function editPaper() {
   const id = $("pedit").value;
   $("pdelete").hidden = !id;
-  $("pmsg").textContent = "";
+  say("");
   showLines([]);
-  if (!id) { $("ptitle").value = $("ptext").value = $("pminutes").value = ""; return; }
+  if (!id) { $("ptitle").value = $("ptext").value = $("pminutes").value = ""; PQ = [blankQ()]; drawForm(); return; }
   try {
     const d = await api(`/api/papers/${id}/source`);
-    $("ptitle").value = d.title; $("plang").value = d.lang; $("pminutes").value = d.minutes || ""; $("ptext").value = d.text;
-    $("pmsg").textContent = "Loaded. Change it, then Check and Save. Exams already taken keep the old version.";
-  } catch (e) { $("pmsg").textContent = "Could not load: " + e.message; }
+    $("ptitle").value = d.title; $("plang").value = d.lang; $("pminutes").value = d.minutes || ""; $("ptext").value = d.text || "";
+    PQ = d.questions || [];
+    drawForm();
+    say("Loaded into the form. Change it, then Check and Save. Exams already taken keep the old version.");
+  } catch (e) { say("Could not load: " + e.message); }
 }
 async function deletePaper() {
   const id = $("pedit").value;
@@ -182,7 +315,7 @@ async function deletePaper() {
     await editPaper();
     await loadPapers();
     $("status-msg").textContent = "Paper deleted.";
-  } catch (e) { $("pmsg").textContent = "Not deleted: " + e.message; }
+  } catch (e) { say("Not deleted: " + e.message); }
 }
 
 async function loadSessions() {
@@ -279,6 +412,11 @@ $("psave").addEventListener("click", savePaper);
 $("pcheck").addEventListener("click", checkPaper);
 $("pedit").addEventListener("change", editPaper);
 $("pdelete").addEventListener("click", deletePaper);
+$("padd").addEventListener("click", addQuestion);
+$("pfrompaste").addEventListener("click", () => fromText("paste"));
+$("pfromdict").addEventListener("click", () => fromText("dictation"));
+PQ = [blankQ()];
+drawForm();
 fetch("/api/config").then((r) => r.json()).then((c) => {
   cfg = c;
   if (!cfg.teacher_pin && !cfg.demo_open) showSetPin();
