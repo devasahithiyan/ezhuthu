@@ -11,8 +11,6 @@ services:
       - GROQ_MODEL=${GROQ_MODEL:-qwen/qwen3.8-27b}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-opus-5-5}
-      - TEACHER_PIN=${TEACHER_PIN:-}
-      - DEMO_OPEN=${DEMO_OPEN:-}
     volumes:
       - ezhuthu-data:/data # sessions, recordings and teacher-built papers survive restarts
     restart: unless-stopped

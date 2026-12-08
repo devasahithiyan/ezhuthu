@@ -4,145 +4,285 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ezhuthu · Teacher</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/teacher.css">
 </head>
-<body class="teacher">
-  <header class="top">
-    <div>
-      <h1>எழுத்து <span>Teacher / invigilator</span></h1>
-      <p class="tag">Set up a scribe-free exam in Tamil or English, then read each student's answer paper.</p>
+<body>
+  <header class="bar">
+    <div class="bar-in">
+      <div class="brand"><span class="brand-ta" lang="ta">எழுத்து</span> <span class="brand-sub">Ezhuthu · for teachers</span></div>
+      <nav class="tabs" role="tablist" aria-label="Teacher sections">
+        <button role="tab" id="tab-exam" aria-controls="view-exam" aria-selected="true">Start an exam</button>
+        <button role="tab" id="tab-papers" aria-controls="view-papers" aria-selected="false" tabindex="-1">Question papers</button>
+        <button role="tab" id="tab-results" aria-controls="view-results" aria-selected="false" tabindex="-1">Answer papers <span id="results-badge" class="badge" hidden></span></button>
+      </nav>
+      <a class="bar-link" href="/" title="Open the student's screen on this computer">Student screen ↗</a>
     </div>
-    <div class="meta"><a href="/">Student screen</a></div>
   </header>
 
-  <form id="setpin" class="card setpin" hidden>
-    <h2 id="setpin-title">Create a teacher PIN</h2>
-    <p id="setpin-why">Answer papers and students' voice recordings are locked until a teacher PIN exists. Use 6 to 12 digits, and keep it among the teachers.</p>
-    <label id="curpin-row" hidden>Current PIN <input id="curpin" type="password" inputmode="numeric" autocomplete="current-password"></label>
-    <label>New teacher PIN (6 to 12 digits) <input id="newpin" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required></label>
-    <label>Type it again <input id="newpin2" type="password" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required></label>
-    <button class="primary" type="submit" id="setpin-go">Create PIN</button>
-    <button type="button" id="setpin-cancel" hidden>Cancel</button>
-    <p id="pinmsg" class="hint" role="alert"></p>
-  </form>
-  <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
+  <main class="wrap">
+    <!-- ============================================================ 1. start an exam -->
+    <section id="view-exam" role="tabpanel" aria-labelledby="tab-exam" class="view">
+      <div class="view-head">
+        <h1>Start an exam</h1>
+        <p class="lead">Choose the paper, then hand the laptop to the student. The app reads the questions aloud and the student answers by voice.</p>
+      </div>
 
-  <main class="tgrid">
-    <section class="card">
-      <h2>1 · Start an exam on this device</h2>
-      <label>Exam language
-        <select id="lang">
-          <option value="ta">தமிழ் · Tamil</option>
-          <option value="en">English</option>
-        </select>
-      </label>
-      <label>Question paper <select id="paper"></select></label>
-      <label>Mode
-        <select id="mode">
-          <option value="exam">Exam: timed, auto-submits</option>
-          <option value="practice">Practice: no timer</option>
-        </select>
-      </label>
-      <label>Voice input
-        <select id="input">
-          <option value="wispr-app">Wispr Flow app (recommended): student holds the Wispr key</option>
-          <option value="voice">Chrome speech: student holds space</option>
-        </select>
-      </label>
-      <label>Read-back after each answer
-        <select id="readback">
-          <option value="full">Full: read back every word (safest check)</option>
-          <option value="brief">Brief: "sentence 2 added" (student can say படி to hear all)</option>
-        </select>
-      </label>
-      <label>Compensatory (extra) time, minutes <input id="extra" type="number" min="0" max="240" value="10"></label>
-      <p class="hint" id="time-hint"></p>
-      <label>Student name or roll number (optional) <input id="student" maxlength="80"></label>
-      <button id="start" class="primary">Start exam on this device</button>
-      <p class="hint">The student's screen opens. Hand the device over: the student presses any key once and does everything else by voice. The exam starts by itself.</p>
-      <details id="class-box" class="class-box">
-        <summary>Or start it for a whole class, each student on their own laptop</summary>
-        <p class="hint">Uses the language, paper, mode, voice input, read-back and extra time chosen above. Each student gets a one-time exam code: on the student's laptop open <b id="join-url">/join</b> and type the code.</p>
-        <div class="brow">
-          <label>Class list <select id="cls"><option value="">(a new list)</option></select></label>
-          <label>Name of the list <input id="cls-name" maxlength="80" placeholder="Class 10 A"></label>
+      <div class="layout-2">
+        <form id="exam-form" class="panel" novalidate>
+          <fieldset class="field">
+            <legend>Who is writing?</legend>
+            <div class="choice-cards">
+              <label class="choice"><input type="radio" name="who" value="one" checked>
+                <span><b>One student</b><small>on this computer</small></span></label>
+              <label class="choice"><input type="radio" name="who" value="class">
+                <span><b>A whole class</b><small>each student on their own laptop</small></span></label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="paper">Question paper</label>
+            <select id="paper"></select>
+            <p class="help" id="paper-help"></p>
+          </div>
+
+          <fieldset class="field">
+            <legend>Language of the exam</legend>
+            <div class="seg" id="lang-seg">
+              <label><input type="radio" name="lang" value="ta" checked><span lang="ta">தமிழ்</span>&nbsp;Tamil</label>
+              <label><input type="radio" name="lang" value="en"><span>English</span></label>
+            </div>
+          </fieldset>
+
+          <fieldset class="field">
+            <legend>Kind of exam</legend>
+            <div class="seg">
+              <label><input type="radio" name="mode" value="exam" checked><span>Timed exam</span></label>
+              <label><input type="radio" name="mode" value="practice"><span>Practice (no timer)</span></label>
+            </div>
+          </fieldset>
+
+          <div class="field" id="extra-row">
+            <label for="extra" id="extra-label">Extra time for this student (minutes)</label>
+            <input id="extra" type="number" min="0" max="240" value="0" inputmode="numeric" class="short">
+            <p class="help" id="time-hint"></p>
+          </div>
+
+          <!-- one student -->
+          <div id="one-box">
+            <div class="field">
+              <label for="student">Student's name or roll number <span class="opt">(optional)</span></label>
+              <input id="student" maxlength="80" autocomplete="off" placeholder="e.g. Meena, 10 A">
+            </div>
+          </div>
+
+          <!-- a whole class -->
+          <div id="class-box" hidden>
+            <div class="field">
+              <label for="cls">Class</label>
+              <select id="cls"><option value="">A new class list…</option></select>
+            </div>
+            <div class="field" id="cls-name-row">
+              <label for="cls-name">Name of the class</label>
+              <input id="cls-name" maxlength="80" placeholder="e.g. Class 10 A">
+            </div>
+            <div class="field">
+              <label for="cls-names">Students, one name on each line</label>
+              <textarea id="cls-names" rows="7" spellcheck="false" placeholder="Meena&#10;Arun&#10;Kavin"></textarea>
+              <p class="help" id="cls-count">The class list is saved for next time when you start.</p>
+            </div>
+            <p class="inline-actions"><button type="button" id="cls-del" class="link danger" hidden>Delete this class list</button></p>
+          </div>
+
+          <details class="more">
+            <summary>More options</summary>
+            <fieldset class="field">
+              <legend>After each answer, the app reads back</legend>
+              <div class="seg">
+                <label><input type="radio" name="readback" value="full" checked><span>Every word (recommended)</span></label>
+                <label><input type="radio" name="readback" value="brief"><span>A short note</span></label>
+              </div>
+              <p class="help">With a short note the student hears “sentence 2 added” and can ask to hear the whole answer.</p>
+            </fieldset>
+          </details>
+
+          <p class="form-error" id="exam-err" role="alert"></p>
+          <div class="actions sticky-start">
+            <button type="submit" class="btn primary big" id="start">Start the exam on this computer</button>
+          </div>
+        </form>
+
+        <aside class="panel soft how" id="how">
+          <h2>How it works</h2>
+          <ol class="steps" id="how-one">
+            <li><b>Press Start</b> (below the form). The student's screen opens on this computer.</li>
+            <li><b>Hand it over.</b> The student presses any key once. Everything else is by voice, using the Wispr Flow app.</li>
+            <li><b>Read the answers.</b> When the student finishes, the paper appears under <em>Answer papers</em>.</li>
+          </ol>
+          <ol class="steps" id="how-class" hidden>
+            <li><b>Type the class</b> and press <em>Make exam codes</em>. Every student gets a short code. Print them.</li>
+            <li><b>On each laptop</b> open <b class="join-url">/join</b> and type that student's code.</li>
+            <li><b>Read the answers.</b> Each paper appears under <em>Answer papers</em>.</li>
+          </ol>
+          <p class="help">Student laptops need to be on the same Wi-Fi as this computer.</p>
+        </aside>
+      </div>
+
+      <section id="codes" class="panel" hidden tabindex="-1" aria-labelledby="codes-h">
+        <div class="panel-head">
+          <div>
+            <h2 id="codes-h">Exam codes are ready</h2>
+            <p class="help">On each student's laptop open <b class="join-url">/join</b> and type the code. Each code works once, and only today: codes stop working after 24 hours. The clock starts when the student starts.</p>
+          </div>
+          <button type="button" id="cls-print" class="btn">Print the codes</button>
         </div>
-        <label>Students, one per line (name or roll number) <textarea id="cls-names" rows="6" spellcheck="false"></textarea></label>
-        <div class="answers-tools">
-          <button type="button" id="cls-save" class="btn">Save class list</button>
-          <button type="button" id="cls-del" class="btn" hidden>Delete class list</button>
-          <button type="button" id="cls-start" class="primary">Start for the whole class</button>
-        </div>
-        <p id="cls-msg" class="hint" role="alert"></p>
-        <div id="cls-out" hidden>
-          <table class="class-codes"><caption class="sr-only">Exam codes</caption>
-            <thead><tr><th>Student</th><th>Exam code</th></tr></thead><tbody id="cls-rows"></tbody></table>
-          <p><button type="button" id="cls-print" class="btn">Print the codes</button></p>
-        </div>
-      </details>
+        <div class="code-grid" id="code-grid"></div>
+      </section>
     </section>
 
-    <section class="card builder" id="builder" aria-labelledby="builder-h">
-      <h2 id="builder-h">2 · Make a question paper</h2>
-      <p class="hint">Type the questions in the form below, or dictate them, or paste a paper you already have. The answers you give are used for provisional marks; students never hear them.</p>
-      <div class="brow">
-        <label>Paper title <input id="ptitle" maxlength="120" placeholder="Class 9 Science, Unit 3 test"></label>
-        <label>Language
-          <select id="plang"><option value="ta">தமிழ் · Tamil</option><option value="en">English</option></select>
-        </label>
-        <label>Minutes (empty = no limit) <input id="pminutes" type="number" min="1" max="300"></label>
-        <label>Edit a paper made here <select id="pedit"><option value="">(a new paper)</option></select></label>
+    <!-- ============================================================ 2. question papers -->
+    <section id="view-papers" role="tabpanel" aria-labelledby="tab-papers" class="view" hidden>
+      <div id="papers-list">
+        <div class="view-head row">
+          <div>
+            <h1>Question papers</h1>
+            <p class="lead">Make your own papers, or use a sample. Students only hear the questions, never your answers.</p>
+          </div>
+          <button type="button" class="btn primary" id="new-paper">+ New question paper</button>
+        </div>
+        <h2 class="sub">Your papers</h2>
+        <div id="my-papers" class="paper-grid"></div>
+        <h2 class="sub">Sample papers</h2>
+        <div id="sample-papers" class="paper-grid"></div>
       </div>
-      <details id="ppaste-box">
-        <summary>Paste a paper you already have (from Word, a PDF or a website)</summary>
-        <p class="hint">Copy the whole paper and paste it here. Numbered questions, options like “(a) … (b) …” or “அ) … ஆ) …”, marks in brackets, blanks as ____ and headings like “I. Choose the correct answer. 10 x 1 = 10” are understood. Then check each question below and add the answers.</p>
-        <label>Pasted paper <textarea id="ppastetext" rows="8" spellcheck="false"></textarea></label>
-        <button type="button" id="pfrompaste" class="btn">Turn it into questions</button>
-      </details>
-      <details id="pdictate-box">
-        <summary>Dictate the paper by voice (Wispr Flow)</summary>
-        <p class="hint">Click in the box, hold the Wispr key and dictate one question at a time; press Enter between questions. Start each with its kind and marks, then a colon. Say the colons.</p>
-        <ul class="say-list">
-          <li><b>Fill in the blank</b>: “Blank, 1 mark: The gas we breathe in is blank. Answer: oxygen, ஆக்சிஜன்”</li>
-          <li><b>Choose</b>: “Choose: Which turns blue litmus red? Options: acid, base, salt, water. Answer: A”</li>
-          <li><b>Short answer</b>: “Short, 2 marks: State Ohm's law. Key words: current, voltage, resistance”</li>
-          <li><b>Long answer</b>: “Long, 5 marks: What is photosynthesis? Explain its steps.”</li>
-          <li><b>தமிழில்</b>: “கோடிட்ட இடம்: … கோடிட்ட இடம். விடை: ஆக்சிஜன்” · “தேர்ந்தெடு: … தேர்வுகள்: அமிலம், காரம், உப்பு, நீர். விடை: அ” · “சுருக்கமாக, 2 மதிப்பெண்: …” · “விரிவாக, 5 மதிப்பெண்: … முக்கியச் சொற்கள்: …”</li>
-        </ul>
-        <label>Dictated questions <textarea id="ptext" rows="7" spellcheck="false" placeholder="Blank, 1 mark: The gas we breathe in to stay alive is blank. Answer: oxygen"></textarea></label>
-        <button type="button" id="pfromdict" class="btn">Turn it into questions</button>
-      </details>
-      <div id="pqs" class="pqs"></div>
-      <p><button type="button" id="padd" class="btn">+ Add a question</button></p>
-      <div class="answers-tools">
-        <button type="button" id="pcheck" class="btn">Check the paper</button>
-        <button type="button" id="psave" class="primary">Save paper</button>
-        <button type="button" id="pdelete" class="btn" hidden>Delete this paper</button>
+
+      <div id="editor" hidden>
+        <p><button type="button" class="link" id="back-to-papers">← All question papers</button></p>
+        <div class="view-head">
+          <h1 id="editor-h">New question paper</h1>
+          <p class="lead">Type the questions below, or paste a paper you already have. Add the answers so the app can give marks for blanks and choices.</p>
+        </div>
+
+        <div class="panel">
+          <div class="grid-3">
+            <div class="field span-2">
+              <label for="ptitle">Title</label>
+              <input id="ptitle" maxlength="120" placeholder="e.g. Class 9 Science, Unit 3 test">
+            </div>
+            <div class="field">
+              <label for="pminutes">Time allowed (minutes)</label>
+              <input id="pminutes" type="number" min="1" max="300" inputmode="numeric" placeholder="No limit">
+            </div>
+          </div>
+          <fieldset class="field">
+            <legend>Language of the questions</legend>
+            <div class="seg">
+              <label><input type="radio" name="plang" value="ta" checked><span lang="ta">தமிழ்</span>&nbsp;Tamil</label>
+              <label><input type="radio" name="plang" value="en"><span>English</span></label>
+            </div>
+          </fieldset>
+        </div>
+
+        <div class="panel soft" id="paste-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Already have the paper in Word or a PDF?</h2>
+              <p class="help">Copy the whole paper and paste it here. We pick up the numbered questions, options and marks. Then check each question below and add the answers.</p>
+            </div>
+            <button type="button" class="btn" id="paste-toggle" aria-expanded="false" aria-controls="paste-body">Paste a paper</button>
+          </div>
+          <div id="paste-body" hidden>
+            <label for="ppastetext" class="sr-only">Pasted paper</label>
+            <textarea id="ppastetext" rows="9" spellcheck="false" placeholder="1. Which gas do plants take in?&#10;(a) oxygen (b) carbon dioxide (c) nitrogen (d) hydrogen&#10;2. The capital of Tamil Nadu is ______ . (1)"></textarea>
+            <div class="actions left"><button type="button" id="pfrompaste" class="btn primary">Turn it into questions</button></div>
+          </div>
+        </div>
+
+        <div id="pmsg" class="notice" role="status" tabindex="-1" hidden></div>
+
+        <h2 class="sub">Questions <span id="q-summary" class="muted"></span></h2>
+        <div id="pqs" class="pqs"></div>
+        <div class="add-q">
+          <span class="muted">Add a question:</span>
+          <button type="button" class="btn" data-add="blank">Fill in the blank</button>
+          <button type="button" class="btn" data-add="choose">Choose the answer</button>
+          <button type="button" class="btn" data-add="match">Match the following</button>
+          <button type="button" class="btn" data-add="short">Short answer</button>
+          <button type="button" class="btn" data-add="long">Long answer</button>
+        </div>
+
+        <section id="preview" class="panel" hidden aria-labelledby="preview-h">
+          <h2 id="preview-h">Preview</h2>
+          <p class="help">What the student will hear, plus the answers. The answers are only for you; students never hear them.</p>
+          <ol id="pview" class="pview" tabindex="-1"></ol>
+        </section>
+
+        <div class="savebar">
+          <button type="button" id="pdelete" class="link danger" hidden>Delete this paper</button>
+          <span class="spacer"></span>
+          <button type="button" id="pcheck" class="btn">Preview</button>
+          <button type="button" id="psave" class="btn primary">Save paper</button>
+        </div>
       </div>
-      <div id="pmsg" class="hint" role="alert"></div>
-      <ol id="pview" class="pview" tabindex="-1" aria-label="The paper as students will get it"></ol>
     </section>
 
-
-    <section class="card answers">
-      <h2>3 · Answer papers <small class="hint">submitted papers appear here; open one to read, replay or print it</small></h2>
-      <div class="answers-tools">
-        <label>Find a student <input id="find" type="search" placeholder="name or roll number" autocomplete="off"></label>
-        <label>Mark list for <select id="mlpaper"><option value="">all papers (totals only)</option></select></label>
-        <a id="marks-csv" class="btn" href="/api/marks.csv" download>Download mark list (spreadsheet)</a>
-        <span id="ml-msg" role="alert"></span>
-        <a id="export" class="btn" href="/api/export.zip">Back up all papers (ZIP)</a>
-        <button type="button" id="changepin" class="btn">Change teacher PIN</button>
+    <!-- ============================================================ 3. answer papers -->
+    <section id="view-results" role="tabpanel" aria-labelledby="tab-results" class="view" hidden>
+      <div class="view-head row">
+        <div>
+          <h1>Answer papers</h1>
+          <p class="lead">Every exam taken here. Open one to read the answers, hear the student's voice, give marks and print it.</p>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="btn" id="marks-open" aria-expanded="false" aria-controls="marks-box">Download marks</button>
+          <button type="button" class="btn" id="export">Save a backup copy</button>
+        </div>
       </div>
-      <p id="count" class="hint" aria-live="polite"></p>
-      <table>
-        <caption class="sr-only">Answer papers, submitted first</caption>
-        <thead><tr><th>Started</th><th>Student</th><th>Exam</th><th>Answered</th><th>Marks</th><th>Status</th><th>Paper</th><th><span class="sr-only">Delete</span></th></tr></thead>
-        <tbody id="rows"><tr><td colspan="8">Loading…</td></tr></tbody>
-      </table>
-      <p class="hint">* Blanks and choices, marked automatically and provisionally; the teacher confirms. Written answers are marked by the teacher.</p>
+
+      <div id="marks-box" class="panel soft" hidden>
+        <div class="grid-3 align-end">
+          <div class="field span-2">
+            <label for="mlpaper">Marks for</label>
+            <select id="mlpaper"><option value="">Every paper (one total for each student)</option></select>
+          </div>
+          <div class="field"><button type="button" id="marks-csv" class="btn primary wide">Download for Excel</button></div>
+        </div>
+        <p class="help">Opens in Excel, LibreOffice or Google Sheets. Choosing one paper gives a column for each question.</p>
+      </div>
+
+      <div class="toolbar">
+        <label for="find" class="sr-only">Find a student</label>
+        <input id="find" type="search" placeholder="Find a student by name or roll number" autocomplete="off">
+        <div class="seg small" id="filter">
+          <label><input type="radio" name="filter" value="all" checked><span>All</span></label>
+          <label><input type="radio" name="filter" value="mark"><span>To mark</span></label>
+          <label><input type="radio" name="filter" value="writing"><span>Still writing</span></label>
+        </div>
+      </div>
+      <p id="count" class="muted" aria-live="polite"></p>
+      <div class="table-wrap">
+        <table class="results">
+          <caption class="sr-only">Answer papers, newest first</caption>
+          <thead><tr><th>Student</th><th>Paper</th><th>Date</th><th>Status</th><th>Marks</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="help">Blanks and choices are marked by the app; you can change any mark on the paper. Written answers are marked by you.</p>
     </section>
   </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="dlg">
+    <form method="dialog">
+      <h2 id="dlg-h"></h2>
+      <div id="dlg-body"></div>
+      <div class="actions">
+        <button value="cancel" class="btn" id="dlg-cancel">Cancel</button>
+        <button value="ok" class="btn primary" id="dlg-ok">OK</button>
+      </div>
+    </form>
+  </dialog>
+
   <script type="module" src="/static/teacher.js"></script>
 </body>
 </html>

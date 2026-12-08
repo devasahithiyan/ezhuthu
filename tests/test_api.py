@@ -18,9 +18,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("PAPER_BUILDER", "1")  # in development: off in the product, tested here
     monkeypatch.delenv("WISPR_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN"):
+    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.setenv(k, "")  # set-but-empty: the app's .env loader must not fill them in tests
-    monkeypatch.setenv("DEMO_OPEN", "1")  # most tests use the open demo; the PIN tests below turn it off
     import importlib
     import app.main as m
     importlib.reload(m)
@@ -71,7 +70,7 @@ def test_full_session_verifies(client):
     ans[0] = u["sentences"]
     r = save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}], finished=True)
     assert r.status_code == 200 and r.json()["integrity"]["ok"]
-    assert "Audit check passed" in c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
+    assert "Answers verified" in c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
     assert save(c, sid, h, ans, []).status_code == 409  # submitted once only
 
 
@@ -82,7 +81,7 @@ def test_forged_words_fail_the_audit(client):
     ans[0] = ["teacher wrote this."]
     r = save(c, sid, h, ans, [{"type": "dictate", "q": 0, "u": "forged", "sentences": ["teacher wrote this."]}])
     assert not r.json()["integrity"]["ok"]
-    assert "Audit check FAILED" in c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
+    assert "Please check this paper" in c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
 
 
 def test_editing_answer_after_the_fact_fails(client):
@@ -162,7 +161,7 @@ def test_sheet_links_recording_to_sentence(client):
     ans[2] = u["sentences"]
     save(c, sid, h, ans, [{"type": "dictate", "q": 2, "u": u["uid"]}])
     page = c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
-    assert "/audio/e1-a.wav" in page and "1 of 1 sentences have a microphone recording" in page
+    assert "/audio/e1-a.wav" in page and "1 of 1 sentences have a voice recording" in page
 
 
 def test_malformed_events_never_500(client):
@@ -211,7 +210,7 @@ def test_unrecorded_sentences_are_marked(client):
     ans[0] = u["sentences"]
     save(c, sid, h, ans, [{"type": "dictate", "q": 0, "u": u["uid"]}])
     page = c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).text
-    assert "No recordings were kept" in page and "0 of 1 sentences" in page
+    assert "No voice recordings were kept" in page and "0 of 1 sentences" in page
 
 
 def test_exam_clock_starts_without_a_start_event(client):
@@ -223,24 +222,16 @@ def test_exam_clock_starts_without_a_start_event(client):
     assert c.get(f"/api/session/{sid}", headers=h).json()["seconds_left"] is not None
 
 
-def test_reads_need_key_or_teacher_pin(client, monkeypatch):
+def test_teacher_side_needs_no_pin(client):
     c, m = client
     sid, h = setup(c)
     u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
     save(c, sid, h, [u["sentences"]] + [[]] * (N_Q - 1), [{"type": "dictate", "q": 0, "u": u["uid"]}])
-    monkeypatch.setattr(m, "TEACHER_PIN", "4321")
-    assert c.get(f"/sheet/{sid}").status_code == 401
-    assert c.get(f"/sheet/{sid}", params={"pin": "4321"}).status_code == 401  # never via the URL
-    c.cookies.set("ezpin", "0000")
-    assert c.get(f"/sheet/{sid}").status_code == 401
-    c.cookies.set("ezpin", "4321")
     assert c.get(f"/sheet/{sid}").status_code == 200
-    c.cookies.clear()
-    assert c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).status_code == 200
-    assert c.get("/api/sessions").status_code == 401
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "4321"}).status_code == 200
-    assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "exam"}).status_code == 401
-    assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "practice"}).status_code == 200
+    assert c.get("/api/sessions").status_code == 200
+    assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "exam"}).status_code == 200
+    assert c.post("/api/teacher/pin", json={"pin": "246810"}).status_code in (404, 405)
+    assert "teacher_pin" not in c.get("/api/config").json()
 
 
 def test_chunked_body_over_limit_rejected(client):
@@ -275,23 +266,11 @@ def test_closed_tab_exam_is_finalised_when_time_is_over(client):
     assert row["finished"] and row["integrity"]
 
 
-def test_teacher_pin_cookie_works_for_sheets(client, monkeypatch):
-    c, m = client
-    sid, h = setup(c)
-    u = say(c, sid, h, "ஒரு வாக்கியம் இங்கே")
-    save(c, sid, h, [u["sentences"]] + [[]] * (N_Q - 1), [{"type": "dictate", "q": 0, "u": u["uid"]}])
-    monkeypatch.setattr(m, "TEACHER_PIN", "4321")
-    c.cookies.set("ezpin", "4321")
-    assert c.get(f"/sheet/{sid}").status_code == 200
-
 
 def test_session_setup_is_rate_limited_per_address(client, monkeypatch):
     c, m = client
     m.SETUPS["testclient"] = [time.time()] * 120
     assert c.post("/api/setup", json={"paper_id": "class10_science"}).status_code == 429
-    monkeypatch.setattr(m, "TEACHER_PIN", "4321")  # a teacher with the PIN is never blocked
-    r = c.post("/api/setup", json={"paper_id": "class10_science"}, headers={"X-Teacher-Pin": "4321"})
-    assert r.status_code == 200
 
 
 def test_client_log_is_written(client):
@@ -426,7 +405,7 @@ def test_mac_voice_listing(monkeypatch):
 def test_paper_builder_can_be_switched_off(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("PAPER_BUILDER", "0")
-    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN"):
+    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.setenv(k, "")
     import importlib
     import app.main as m
@@ -604,42 +583,8 @@ def test_backup_zip_has_every_paper_and_no_session_keys(client, monkeypatch):
     assert any(n.endswith("session.json") for n in names) and any(n.endswith("utterances.jsonl") for n in names)
     blob = b"".join(z.read(n) for n in names)
     assert b"token_hash" not in blob and h["X-Session-Token"].encode() not in blob
-    monkeypatch.setattr(m, "TEACHER_PIN", "4321")
-    assert c.get("/api/export.zip").status_code == 401
-    assert c.get("/api/export.zip", headers={"X-Teacher-Pin": "4321"}).status_code == 200
 
 
-def test_school_install_is_locked_until_a_teacher_creates_a_pin(client, monkeypatch):
-    c, m = client
-    monkeypatch.setattr(m, "DEMO_OPEN", False)
-    sid, h = setup(c)  # practice is open to anyone
-    u = say(c, sid, h, "Oxygen")
-    save(c, sid, h, [u["sentences"]] + [[]] * (N_Q - 1), [{"type": "dictate", "q": 0, "u": u["uid"]}])
-    for path in ("/api/sessions", "/api/export.zip", f"/sheet/{sid}"):
-        assert c.get(path).status_code == 401, path
-    assert c.get(f"/sheet/{sid}", params={"k": h["X-Session-Token"]}).status_code == 200  # the student's own key
-    assert c.post("/api/setup", json={"paper_id": "class10_science", "mode": "exam"}).status_code == 401
-    assert c.post("/api/teacher/pin", json={"pin": "123"}).status_code == 400  # too short
-    assert c.post("/api/teacher/pin", json={"pin": "20262026"}).status_code == 200
-    assert c.get("/api/config").json()["teacher_pin"] is True
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "20262026"}).status_code == 200
-    assert "20262026" not in (m.pin_file()).read_text()  # stored hashed
-    # changing it needs the current PIN
-    assert c.post("/api/teacher/pin", json={"pin": "77889900"}).status_code == 401
-    assert c.post("/api/teacher/pin", json={"pin": "77889900", "current": "20262026"}).status_code == 200
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "77889900"}).status_code == 200
-
-
-def test_wrong_pins_lock_the_address_out(client, monkeypatch):
-    c, m = client
-    monkeypatch.setattr(m, "DEMO_OPEN", False)
-    c.post("/api/teacher/pin", json={"pin": "20262026"})
-    for i in range(5):
-        assert c.get("/api/sessions", headers={"X-Teacher-Pin": f"11111{i}"}).status_code == 401
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "111119"}).status_code == 429
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "20262026"}).status_code == 429  # even the right one, for now
-    m.PIN_FAILS.clear()
-    assert c.get("/api/sessions", headers={"X-Teacher-Pin": "20262026"}).status_code == 200
 
 
 def test_find_a_student_among_all_papers_and_delete_one(client):
@@ -677,9 +622,9 @@ def test_flag_on_a_blank_is_an_answer_unless_it_names_the_question(client, text,
     assert got == is_cmd
 
 
-def _locked_client(tmp_path, monkeypatch):
+def _plain_client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "TEACHER_PIN", "DEMO_OPEN"):
+    for k in ("GROQ_API_KEY", "WISPR_API_KEY", "ANTHROPIC_API_KEY", "PAPER_BUILDER"):
         monkeypatch.setenv(k, "")
     import importlib
     import app.main as m
@@ -688,35 +633,6 @@ def _locked_client(tmp_path, monkeypatch):
     return TestClient(m.app), m
 
 
-def test_pin_is_digits_and_cookie_is_decoded(tmp_path, monkeypatch):
-    c, m = _locked_client(tmp_path, monkeypatch)
-    assert c.post("/api/teacher/pin", json={"pin": "ab cd#12"}).status_code == 400
-    assert c.post("/api/teacher/pin", json={"pin": "௧௨௩௪௫௬"}).status_code == 400  # Tamil digits
-    assert c.post("/api/teacher/pin", json={"pin": "12345"}).status_code == 400
-    assert c.post("/api/teacher/pin", json={"pin": "246810"}).status_code == 200
-    assert c.post("/api/teacher/pin", json={"pin": "135791"}).status_code in (401, 409)  # needs the current one
-    assert c.get("/api/sessions", headers={"Cookie": "ezpin=246810"}).status_code == 200
-
-
-def test_lockout_counts_every_address(tmp_path, monkeypatch):
-    c, m = _locked_client(tmp_path, monkeypatch)
-    c.post("/api/teacher/pin", json={"pin": "246810"})
-    for i in range(m.PIN_MAX_ALL):
-        m.CLIENT.set(f"9.9.9.{i}")  # a client pretending to be many addresses
-        with pytest.raises(m.HTTPException):
-            m.require_teacher("000000")
-    m.CLIENT.set("1.2.3.4")
-    with pytest.raises(m.HTTPException) as e:
-        m.require_teacher("246810")
-    assert e.value.status_code == 429
-    m.CLIENT.set("127.0.0.1")  # the teacher at the computer running Ezhuthu is not locked out by others
-    m.require_teacher("246810")
-    for _ in range(m.PIN_MAX_FAILS):
-        with pytest.raises(m.HTTPException):
-            m.require_teacher("000000")
-    with pytest.raises(m.HTTPException) as e:  # but has its own 5 tries
-        m.require_teacher("246810")
-    assert e.value.status_code == 429
 
 
 def test_build_preview_save_edit_delete(client):
@@ -773,32 +689,29 @@ def test_no_answer_oracle_for_blanks(client):
 
 
 def test_marks_hidden_from_the_student_until_submitted(tmp_path, monkeypatch):
-    c, m = _locked_client(tmp_path, monkeypatch)
-    c.post("/api/teacher/pin", json={"pin": "246810"})
-    h = {"X-Teacher-Pin": "246810"}
-    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "practice"}, headers=h).json()
+    c, m = _plain_client(tmp_path, monkeypatch)
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "practice"}).json()
     k = ses["token"]
     body = {"id": ses["id"], "paper_id": "class10_science", "answers": [["oxygen"], [], [], []], "events": [], "q": 0}
     c.post("/api/session", json=body, headers={"X-Session-Token": k})
     sheet = c.get(f"/sheet/{ses['id']}", params={"k": k}).text
-    assert "✓" not in sheet and "Objective questions" not in sheet
+    assert "✓" not in sheet and "Marked by the app" not in sheet
     assert c.get(f"/api/session/{ses['id']}/file/answer_sheet.txt", params={"k": k}).status_code in (403, 404)
-    assert "Objective" in c.get(f"/sheet/{ses['id']}", headers={"Cookie": "ezpin=246810"}).text  # the teacher sees them
+    assert "✓" not in c.get(f"/sheet/{ses['id']}").text  # not even on the teacher's view while the exam is open
 
 
 def test_practice_is_not_an_answer_oracle(tmp_path, monkeypatch):
     # round 31: anyone can start a practice session; a forged "finished" sheet must not show marks
-    c, m = _locked_client(tmp_path, monkeypatch)
-    c.post("/api/teacher/pin", json={"pin": "246810"})
+    c, m = _plain_client(tmp_path, monkeypatch)
     ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "practice"}).json()
     k = ses["token"]
     body = {"id": ses["id"], "paper_id": "class10_science", "answers": [["Oxygen."], ["acid"], [], []],
             "events": [], "q": 0, "finished": True}
     c.post("/api/session", json=body, headers={"X-Session-Token": k})
     sheet = c.get(f"/sheet/{ses['id']}", params={"k": k}).text
-    assert "✓" not in sheet and "Objective questions" not in sheet
+    assert "✓" not in sheet and "Marked by the app" not in sheet
     assert c.get(f"/api/session/{ses['id']}/file/answer_sheet.txt", params={"k": k}).status_code == 403
-    assert not m.marks_visible(ses["id"], None)
+    assert not m.marks_visible(ses["id"])
 
 
 def test_blank_reply_never_depends_on_the_right_answer_with_ai(client, monkeypatch):
@@ -874,12 +787,6 @@ def test_dictation_and_paste_fill_the_form(client):
     assert t["questions"][0]["options"] == ["அமிலம்", "காரம்", "உப்பு"] and t["questions"][0]["correct"] == 0
 
 
-def test_form_routes_need_the_pin(tmp_path, monkeypatch):
-    c, m = _locked_client(tmp_path, monkeypatch)
-    c.post("/api/teacher/pin", json={"pin": "246810"})
-    assert c.post("/api/papers/parse", json={"text": "1. Q"}).status_code == 401
-    assert c.post("/api/papers", json={"title": "T", "questions": FORM}).status_code == 401
-
 
 def _finished(c, student="Kavin"):
     ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "student": student}).json()
@@ -917,13 +824,10 @@ def test_teacher_marks_written_answers_and_gets_a_mark_list(client):
     assert r["to_mark"] == 1
 
 
-def test_students_cannot_mark_or_download_marks(tmp_path, monkeypatch):
-    c, m = _locked_client(tmp_path, monkeypatch)
-    c.post("/api/teacher/pin", json={"pin": "246810"})
-    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "exam"},
-                 headers={"X-Teacher-Pin": "246810"}).json()
-    assert c.post(f"/api/session/{ses['id']}/grades", json={"marks": {"0": 1}}).status_code == 401
-    assert c.get("/api/marks.csv").status_code == 401
+def test_no_marking_while_the_exam_is_open(tmp_path, monkeypatch):
+    c, m = _plain_client(tmp_path, monkeypatch)
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "exam"}).json()
+    assert c.post(f"/api/session/{ses['id']}/grades", json={"marks": {"0": 1}}).status_code == 409
     assert 'class="give-in"' not in c.get(f"/sheet/{ses['id']}", params={"k": ses["token"]}).text
 
 
@@ -952,11 +856,8 @@ def test_whole_class_with_one_time_join_codes(client):
     assert c.delete("/api/classes/class-10-a").status_code == 200
 
 
-def test_join_is_rate_limited_and_class_routes_need_the_pin(tmp_path, monkeypatch):
-    c, m = _locked_client(tmp_path, monkeypatch)
-    c.post("/api/teacher/pin", json={"pin": "246810"})
-    assert c.post("/api/classes", json={"name": "X", "students": ["a"]}).status_code == 401
-    assert c.post("/api/class-start", json={"paper_id": "class10_science", "students": ["a"]}).status_code == 401
+def test_join_is_rate_limited(tmp_path, monkeypatch):
+    c, m = _plain_client(tmp_path, monkeypatch)
     codes = [c.post("/api/join", json={"code": "ABCD-EFGH"}).status_code for _ in range(65)]
     assert codes[0] == 404 and codes[-1] == 429
 

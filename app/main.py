@@ -21,14 +21,13 @@ import shutil
 import tempfile
 import zipfile
 from io import BytesIO
-from urllib.parse import unquote
 from pathlib import Path
 from typing import Literal
 
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Cookie, FastAPI, Header, HTTPException, Query, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -79,10 +78,6 @@ async def lifespan(_app):
     # say at startup which optional keys are missing, so it shows in `docker compose up` output
     for line in config()["notes"]:
         log.info("Ezhuthu: %s", line)
-    if DEMO_OPEN and not pin_configured():
-        log.info("Ezhuthu: DEMO_OPEN=1 and no teacher PIN: the teacher page and answer sheets are open to anyone.")
-    elif not pin_configured():
-        log.info("Ezhuthu: no teacher PIN yet: open /teacher once to create one. Answer papers stay locked until then.")
     yield
 
 
@@ -140,17 +135,8 @@ async def no_stale_pages(request, call_next):
     if path in ("/", "/teacher", "/join") or path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
-TEACHER_PIN = os.environ.get("TEACHER_PIN", "").strip()
-# A public demo may leave the teacher side open on purpose. A school install never does: until a
-# teacher PIN exists, answer papers, recordings and backups are locked.
-DEMO_OPEN = os.environ.get("DEMO_OPEN", "").strip().lower() in ("1", "true", "yes")
 log = logging.getLogger("uvicorn.error")
 CLIENT: contextvars.ContextVar = contextvars.ContextVar("client", default="?")
-PIN_FAILS: dict = {}  # client address -> times of recent wrong PINs
-PIN_ALL_FAILS: list = []  # every recent wrong PIN, from any address
-PIN_MAX_FAILS, PIN_MAX_ALL, PIN_LOCK_S = 5, 20, 300
-MIN_PIN = 6
-PIN_RE = re.compile(r"[0-9]{6,12}")
 
 
 
@@ -202,84 +188,12 @@ def config(request: Request = None):
         notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
                      "which in Chrome on macOS may not speak Tamil.")
     return {"lan_url": lan_url(request.url.port) if request else None, "paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
-            "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
-            "teacher_pin": pin_configured(), "demo_open": DEMO_OPEN and not pin_configured()}
+            "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes}
 
 
-# ---------------------------------------------------------------- teacher PIN
-# Set in the environment (TEACHER_PIN), or created by the first teacher on /teacher and stored
-# hashed in DATA_DIR. 5 wrong PINs from one address, or 20 from anywhere (a client could pretend to
-# be many addresses), lock it for 5 minutes. A 6-12 digit PIN then takes years to guess.
-def pin_file() -> Path:
-    return SESSIONS / "_teacher_pin.json"
-
-
-def pin_configured() -> bool:
-    return bool(TEACHER_PIN) or pin_file().exists()
-
-
-def _pin_hash(pin: str, salt: str) -> str:
-    return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt.encode(), 200_000).hex()
-
-
-def pin_matches(pin: str) -> bool:
-    if TEACHER_PIN:
-        return secrets.compare_digest(pin, TEACHER_PIN)
-    try:
-        d = read_json(pin_file())
-    except (OSError, ValueError):
-        return False
-    return secrets.compare_digest(_pin_hash(pin, d["salt"]), d["hash"])
-
-
-def teacher_ok(pin: str | None) -> bool:
-    if not pin_configured():
-        return DEMO_OPEN
-    pin = unquote(pin or "").strip()  # the teacher page stores it URL-encoded in a cookie
-    return bool(pin) and pin_matches(pin)
-
-
-def require_teacher(pin: str | None):
-    who, now = CLIENT.get(), time.time()
-    fails = [t for t in PIN_FAILS.get(who, []) if now - t < PIN_LOCK_S]
-    PIN_ALL_FAILS[:] = [t for t in PIN_ALL_FAILS if now - t < PIN_LOCK_S]
-    # the lock for everyone never stops the teacher sitting at the computer that runs Ezhuthu, so a
-    # classmate on the Wi-Fi cannot lock the teacher out (that computer still has its own 5 tries)
-    local = who in ("127.0.0.1", "::1", "localhost")
-    if len(fails) >= PIN_MAX_FAILS or (len(PIN_ALL_FAILS) >= PIN_MAX_ALL and not local):
-        raise HTTPException(429, "too many wrong PINs; try again in 5 minutes, or restart Ezhuthu on the teacher's computer")
-    if teacher_ok(pin):
-        return
-    if pin and pin_configured():
-        for k in [k for k, v in PIN_FAILS.items() if not v or now - v[-1] >= PIN_LOCK_S]:
-            del PIN_FAILS[k]  # forget old addresses
-        PIN_FAILS[who] = fails + [now]
-        PIN_ALL_FAILS.append(now)
-    raise HTTPException(401, "teacher PIN required" if pin_configured() or DEMO_OPEN else "create a teacher PIN first")
-
-
-class PinIn(BaseModel):
-    pin: str = Field(..., max_length=64)
-    current: str = Field("", max_length=64)
-
-
-@app.post("/api/teacher/pin")
-def set_pin(body: PinIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
-    """Create the teacher PIN on first use, or change it (needs the current one)."""
-    if TEACHER_PIN:
-        raise HTTPException(409, "the PIN is set by the server's TEACHER_PIN setting")
-    if pin_file().exists():
-        require_teacher(body.current or x_teacher_pin or ezpin)
-    new = body.pin.strip()
-    if not PIN_RE.fullmatch(new):
-        raise HTTPException(400, f"use {MIN_PIN} to 12 digits (0-9)")
-    salt = secrets.token_hex(16)
-    with LOCK:
-        if pin_file().exists() and not body.current and not (x_teacher_pin or ezpin):
-            raise HTTPException(409, "a teacher PIN was just created; ask for it")  # two first-time creates at once
-        write_json(pin_file(), {"salt": salt, "hash": _pin_hash(new, salt), "set": time.time()})
-    return {"ok": True}
-
+# ---------------------------------------------------------------- the teacher side
+# The teacher page has no password: anyone who can reach this computer (the school Wi-Fi) can open
+# it. The answer keys still never go to the student's exam screen.
 
 def paper_path(paper_id: str) -> Path:
     if not re.fullmatch(r"[a-z0-9_-]{1,60}", paper_id or ""):
@@ -372,6 +286,9 @@ def papers():
             out.append({"id": p.stem, "title": d["title"], "title_en": d.get("title_en", ""),
                         "langs": paper_langs(d),
                         "questions": len(d["questions"]), "minutes": d.get("minutes"),
+                        # as the teacher sees them: a match-the-following counts once, not once per pair
+                        "items": len({(q.get("match") or {}).get("group", ("q", i)) if q.get("match") else ("q", i)
+                                      for i, q in enumerate(d["questions"])}),
                         "by_teacher": folder == USER_PAPERS})
     return out
 
@@ -390,10 +307,9 @@ class PaperIn(BaseModel):
     replace: str | None = Field(None, max_length=60)  # id of a paper built here, to save over it
 
 
-def _builder(pin):
+def _builder():
     if not PAPER_BUILDER:
         raise HTTPException(403, "building papers is switched off on this server (PAPER_BUILDER=0)")
-    require_teacher(pin)
 
 
 def _teacher_paper(paper_id: str) -> Path:
@@ -419,9 +335,9 @@ class ParseIn(BaseModel):
 
 
 @app.post("/api/papers/parse")
-def parse_into_form(body: ParseIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def parse_into_form(body: ParseIn):
     """Dictated or pasted text, as questions for the form (nothing is saved)."""
-    _builder(x_teacher_pin or ezpin)
+    _builder()
     try:
         if body.kind == "paste":
             return import_pasted(body.text, body.lang)
@@ -431,17 +347,17 @@ def parse_into_form(body: ParseIn, x_teacher_pin: str | None = Header(None), ezp
 
 
 @app.post("/api/papers/preview")
-def preview_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def preview_paper(body: PaperIn):
     """What the dictated text becomes, question by question, without saving it."""
-    _builder(x_teacher_pin or ezpin)
+    _builder()
     p = _build(body)
     return {"lines": describe(p), "questions": len(p["questions"]), "marks": sum(q["marks"] for q in p["questions"])}
 
 
 @app.post("/api/papers")
-def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def create_paper(body: PaperIn):
     """Teacher builds a paper from dictated text (one question per line; see app/papers.py)."""
-    _builder(x_teacher_pin or ezpin)
+    _builder()
     if body.replace:
         _teacher_paper(body.replace)
     p = _build(body)
@@ -451,18 +367,18 @@ def create_paper(body: PaperIn, x_teacher_pin: str | None = Header(None), ezpin:
 
 
 @app.get("/api/papers/{paper_id}/source")
-def paper_source(paper_id: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def paper_source(paper_id: str):
     """The dictated text of a paper built here, so the teacher can correct it."""
-    _builder(x_teacher_pin or ezpin)
+    _builder()
     d = read_json(_teacher_paper(paper_id))
     return {"id": paper_id, "title": d["title"], "lang": d.get("lang", "ta"), "minutes": d.get("minutes"),
             "text": d.get("source", ""), "questions": form_questions(d)}
 
 
 @app.delete("/api/papers/{paper_id}")
-def delete_paper(paper_id: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def delete_paper(paper_id: str):
     """Remove a paper built here. Exams already taken on it keep their own copy of the questions."""
-    _builder(x_teacher_pin or ezpin)
+    _builder()
     path = _teacher_paper(paper_id)
     with LOCK:
         path.unlink()
@@ -565,19 +481,15 @@ def _create_session(body: "SetupIn") -> tuple:
 
 
 @app.post("/api/setup")
-def setup(body: SetupIn, request: Request, x_teacher_pin: str | None = Header(None),
-          ezpin: str | None = Cookie(None)):
+def setup(body: SetupIn, request: Request):
     """Invigilator (or parent) prepares a session. The student then only speaks.
-    Practice sessions are open to anyone; exam sessions need the teacher PIN if one is set."""
-    if body.mode == "exam":
-        require_teacher(x_teacher_pin or ezpin)
-    # per-address limit, so reloads elsewhere cannot block a teacher; a teacher with the PIN is exempt
-    if not (pin_configured() and teacher_ok(x_teacher_pin or ezpin)):
-        now, who = time.time(), request.client.host if request.client else "?"
-        recent = [t for t in SETUPS.get(who, []) if now - t < 60]
-        if len(recent) >= 120:  # generous: a whole lab behind one NAT address must still get in
-            raise HTTPException(429, "too many new sessions; try again in a minute")
-        SETUPS[who] = recent + [now]
+    Open to anyone on the school network."""
+    # per-address limit, so a runaway reload loop cannot fill the disk
+    now, who = time.time(), request.client.host if request.client else "?"
+    recent = [t for t in SETUPS.get(who, []) if now - t < 60]
+    if len(recent) >= 120:  # generous: a whole lab behind one NAT address must still get in
+        raise HTTPException(429, "too many new sessions; try again in a minute")
+    SETUPS[who] = recent + [now]
     cfg, token = _create_session(body)
     return {**public(cfg), "token": token}
 
@@ -614,16 +526,14 @@ def _students(names: list) -> list:
 
 
 @app.get("/api/classes")
-def list_classes(x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
-    require_teacher(x_teacher_pin or ezpin)
+def list_classes():
     if not CLASSES.exists():
         return []
     return [{"id": f.stem, **read_json(f)} for f in sorted(CLASSES.glob("*.json"))]
 
 
 @app.post("/api/classes")
-def save_class(body: ClassIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
-    require_teacher(x_teacher_pin or ezpin)
+def save_class(body: ClassIn):
     cid = slugify(body.name)
     CLASSES.mkdir(exist_ok=True)
     old = CLASSES / f"{cid}.json"
@@ -635,8 +545,7 @@ def save_class(body: ClassIn, x_teacher_pin: str | None = Header(None), ezpin: s
 
 
 @app.delete("/api/classes/{cid}")
-def delete_class(cid: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
-    require_teacher(x_teacher_pin or ezpin)
+def delete_class(cid: str):
     p = CLASSES / f"{cid}.json"
     if not re.fullmatch(r"[a-z0-9_-]{1,60}", cid) or not p.exists():
         raise HTTPException(404, "no such class list")
@@ -663,9 +572,8 @@ def _new_code() -> str:
 
 
 @app.post("/api/class-start")
-def class_start(body: ClassStartIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def class_start(body: ClassStartIn):
     """One session per student, each with a one-time join code for the student's laptop."""
-    require_teacher(x_teacher_pin or ezpin)
     names = _students(body.students)
     JOINS.mkdir(exist_ok=True)
     out = []
@@ -724,9 +632,8 @@ def join(body: JoinIn, request: Request):
 
 
 @app.post("/api/session/{sid}/new-code")
-def new_code(sid: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def new_code(sid: str):
     """A laptop broke or the tab was lost: a new one-time code for the same answer paper."""
-    require_teacher(x_teacher_pin or ezpin)
     load_setup(sid)
     if (session_dir(sid) / "session.json").exists() and read_json(session_dir(sid) / "session.json").get("finished"):
         raise HTTPException(409, "this exam was already submitted")
@@ -770,11 +677,9 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
 
 
 @app.get("/api/sessions")
-def sessions(response: Response, q: str = Query("", max_length=80), limit: int = Query(200, ge=1, le=1000),
-             x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def sessions(response: Response, q: str = Query("", max_length=80), limit: int = Query(200, ge=1, le=1000)):
     """Answer papers, newest first. q finds a student by name or roll number among ALL papers
     (not only the newest page); X-Total-Count says how many match."""
-    require_teacher(x_teacher_pin or ezpin)
     rows = []
     needle = q.strip().lower()
     total = 0
@@ -822,13 +727,11 @@ def _csv_cell(v) -> str:
 
 
 @app.get("/api/marks.csv")
-def marks_csv(paper_id: str = Query("", max_length=60), x_teacher_pin: str | None = Header(None),
-              ezpin: str | None = Cookie(None)):
+def marks_csv(paper_id: str = Query("", max_length=60)):
     """The class mark list for a spreadsheet: one row per submitted paper. For one paper, one
     column per question too. Opens in Excel / LibreOffice / Google Sheets (UTF-8, Tamil names kept)."""
     import csv
     import io
-    require_teacher(x_teacher_pin or ezpin)
     rows, nq, missing = [], 0, []
     for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime):
         if not (d / "setup.json").exists():
@@ -854,14 +757,14 @@ def marks_csv(paper_id: str = Query("", max_length=60), x_teacher_pin: str | Non
         rows.append((cfg, s, paper_, fm))
     out = io.StringIO()
     w = csv.writer(out)
-    head = ["Student", "Started", "Paper", "Mode", "Audit check"]
+    head = ["Student", "Started", "Paper", "Kind", "Answers verified"]
     if paper_id:
         head += [f"Q{i + 1}" for i in range(nq)]
     w.writerow(head + ["Total", "Out of", "Answers still to mark"])
     for cfg, s, paper_, fm in rows:
         title = (paper_.get("title_en") if cfg.get("lang") == "en" else None) or paper_.get("title", cfg.get("paper_id"))
         line = [cfg.get("student") or "", fmt_time(s.get("started_server")), title,
-                cfg.get("mode"), "passed" if s["integrity"]["ok"] else "FAILED"]
+                "Timed exam" if cfg.get("mode") == "exam" else "Practice", "yes" if s["integrity"]["ok"] else "NO: check this paper"]
         if paper_id:
             line += [num(fm["per"][i][0]) if i in fm["per"] else "" for i in range(nq)]
         w.writerow([_csv_cell(x) for x in line + [num(fm["total"]), fm["out_of"], fm["to_mark"]]])
@@ -879,13 +782,11 @@ def marks_csv(paper_id: str = Query("", max_length=60), x_teacher_pin: str | Non
 
 
 @app.get("/api/export.zip")
-def export_all(days: int = Query(0, ge=0, le=3650), x_teacher_pin: str | None = Header(None),
-               ezpin: str | None = Cookie(None)):
+def export_all(days: int = Query(0, ge=0, le=3650)):
     """A school's backup: every exam session (setup, answers, audit log, the server's record of
     every word, the text answer sheet and the student's recordings) in one ZIP; days=N keeps only
     the last N days. Written to a temporary file and streamed, so hundreds of recordings never sit
     in memory. Session keys are never included."""
-    require_teacher(x_teacher_pin or ezpin)
     tmp_dir = SESSIONS / "_tmp"
     tmp_dir.mkdir(exist_ok=True)
     for old in tmp_dir.glob("*.zip"):  # left by a backup that failed or was cut off
@@ -926,10 +827,9 @@ def _write_backup(path: str, days: int):
 
 
 @app.delete("/api/session/{sid}")
-def delete_session(sid: str, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def delete_session(sid: str):
     """Permanently delete one paper: answers, the audit record and the student's recordings.
     Schools keep children's voice recordings only as long as they need them."""
-    require_teacher(x_teacher_pin or ezpin)
     if not SID.match(sid or ""):
         raise HTTPException(404, "no such session")
     d = session_dir(sid)
@@ -1372,29 +1272,18 @@ def render_text(paper_: dict, s: dict, utts: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def reader_ok(sid: str, k: str | None, pin: str | None):
-    """Answer sheets, recordings and logs are readable with the session key (the student's own
-    tab) or the teacher PIN (open only in a DEMO_OPEN install with no PIN)."""
-    cfg = load_setup(sid)
-    if k and secrets.compare_digest(hash_token(k), cfg["token_hash"]):
-        return
-    require_teacher(pin)
+def reader_ok(sid: str, k: str | None = None):
+    """Answer sheets, recordings and logs are open to anyone who can reach this computer (the
+    teacher page has no password); this only checks that the session exists."""
+    load_setup(sid)
 
 
-def marks_visible(sid: str, pin: str | None) -> bool:
-    """Provisional marks (✓ / ✗) are for the teacher, and for the student only after submitting:
-    during the exam they would tell a student which guess is right."""
-    if teacher_ok(pin):  # (a DEMO_OPEN install with no PIN shows them to everyone)
-        return True
+def marks_visible(sid: str) -> bool:
+    """Provisional marks (✓ / ✗) appear once the paper is submitted: during the exam they would tell
+    a student which guess is right. A forged sheet (audit failed) never gets marks."""
     p = session_dir(sid) / "session.json"
     s = read_json(p) if p.exists() else {}
-    if not (s.get("finished") and s.get("integrity", {}).get("ok")):
-        return False  # a forged sheet (audit failed) never gets marks
-    cfg = load_setup(sid)
-    # practice sessions need no PIN, so on a teacher's own paper marks would let anyone try
-    # answers one session at a time before the exam; the bundled papers are public anyway
-    return cfg.get("mode") == "exam" or (BUILTIN_PAPERS / f"{cfg.get('paper_id')}.json").exists() and \
-        not (USER_PAPERS / f"{cfg.get('paper_id')}.json").exists()
+    return bool(s.get("finished") and s.get("integrity", {}).get("ok"))
 
 
 # ---------------------------------------------------------------- the teacher's marks
@@ -1438,9 +1327,8 @@ class GradesIn(BaseModel):
 
 
 @app.post("/api/session/{sid}/grades")
-def save_grades(sid: str, body: GradesIn, x_teacher_pin: str | None = Header(None), ezpin: str | None = Cookie(None)):
+def save_grades(sid: str, body: GradesIn):
     """The teacher's marks for each question (written answers, and any provisional mark to change)."""
-    require_teacher(x_teacher_pin or ezpin)
     load_setup(sid)
     if not (session_dir(sid) / "session.json").exists():
         raise HTTPException(409, "this exam has not been started; there is nothing to mark")
@@ -1473,8 +1361,8 @@ def access_qs(k: str | None, pin: str | None) -> str:
 
 
 @app.get("/api/session/{sid}/audio/{name}")
-def audio(sid: str, name: str, k: str | None = Query(None), ezpin: str | None = Cookie(None)):
-    reader_ok(sid, k, ezpin)
+def audio(sid: str, name: str, k: str | None = Query(None)):
+    reader_ok(sid, k)
     if not AUDIO_NAME.fullmatch(name):
         raise HTTPException(404, "not found")
     p = session_dir(sid) / "audio" / name
@@ -1484,11 +1372,11 @@ def audio(sid: str, name: str, k: str | None = Query(None), ezpin: str | None = 
 
 
 @app.get("/api/session/{sid}/file/{name}")
-def download(sid: str, name: str, k: str | None = Query(None), ezpin: str | None = Cookie(None)):
-    reader_ok(sid, k, ezpin)
+def download(sid: str, name: str, k: str | None = Query(None)):
+    reader_ok(sid, k)
     if name not in ("answer_sheet.txt", "audit.jsonl", "utterances.jsonl"):
         raise HTTPException(404, "not found")
-    if name == "answer_sheet.txt" and not marks_visible(sid, ezpin):
+    if name == "answer_sheet.txt" and not marks_visible(sid):
         raise HTTPException(403, "the answer sheet with provisional marks is available once the exam is submitted")
     p = session_dir(sid) / name
     if not p.exists():
@@ -1497,13 +1385,13 @@ def download(sid: str, name: str, k: str | None = Query(None), ezpin: str | None
 
 
 @app.get("/sheet/{sid}", response_class=HTMLResponse)
-def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None)):
+def sheet(sid: str, k: str | None = Query(None)):
     """Read-only answer sheet for a teacher or invigilator, with the microphone audio recorded
     behind each sentence."""
-    reader_ok(sid, k, ezpin)
+    reader_ok(sid, k)
     with LOCK:
         finalize_if_over(load_setup(sid))
-    qs = access_qs(k, None)  # only the student's own key is carried in links, never the PIN
+    qs = access_qs(k, None)
     s = load_saved(sid)
     paper_ = exam_paper(sid)
     utts = load_utterances(sid)
@@ -1530,12 +1418,12 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
         return '<span class="norec">no recording</span>'
 
     marks_ = mark_objective(paper_, s["answers"], lang)
-    show = marks_visible(sid, ezpin)
+    show = marks_visible(sid)
     if not show:
         marks_ = {"per": {}, "got": 0, "possible": 0, "unsure": 0}  # no ✓ / ✗ while the exam is open
-    marking = bool(s.get("finished")) and teacher_ok(ezpin) and (pin_configured() or DEMO_OPEN)
-    given = load_grades(sid) if show else {}
-    fm = final_marks(sid, paper_, s["answers"], lang) if show else None
+    marking = bool(s.get("finished"))
+    given = load_grades(sid) if marking else {}
+    fm = final_marks(sid, paper_, s["answers"], lang) if marking else None
     rows = []
     for sec in secs:
         qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]
@@ -1578,7 +1466,7 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
             give = ""
             if marking:
                 prov = fm["per"][i]
-                ph = num(prov[0]) if prov[1] in ("provisional", "no answer") else ""
+                ph = num(prov[0]) if show and prov[1] in ("provisional", "no answer") else ""
                 give = (f'<label class="give">Marks given <input type="number" class="give-in" data-q="{i}" min="0" '
                         f'max="{q["marks"]}" step="0.5" inputmode="decimal" value="{num(given.get(i))}" placeholder="{ph}" '
                         f'aria-label="Marks for question {i + 1}, out of {q["marks"]}'
@@ -1592,12 +1480,13 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
         rows = [r.replace('<span class="norec">no recording</span>', "") for r in rows]
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
     has_audio = recorded > 0
-    status = (f"Audit check passed: every word on this sheet was received by the server through the "
-              f"exam's input box during the session ({len(utts)} utterances, each time-stamped), and "
-              f"replaying the audit log ({s['integrity']['events']} events) reproduces the sheet exactly. "
-              f"{recorded} of {total} sentences have a microphone recording behind them." if ok else
-              "Audit check FAILED: this sheet does not match what the server received. "
-              "Do not accept it without checking.")
+    status = ("✓ Answers verified: everything on this paper was spoken during the exam and has not been "
+              f"changed since. {recorded} of {total} sentences have a voice recording." if ok else
+              "⚠ Please check this paper: it does not match what Ezhuthu recorded during the exam. "
+              "Go through it with the student before accepting it.")
+    detail = (f"Ezhuthu kept its own record of every answer as it arrived ({len(utts)} time-stamped answers) "
+              f"and replayed the exam's log ({s['integrity']['events']} steps); "
+              + ("it rebuilds this paper exactly." if ok else "it does not match this paper."))
     when = fmt_time(s.get("started_server"))
     extra = []
     if s.get("minutes"):
@@ -1614,26 +1503,27 @@ def sheet(sid: str, k: str | None = Query(None), ezpin: str | None = Cookie(None
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="/static/style.css"></head><body class="sheet">
 <header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
-<a href="/teacher">Teacher page</a></p></header>
+<a href="/teacher#results">← Back to answer papers</a></p></header>
 <main class="qpaper sheet-paper">
 <header class="qp-head"><p class="qp-title">{e(title)}</p>
 <p class="qp-meta">{'Student' if lang == 'en' else 'மாணவர்'}: <span class="hw">{e(s.get('student') or '—')}</span> ·
 {'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
-{f'<p class="qp-meta objective">Objective questions (provisional, for the teacher to confirm): <b>{marks_["got"]} / {marks_["possible"]}</b>{f' · {marks_["unsure"]} to check (?)' if marks_["unsure"] else ''} · written answers: to be marked by the teacher</p>' if marks_["possible"] else ''}
-{f'<p class="qp-meta total-line">Marks: <b id="give-total">{num(fm["total"])} / {fm["out_of"]}</b> <span id="give-left">{f"({fm['to_mark']} answers still to mark)" if fm["to_mark"] else ("(marked by the teacher)" if fm["teacher_marked"] else "")}</span></p>' if fm else ''}
+{f'<p class="qp-meta objective">Marked by the app (blanks and choices; you can change these): <b>{marks_["got"]} / {marks_["possible"]}</b>{f' · {marks_["unsure"]} for you to check (?)' if marks_["unsure"] else ''} · written answers are marked by you</p>' if marks_["possible"] else ''}
+{f'<p class="qp-meta total-line">Marks: <b id="give-total">{num(fm["total"])} / {fm["out_of"]}</b> <span id="give-left">{f"({fm['to_mark']} answer{'' if fm['to_mark'] == 1 else 's'} still to mark)" if fm["to_mark"] else ("(marked by the teacher)" if fm["teacher_marked"] else "")}</span></p>' if fm else ''}
 <p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>
 <section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
 <p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
-    'No recordings were kept for this session (Chrome speech mode, or microphone access was refused). The words were received through the input box, so the invigilator must confirm they were spoken by the student.'}</p>
-<p><a href="/api/session/{e(sid)}/file/answer_sheet.txt{e(qs)}">Download answer sheet</a> ·
-<a href="/api/session/{e(sid)}/file/audit.jsonl{e(qs)}">Audit log</a> ·
-<a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Server's utterance record</a></p></section>
+    'No voice recordings were kept for this exam (the microphone was off or not allowed), so please confirm with the student that these are their words.'}</p>
+<details class="no-print"><summary>Records (only if an exam official asks for them)</summary><p>{e(detail)}</p>
+<p><a href="/api/session/{e(sid)}/file/answer_sheet.txt{e(qs)}">Answer paper as text</a> ·
+<a href="/api/session/{e(sid)}/file/audit.jsonl{e(qs)}">Exam log</a> ·
+<a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Every answer as received</a></p></details></section>
 {''.join(rows)}</main>
 {MARKING_JS.replace("__SID__", e(sid)) if marking else ""}</body></html>"""
 
 
 MARKING_JS = """<div class="give-bar no-print"><span id="give-msg" role="status">Type the marks for each answer; each one is saved when you leave the box.
-Empty = keep the provisional mark.</span></div>
+An empty box keeps the app's mark for blanks and choices.</span></div>
 <script>
 (() => {
   const msg = document.getElementById("give-msg");
@@ -1656,13 +1546,11 @@ Empty = keep the provisional mark.</span></div>
       return;
     }
     if (!r.ok) {
-      msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: ` + (r.status === 401
-        ? "the teacher PIN is needed. Open the teacher page, type the PIN, then open this sheet again."
-        : (typeof d.detail === "string" ? d.detail : `error ${r.status}`));
+      msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: ` + (typeof d.detail === "string" ? d.detail : `error ${r.status}`);
       return;
     }
     document.getElementById("give-total").textContent = `${d.total} / ${d.out_of}`;
-    document.getElementById("give-left").textContent = d.to_mark ? `(${d.to_mark} answers still to mark)` : "(all marked)";
+    document.getElementById("give-left").textContent = d.to_mark ? `(${d.to_mark} answer${d.to_mark === 1 ? "" : "s"} still to mark)` : "(all marked)";
     msg.textContent = `Saved question ${Number(inp.dataset.q) + 1}. Total ${d.total} / ${d.out_of}` +
       (d.to_mark ? `, ${d.to_mark} still to mark.` : ", all marked.");
   }

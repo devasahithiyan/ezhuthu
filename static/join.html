@@ -33,9 +33,6 @@
           body: JSON.stringify({ code: document.getElementById("code").value }) });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : r.status === 422 ? "That is not an exam code: type the 8 letters and numbers, e.g. K7PQ-2MXD." : `Could not join (error ${r.status}).`);
-        // this laptop is the student's now: no teacher PIN may stay on it
-        document.cookie = "ezpin=; Max-Age=0; path=/; SameSite=Strict";
-        try { sessionStorage.removeItem("ezhuthu-pin"); } catch (_) { /* private mode */ }
         // say whose paper this is, so a code typed on the wrong student's laptop is noticed at once
         msg.textContent = `Exam of ${d.student || "this student"}. Opening… · ${d.student || ""} தேர்வு திறக்கிறது…`;
         opened = true;

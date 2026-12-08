@@ -1,242 +1,331 @@
-// Teacher / invigilator page: set up a session, make a paper (typed, pasted or dictated), list answer sheets.
+// Teacher page: start an exam (one student or a whole class), make question papers, read answer papers.
+// The teacher page has no password: anyone who can reach this computer can open it.
 
 const $ = (id) => document.getElementById(id);
-let papers = [];
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const radio = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+const setRadio = (name, v) => { const r = document.querySelector(`input[name="${name}"][value="${v}"]`); if (r) r.checked = true; };
 
-let pin = "";
-try { pin = sessionStorage.getItem("ezhuthu-pin") || ""; } catch (_) { /* private mode */ }
-
-function rememberPin(p) {
-  pin = p;
-  try { sessionStorage.setItem("ezhuthu-pin", pin); } catch (_) { /* private mode */ }
-  // a cookie (not the URL) carries the PIN to answer-sheet pages, so it never appears in links or logs
-  document.cookie = `ezpin=${encodeURIComponent(pin)}; path=/; SameSite=Strict`;
-}
-
-let lastTotal = null;
-async function api(path, body, method) {
-  const headers = { "Content-Type": "application/json" };
-  if (pin) headers["X-Teacher-Pin"] = pin;
-  const r = await fetch(path, body === undefined && !method ? { headers } : {
-    method: method || "POST", headers, body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (r.status === 401 && path === "/api/teacher/pin") throw new Error("the current PIN is not right.");
-  if (r.status === 401 && cfg.teacher_pin) {
-    const p = (prompt(pin ? "That PIN was not right. Teacher PIN (digits):" : "Teacher PIN (digits)") || "").trim();
-    if (p && /^[0-9]+$/.test(p)) { rememberPin(p); return api(path, body, method); }
-    if (p) throw new Error("The teacher PIN is digits only (0-9).");
-  }
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const d = data.detail;
-    throw new Error(Array.isArray(d) ? d.map((x) => `${(x.loc || []).slice(1).join(" ")}: ${x.msg}`).join("; ") : d || `HTTP ${r.status}`);
-  }
-  if (r.headers.get("X-Total-Count") !== null) lastTotal = Number(r.headers.get("X-Total-Count"));
-  return data;
-}
-
-// First use on a school install: the teacher creates a PIN before any answer paper can be read.
 let cfg = {};
-// The same form changes the PIN later (it then asks for the current one).
-let changing = false;
-function showSetPin(change = false) {
-  changing = change;
-  $("setpin-title").textContent = change ? "Change the teacher PIN" : "Create a teacher PIN";
-  $("setpin-go").textContent = change ? "Change PIN" : "Create PIN";
-  $("curpin-row").hidden = $("setpin-cancel").hidden = !change;
-  $("curpin").required = change;
-  $("setpin").hidden = false;
-  (change ? $("curpin") : $("newpin")).focus();
-}
-$("setpin-cancel").addEventListener("click", () => { $("setpin").hidden = true; $("pinmsg").textContent = ""; });
-$("setpin").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const a = $("newpin").value.trim(), b = $("newpin2").value.trim();
-  if (!/^[0-9]{6,12}$/.test(a)) { $("pinmsg").textContent = "Use 6 to 12 digits (0-9)."; return; }
-  if (a !== b) { $("pinmsg").textContent = "The two PINs are different. Type the same PIN twice."; return; }
-  try {
-    await api("/api/teacher/pin", changing ? { pin: a, current: $("curpin").value.trim() } : { pin: a });
-    rememberPin(a);
-    cfg.teacher_pin = true;
-    $("setpin").hidden = true;
-    $("setpin").reset();
-    $("pinmsg").textContent = "";
-    $("status-msg").textContent = changing ? "Teacher PIN changed."
-      : "Teacher PIN created. Keep it safe: it protects every student's answers and recordings.";
-    await loadSessions();
-  } catch (err) { $("pinmsg").textContent = "Not saved: " + err.message; }
-});
-
-async function loadPapers(selectId) {
-  papers = await api("/api/papers");
-  const sel = $("paper");
-  sel.innerHTML = "";
-  const lang = $("lang").value;
-  for (const p of papers.filter((x) => (x.langs || ["ta"]).includes(lang))) {
-    const o = document.createElement("option");
-    o.value = p.id;
-    o.textContent = `${lang === "en" ? p.title_en || p.title : p.title} · ${p.questions} questions` +
-      (p.minutes ? ` · ${p.minutes} min` : "") + (p.by_teacher ? " · built here" : "");
-    sel.appendChild(o);
-  }
-  if (!sel.options.length) {
-    const o = document.createElement("option");
-    o.value = "";
-    o.textContent = "No paper in this language yet";
-    sel.appendChild(o);
-  }
-  if (selectId) sel.value = selectId;
-  const ml = $("mlpaper");
-  const keep = ml.value;
-  ml.length = 1;
-  for (const p of papers) ml.appendChild(el("option", { value: p.id }, `${p.title} (one column per question)`));
-  ml.value = keep;
-  const ed = $("pedit");
-  if (ed) {
-    const keep = ed.value;
-    ed.length = 1;
-    for (const p of papers.filter((x) => x.by_teacher)) ed.add(new Option(p.title, p.id));
-    ed.value = [...ed.options].some((o) => o.value === keep) ? keep : "";
-  }
-  updateHint();
-}
-
-function updateHint() {
-  const p = papers.find((x) => x.id === $("paper").value);
-  const extra = Number($("extra").value || 0);
-  const exam = $("mode").value === "exam";
-  $("extra").disabled = !exam;
-  $("time-hint").textContent = !exam ? "Practice mode has no time limit."
-    : p && p.minutes ? `Total time: ${p.minutes} + ${extra} = ${p.minutes + extra} minutes.`
-    : "This paper has no time limit.";
-}
-
-async function startExam() {
-  try {
-    const s = await api("/api/setup", {
-      paper_id: $("paper").value, lang: $("lang").value, mode: $("mode").value, input: $("input").value, readback: $("readback").value,
-      extra_minutes: Number($("extra").value || 0), student: $("student").value,
-    });
-    // this device becomes the student's: remove the teacher's PIN cookie from it first
-    document.cookie = "ezpin=; Max-Age=0; path=/; SameSite=Strict";
-    try { sessionStorage.removeItem("ezhuthu-pin"); } catch (_) { /* private mode */ }
-    location.href = `/?session=${s.id}&k=${encodeURIComponent(s.token)}`;
-  } catch (e) {
-    alert("Could not start: " + e.message);
-  }
-}
-
-// ---------------------------------------------------------------- a whole class
-let classes = [];
-async function loadClasses(keep) {
-  try { classes = await api("/api/classes"); } catch (_) { classes = []; }
-  const sel = $("cls");
-  sel.length = 1;
-  for (const c of classes) sel.appendChild(el("option", { value: c.id }, `${c.name} (${c.students.length})`));
-  sel.value = keep || "";
-  $("cls-del").hidden = !sel.value;
-}
-function pickClass() {
-  const c = classes.find((x) => x.id === $("cls").value);
-  $("cls-name").value = c ? c.name : "";
-  $("cls-names").value = c ? c.students.join("\n") : "";
-  $("cls-del").hidden = !c;
-}
-const classNames = () => $("cls-names").value.split("\n").map((x) => x.trim()).filter(Boolean);
-async function saveClass() {
-  try {
-    if (!$("cls-name").value.trim()) { $("cls-name").focus(); throw new Error("give the list a name, e.g. Class 10 A."); }
-    if (!classNames().length) { $("cls-names").focus(); throw new Error("type the students, one per line."); }
-    const r = await api("/api/classes", { name: $("cls-name").value.trim(), students: classNames() });
-    await loadClasses(r.id);
-    $("cls-msg").textContent = `Saved the list “${$("cls-name").value.trim()}”.`;
-  } catch (e) { $("cls-msg").textContent = "Not saved: " + e.message; }
-}
-async function deleteClass() {
-  const c = classes.find((x) => x.id === $("cls").value);
-  if (!c || !confirm(`Delete the class list “${c.name}”? Answer papers are kept.`)) return;
-  try { await api(`/api/classes/${c.id}`, undefined, "DELETE"); await loadClasses(); pickClass(); $("cls-msg").textContent = "Class list deleted."; }
-  catch (e) { $("cls-msg").textContent = "Not deleted: " + e.message; }
-}
-let lastCodes = [];
-async function startClass() {
-  const names = classNames();
-  if (!names.length) { $("cls-names").focus(); $("cls-msg").textContent = "Type the students, one per line (or pick a saved list)."; return; }
-  if (!$("paper").value) { $("paper").focus(); $("cls-msg").textContent = "Choose a question paper first."; return; }
-  const same = names.length - new Set(names.map((x) => x.toLowerCase())).size;
-  if (!confirm(`Start “${$("paper").selectedOptions[0].textContent}” for ${names.length} students?` +
-    (same ? `\n${same} name(s) appear twice; they get “(2)” after the name.` : ""))) return;
-  try {
-    const r = await api("/api/class-start", {
-      paper_id: $("paper").value, lang: $("lang").value, mode: $("mode").value, input: $("input").value,
-      readback: $("readback").value, extra_minutes: Number($("extra").value || 0), students: names,
-    });
-    lastCodes = r.sessions;
-    const tb = $("cls-rows");
-    tb.innerHTML = "";
-    for (const x of lastCodes) tb.appendChild(el("tr", {}, el("td", {}, x.student), el("td", { class: "code" }, x.code)));
-    $("cls-out").hidden = false;
-    $("cls-out").querySelector("table").tabIndex = -1;
-    $("cls-msg").textContent = `${lastCodes.length} answer papers are ready. On each laptop open ${joinUrl()} and type that student's code. The clock starts when the student starts.`;
-    $("cls-out").querySelector("table").focus();
-    loadSessions();
-  } catch (e) { $("cls-msg").textContent = "Could not start: " + e.message; }
-}
-function joinUrl() {
-  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
-  return local && cfg.lan_url ? `${cfg.lan_url}/join` : `${location.origin}/join`;
-}
-function printCodes() {
-  const w = window.open("", "_blank");
-  if (!w) return alert("Allow pop-ups to print the codes.");
-  const d = w.document;
-  d.title = "Exam codes";
-  d.body.append(el("h1", {}, `Exam codes · ${$("paper").selectedOptions[0]?.textContent || ""}`),
-    el("p", {}, `On each student's laptop open ${joinUrl()} and type the code. Each code works once.`));
-  const t = el("table", { border: 1, cellpadding: 8, style: "border-collapse:collapse;font-size:18px" });
-  for (const x of lastCodes) t.append(el("tr", {}, el("td", {}, x.student), el("td", { style: "font-family:monospace;font-size:24px" }, x.code)));
-  d.body.append(t);
-  w.print();
-}
-
-// ---------------------------------------------------------------- paper builder
-// The form is the paper. Dictated or pasted text is first turned into questions for the form, so a
-// teacher can type, dictate or paste, and then correct anything before saving.
-const KINDS = [["blank", "Fill in the blank"], ["choose", "Choose the answer"], ["short", "Short answer"], ["long", "Long answer"], ["match", "Match the following"]];
-const DEFAULT_MARKS = { blank: 1, choose: 1, short: 2, long: 5, match: 1 };
-const LETTERS = "ABCDEF";
-let PQ = [];  // the questions in the form
+let papers = [];
+let lastTotal = null;
 
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else if (k in e && k !== "list") e[k] = v;
     else e.setAttribute(k, v);
   }
-  for (const k of kids) if (k != null) e.append(k);
+  for (const k of kids) if (k != null && k !== false) e.append(k);
   return e;
 }
+
+async function api(path, body, method) {
+  let r;
+  try {
+    r = await fetch(path, body === undefined && !method ? {} : {
+      method: method || "POST", headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (_) {
+    throw new Error("Ezhuthu is not answering. Check that it is still running on the teacher's computer.");
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = data.detail;
+    const t = Array.isArray(d) ? "Some details are not right: " + d.map((x) => x.msg).join("; ") : d || `Something went wrong (error ${r.status}).`;
+    throw new Error(t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : "."));
+  }
+  if (r.headers.get("X-Total-Count") !== null) lastTotal = Number(r.headers.get("X-Total-Count"));
+  return data;
+}
+
+// one request per press: a double click must not make two exams or two copies of a paper
+async function busy(btn, fn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try { return await fn(); } finally { btn.disabled = false; }
+}
+
+// ---------------------------------------------------------------- toast and dialogs
+let toastTimer = null;
+function toast(msg, bad = false) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast" + (bad ? " bad" : "");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, bad ? 8000 : 5000);
+}
+function dialog({ title, body, ok = "OK", cancel = "Cancel", danger = false }) {
+  const d = $("dlg");
+  $("dlg-h").textContent = title;
+  const b = $("dlg-body");
+  b.innerHTML = "";
+  for (const x of [].concat(body || [])) b.append(typeof x === "string" ? el("p", {}, x) : x);
+  $("dlg-ok").textContent = ok;
+  $("dlg-ok").className = "btn " + (danger ? "danger" : "primary");
+  $("dlg-cancel").hidden = !cancel;
+  $("dlg-cancel").textContent = cancel || "";
+  d.returnValue = "";
+  d.showModal();
+  return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "ok"), { once: true }));
+}
+const confirmDo = (title, body, ok, danger = true) => dialog({ title, body, ok, danger });
+
+// ---------------------------------------------------------------- tabs
+const TABS = ["exam", "papers", "results"];
+function showTab(name, focus = false) {
+  for (const t of TABS) {
+    const on = t === name;
+    $(`tab-${t}`).setAttribute("aria-selected", String(on));
+    $(`tab-${t}`).tabIndex = on ? 0 : -1;
+    $(`view-${t}`).hidden = !on;
+  }
+  if (focus) $(`tab-${name}`).focus();
+  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  if (name === "results") loadSessions().catch((e) => toast(e.message, true));
+  window.scrollTo(0, 0);
+}
+for (const t of TABS) $(`tab-${t}`).addEventListener("click", () => showTab(t));
+document.querySelector(".tabs").addEventListener("keydown", (e) => {
+  const i = TABS.findIndex((t) => $(`tab-${t}`).getAttribute("aria-selected") === "true");
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    e.preventDefault();
+    showTab(TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length], true);
+  }
+});
+
+// ---------------------------------------------------------------- 1. start an exam
+const paperTitle = (p, lang) => (lang === "en" && p.title_en) || p.title;
+function fillPaperSelect(keep) {
+  const sel = $("paper");
+  keep = keep ?? sel.value;
+  sel.innerHTML = "";
+  const mine = papers.filter((p) => p.by_teacher), samples = papers.filter((p) => !p.by_teacher);
+  for (const [label, list] of [["Your papers", mine], ["Sample papers", samples]]) {
+    if (!list.length) continue;
+    const g = el("optgroup", { label });
+    for (const p of list) g.append(el("option", { value: p.id }, `${paperTitle(p, radio("lang"))} · ${p.items ?? p.questions} questions` + (p.minutes ? ` · ${p.minutes} min` : "")));
+    sel.append(g);
+  }
+  if (!papers.length) sel.append(el("option", { value: "" }, "No question papers yet"));
+  if (keep && papers.some((p) => p.id === keep)) sel.value = keep;
+  paperChanged();
+}
+function paperChanged() {
+  const p = papers.find((x) => x.id === $("paper").value);
+  const langs = p ? p.langs || ["ta"] : ["ta", "en"];
+  for (const r of $$('input[name="lang"]')) r.disabled = !langs.includes(r.value);
+  if (!langs.includes(radio("lang"))) setRadio("lang", langs[0]);
+  $("paper-help").textContent = p && langs.length === 1
+    ? `This paper is only in ${langs[0] === "en" ? "English" : "Tamil"}.` : "";
+  updateTime();
+}
+function updateTime() {
+  const p = papers.find((x) => x.id === $("paper").value);
+  const exam = radio("mode") === "exam";
+  $("extra-row").hidden = !exam || !(p && p.minutes);
+  $("extra-label").textContent = radio("who") === "class" ? "Extra time for every student (minutes)" : "Extra time for this student (minutes)";
+  const extra = Math.max(0, Number($("extra").value || 0));
+  $("time-hint").textContent = !p || !p.minutes ? ""
+    : `Total time: ${p.minutes} + ${extra} = ${p.minutes + extra} minutes. The clock starts when the student starts.`;
+}
+function whoChanged() {
+  const cls = radio("who") === "class";
+  $("one-box").hidden = cls;
+  $("class-box").hidden = !cls;
+  $("how-one").hidden = cls;
+  $("how-class").hidden = !cls;
+  updateStartLabel();
+  updateTime();
+}
+function updateStartLabel() {
+  const n = classNames().length;
+  $("start").textContent = radio("who") === "class"
+    ? (n ? `Make exam codes for ${n} student${n === 1 ? "" : "s"}` : "Make exam codes")
+    : "Start the exam on this computer";
+  $("cls-count").textContent = n ? `${n} student${n === 1 ? "" : "s"}. The list is saved for next time when you start.`
+    : "The list is saved for next time when you start.";
+}
+function examSettings() {
+  return {
+    paper_id: $("paper").value, lang: radio("lang"), mode: radio("mode"), readback: radio("readback"),
+    extra_minutes: radio("mode") === "exam" ? Math.min(240, Math.max(0, Number($("extra").value || 0))) : 0,
+  };
+}
+function examError(msg, field) {
+  $("exam-err").textContent = msg;
+  if (field) { field.setAttribute("aria-invalid", "true"); field.focus(); }
+}
+$("exam-form").addEventListener("input", (e) => { e.target.removeAttribute("aria-invalid"); $("exam-err").textContent = ""; });
+
+async function startExam(e) {
+  e.preventDefault();
+  $("exam-err").textContent = "";
+  if (!$("paper").value) return examError("Choose a question paper first. You can make one under Question papers.", $("paper"));
+  const x = Number($("extra").value || 0);
+  if (radio("mode") === "exam" && (!Number.isFinite(x) || x < 0 || x > 240)) return examError("Extra time should be a number of minutes from 0 to 240.", $("extra"));
+  if (radio("who") === "class") return startClass();
+  try {
+    const s = await api("/api/setup", { ...examSettings(), student: $("student").value.trim() });
+    location.href = `/?session=${s.id}&k=${encodeURIComponent(s.token)}`;
+    await new Promise(() => {});  // keep the button disabled while the student's screen opens
+  } catch (err) {
+    examError("The exam did not start. " + err.message);
+  }
+}
+
+// a whole class
+let classes = [];
+async function loadClasses(keep) {
+  try { classes = await api("/api/classes"); } catch (_) { classes = []; }
+  const sel = $("cls");
+  sel.length = 1;
+  for (const c of classes) sel.append(el("option", { value: c.id }, `${c.name} (${c.students.length} students)`));
+  sel.value = keep && classes.some((c) => c.id === keep) ? keep : "";
+  pickClass(false);
+}
+function pickClass(fill = true) {
+  const c = classes.find((x) => x.id === $("cls").value);
+  if (fill) {
+    $("cls-name").value = c ? c.name : "";
+    $("cls-names").value = c ? c.students.join("\n") : "";
+  }
+  $("cls-del").hidden = !c;
+  $("cls-name-row").hidden = !!c;
+  updateStartLabel();
+}
+const classNames = () => $("cls-names").value.split("\n").map((x) => x.trim()).filter(Boolean);
+async function deleteClass() {
+  const c = classes.find((x) => x.id === $("cls").value);
+  if (!c || !await confirmDo(`Delete the class list “${c.name}”?`, "Only the list of names is deleted. Answer papers are kept.", "Delete list")) return;
+  try {
+    await api(`/api/classes/${c.id}`, undefined, "DELETE");
+    await loadClasses();
+    pickClass();
+    toast("Class list deleted.");
+  } catch (e) { toast("Not deleted. " + e.message, true); }
+}
+let lastCodes = [];
+const madeFor = {};  // class|paper -> time codes were made (this page only)
+async function startClass() {
+  const names = classNames();
+  const existing = classes.find((x) => x.id === $("cls").value);
+  const name = existing ? existing.name : $("cls-name").value.trim();
+  if (!names.length) return examError("Type the students' names, one on each line.", $("cls-names"));
+  if (!name) return examError("Give the class a name, for example Class 10 A.", $("cls-name"));
+  const same = names.length - new Set(names.map((x) => x.toLowerCase())).size;
+  const p = papers.find((x) => x.id === $("paper").value);
+  const changed = existing && existing.students.join("\n") !== names.join("\n");
+  const again = madeFor[name + "|" + $("paper").value];
+  if (!await dialog({
+    title: again ? `Codes for ${name} were already made` : `Make exam codes for ${names.length} students?`,
+    body: [again ? `You made codes for this class and paper at ${again}. Making them again gives every student a second answer paper. The first codes keep working.` : null,
+      `Paper: ${paperTitle(p, radio("lang"))}.`,
+      same ? `${same} name${same === 1 ? " appears" : "s appear"} twice; the second gets “(2)” after the name.` : null,
+      changed ? `You changed the names. The saved list “${existing.name}” stays as it was; these names are used only now.` : null].filter(Boolean),
+    ok: again ? "Make new codes anyway" : "Make the codes",
+  })) return;
+  try {
+    // a new list is kept for next time; a saved list is never changed from here
+    let keep = existing && existing.id;
+    if (!existing) {
+      try { keep = (await api("/api/classes", { name, students: names })).id; }
+      catch (err) { toast("The codes are made, but the class list was not saved: " + err.message, true); }
+    }
+    const r = await api("/api/class-start", { ...examSettings(), students: names });
+    lastCodes = r.sessions;
+    madeFor[name + "|" + $("paper").value] = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const grid = $("code-grid");
+    grid.innerHTML = "";
+    for (const x of lastCodes) grid.append(el("div", { class: "code-card" }, el("div", { class: "who" }, x.student), el("div", { class: "code" }, x.code)));
+    $("codes-h").textContent = `Exam codes for ${name} are ready`;
+    $("codes").hidden = false;
+    $("codes").focus();
+    $("codes").scrollIntoView({ behavior: "smooth", block: "start" });
+    await loadClasses(keep);
+    loadSessions().catch(() => {});
+  } catch (e) { examError("The codes were not made. " + e.message); }
+}
+function joinUrl() {
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  return local && cfg.lan_url ? `${cfg.lan_url}/join` : `${location.origin}/join`;
+}
+
+// ---------------------------------------------------------------- 2. question papers: the list
+function paperCard(p) {
+  const langs = (p.langs || ["ta"]).map((l) => (l === "en" ? "English" : "Tamil")).join(" and ");
+  const use = el("button", { type: "button", class: "btn small", onclick: () => { fillPaperSelect(p.id); showTab("exam"); $("paper").focus(); } }, "Use for an exam");
+  const actions = [use];
+  if (p.by_teacher) {
+    actions.unshift(el("button", { type: "button", class: "btn small", onclick: () => openEditor(p.id) }, "Edit"));
+    actions.push(el("button", { type: "button", class: "link danger", onclick: () => deletePaper(p.id, p.title) }, "Delete"));
+  }
+  return el("article", { class: "paper-card" },
+    el("h3", {}, p.title),
+    el("div", { class: "facts" }, el("span", {}, `${p.items ?? p.questions} question${(p.items ?? p.questions) === 1 ? "" : "s"}`),
+      el("span", {}, p.minutes ? `${p.minutes} minutes` : "No time limit"), el("span", {}, langs)),
+    el("div", { class: "card-actions" }, ...actions));
+}
+function drawPaperList() {
+  const mine = papers.filter((p) => p.by_teacher), samples = papers.filter((p) => !p.by_teacher);
+  $("my-papers").replaceChildren(...(mine.length ? mine.map(paperCard)
+    : [el("div", { class: "empty-card" }, el("p", {}, "You have not made a question paper yet. Press “+ New question paper” to make one, or paste one you already have.")) ]));
+  $("sample-papers").replaceChildren(...samples.map(paperCard));
+}
+async function loadPapers(keep) {
+  papers = await api("/api/papers");
+  fillPaperSelect(keep);
+  drawPaperList();
+  const ml = $("mlpaper");
+  const k = ml.value;
+  ml.length = 1;
+  for (const p of papers) ml.append(el("option", { value: p.id }, `${p.title} (a column for each question)`));
+  ml.value = [...ml.options].some((o) => o.value === k) ? k : "";
+}
+async function deletePaper(id, title) {
+  if (!await confirmDo(`Delete “${title}”?`, "Students who already took this paper keep their answer papers.", "Delete paper")) return false;
+  try {
+    await api(`/api/papers/${id}`, undefined, "DELETE");
+    await loadPapers();
+    toast(`“${title}” deleted.`);
+    return true;
+  } catch (e) { toast("Not deleted. " + e.message, true); return false; }
+}
+
+// ---------------------------------------------------------------- 2. question papers: the editor
+// The form is the paper. A pasted paper is first turned into questions for the form, then the
+// teacher checks and corrects it before saving.
+const KINDS = [["blank", "Fill in the blank"], ["choose", "Choose the answer"], ["match", "Match the following"], ["short", "Short answer"], ["long", "Long answer"]];
+const DEFAULT_MARKS = { blank: 1, choose: 1, short: 2, long: 5, match: 1 };
+const LETTERS = "ABCDEF";
+let PQ = [];
+let editingId = null;
+let dirty = false;
+
 const blankQ = (type = "short") => ({ type, text: "", marks: DEFAULT_MARKS[type], options: type === "choose" ? ["", "", "", ""] : [],
   correct: type === "match" ? [null, null] : null, accept: [], key_terms: [], model_answer: "",
   left: type === "match" ? ["", ""] : [], right: type === "match" ? ["", ""] : [] });
 
 function readForm() {  // the DOM into PQ (the form is re-drawn from PQ after structural changes)
-  document.querySelectorAll("#pqs fieldset.pq").forEach((fs, i) => {
+  $$("#pqs fieldset.pq").forEach((fs, i) => {
     const q = PQ[i];
     if (!q) return;
     q.text = fs.querySelector(".pq-text").value;
     q.marks = fs.querySelector(".pq-marks").value;
     if (q.type === "blank") q.accept = fs.querySelector(".pq-accept").value.split(",").map((x) => x.trim()).filter(Boolean);
     if (q.type === "choose") {
-      q.options = [...fs.querySelectorAll(".pq-opt")].map((x) => x.value);
+      q.options = $$(".pq-opt", fs).map((x) => x.value);
       const r = fs.querySelector(".pq-correct:checked");
       q.correct = r ? Number(r.value) : null;
     }
     if (q.type === "match") {
-      q.left = [...fs.querySelectorAll(".pq-left")].map((x) => x.value);
-      q.right = [...fs.querySelectorAll(".pq-right")].map((x) => x.value);
-      q.correct = [...fs.querySelectorAll(".pq-match")].map((x) => (x.value === "" ? null : Number(x.value)));
+      q.left = $$(".pq-left", fs).map((x) => x.value);
+      q.right = $$(".pq-right", fs).map((x) => x.value);
+      q.correct = $$(".pq-match", fs).map((x) => (x.value === "" ? null : Number(x.value)));
     }
     if (q.type === "short" || q.type === "long") {
       q.key_terms = fs.querySelector(".pq-keys").value.split(",").map((x) => x.trim()).filter(Boolean);
@@ -245,13 +334,17 @@ function readForm() {  // the DOM into PQ (the form is re-drawn from PQ after st
   });
 }
 
+function iconBtn(label, text, fn, disabled) {
+  return el("button", { type: "button", class: "icon-btn", "aria-label": label, title: label, disabled: !!disabled,
+    onclick: () => { readForm(); dirty = true; fn(); } }, text);
+}
+
 function drawForm(focus) {
   const box = $("pqs");
   box.innerHTML = "";
   PQ.forEach((q, i) => {
     const n = i + 1;
-    const kind = el("select", { class: "pq-kind", "aria-label": `Question ${n}: kind` },
-      ...KINDS.map(([v, t]) => el("option", { value: v, selected: q.type === v }, t)));
+    const kind = el("select", { class: "pq-kind" }, ...KINDS.map(([v, t]) => el("option", { value: v, selected: q.type === v }, t)));
     kind.addEventListener("change", () => {
       readForm();
       const t = kind.value;
@@ -266,151 +359,131 @@ function drawForm(focus) {
       }
       drawForm(`#pq${i} .pq-kind`);
     });
-    const fs = el("fieldset", { class: "pq", id: `pq${i}` }, el("legend", {}, `Question ${n}`),
-      el("div", { class: "pq-row" },
-        el("label", {}, "Kind ", kind),
-        el("label", {}, q.type === "match" ? "Marks for each pair " : "Marks ",
-          el("input", { class: "pq-marks", type: "number", min: 1, max: 100, value: q.marks ?? "" }))),
-      el("label", {}, q.type === "blank" ? "Question (write ____ or the word “blank” where the blank is)"
-        : q.type === "match" ? "Instruction (optional; students hear each item on the left as its own question)" : "Question",
-        el("textarea", { class: "pq-text", rows: 2, value: q.text })));
+    const tools = el("div", { class: "pq-tools" },
+      iconBtn(`Move question ${n} up`, "↑", () => { [PQ[i - 1], PQ[i]] = [PQ[i], PQ[i - 1]]; drawForm(`#pq${i - 1} .pq-text`); }, i === 0),
+      iconBtn(`Move question ${n} down`, "↓", () => { [PQ[i + 1], PQ[i]] = [PQ[i], PQ[i + 1]]; drawForm(`#pq${i + 1} .pq-text`); }, i === PQ.length - 1),
+      iconBtn(`Delete question ${n}`, "🗑", async () => {
+        if ((PQ[i].text || "").trim() && !await confirmDo(`Delete question ${n}?`, null, "Delete question")) return;
+        PQ.splice(i, 1);
+        drawForm();
+        toast(`Question ${n} deleted.`);
+      }));
+    const fs = el("fieldset", { class: "pq", id: `pq${i}` },
+      el("legend", {}, el("span", { class: "pq-num" }, `Question ${n}`)),
+      el("div", { class: "pq-head" },
+        el("div", {}, el("label", { for: `pq${i}-kind` }, "Kind of question"), Object.assign(kind, { id: `pq${i}-kind` })),
+        el("div", {}, el("label", { for: `pq${i}-marks` }, q.type === "match" ? "Marks for each pair" : "Marks"),
+          el("input", { class: "pq-marks", id: `pq${i}-marks`, type: "number", min: 1, max: 100, inputmode: "numeric", value: q.marks ?? "" })),
+        tools),
+      el("label", { for: `pq${i}-text` }, q.type === "blank" ? "Question (type ____ where the blank is)"
+        : q.type === "match" ? "Instruction (optional)" : "Question"),
+      el("textarea", { class: "pq-text", id: `pq${i}-text`, rows: 2, value: q.text || "",
+        placeholder: q.type === "blank" ? "The gas we breathe in is ____." : q.type === "match" ? "Match the inventors with their inventions." : "" }));
     if (q.type === "blank") {
-      fs.append(el("label", {}, "Accepted answers (separate with commas, e.g. oxygen, ஆக்சிஜன்)",
-        el("input", { class: "pq-accept", value: (q.accept || []).join(", ") })));
+      fs.append(el("label", { for: `pq${i}-acc` }, "Correct answer ", el("span", { class: "hint" }, "(more than one? separate with commas, e.g. oxygen, ஆக்சிஜன்)")),
+        el("input", { class: "pq-accept", id: `pq${i}-acc`, value: (q.accept || []).join(", ") }));
     } else if (q.type === "choose") {
-      const ol = el("ol", { class: "pq-opts", type: "A" });
+      const ol = el("ol", { class: "pq-opts" });
       q.options.forEach((o, k) => {
-        const rm = el("button", { type: "button", class: "btn small", "aria-label": `Remove option ${LETTERS[k]} of question ${n}` }, "✕");
-        rm.addEventListener("click", () => {
-          readForm(); q.options.splice(k, 1);
-          if (q.correct === k) q.correct = null; else if (q.correct > k) q.correct--;
-          drawForm(`#pq${i} .pq-add-opt`); status(`Option ${LETTERS[k]} of question ${n} removed.`);
-        });
         ol.append(el("li", {}, el("div", { class: "pq-row-opt" },
-          el("input", { class: "pq-opt", value: o, "aria-label": `Question ${n}, option ${LETTERS[k]}` }),
-          el("label", { class: "pq-ok" }, el("input", { type: "radio", class: "pq-correct", name: `pq-correct-${i}`, value: k, checked: q.correct === k,
-            "aria-label": `Option ${LETTERS[k]} is correct` }), "correct"),
-          rm)));
+          el("span", { class: "let", "aria-hidden": "true" }, LETTERS[k]),
+          el("input", { class: "pq-opt", value: o, "aria-label": `Question ${n}, option ${LETTERS[k]}`, placeholder: `Option ${LETTERS[k]}` }),
+          el("label", { class: "pq-ok" }, el("input", { type: "radio", class: "pq-correct", name: `pq-correct-${i}`, value: k, checked: q.correct === k }),
+            "Correct", el("span", { class: "sr-only" }, ` answer: option ${LETTERS[k]}`)),
+          iconBtn(`Remove option ${LETTERS[k]}`, "✕", () => {
+            q.options.splice(k, 1);
+            if (q.correct === k) q.correct = null; else if (q.correct > k) q.correct--;
+            drawForm(`#pq${i} .pq-add-opt`);
+          }, q.options.length <= 2))));
       });
-      const add = el("button", { type: "button", class: "btn small pq-add-opt", disabled: q.options.length >= 6 }, "+ Add an option");
-      add.addEventListener("click", () => { readForm(); q.options.push(""); drawForm(`#pq${i} .pq-opts li:last-child .pq-opt`); });
-      fs.append(el("div", { role: "group", "aria-label": `Options of question ${n}` }, ol, add));
+      fs.append(el("p", { class: "pq-label" }, "Options ", el("span", { class: "hint" }, "(tick the correct one)")), ol,
+        el("button", { type: "button", class: "btn small pq-add-opt", disabled: q.options.length >= 6,
+          onclick: () => { readForm(); q.options.push(""); drawForm(`#pq${i} .pq-opts li:last-child .pq-opt`); } }, "+ Add an option"));
     } else if (q.type === "match") {
-      const right = el("ol", { class: "pq-opts", type: "A" });
+      const right = el("ol", { class: "pq-opts" });
       q.right.forEach((o, k) => {
-        const rm = el("button", { type: "button", class: "btn small", "aria-label": `Remove right item ${LETTERS[k]} of question ${n}`,
-          disabled: q.right.length <= q.left.length }, "✕");
-        rm.addEventListener("click", () => {
-          readForm(); q.right.splice(k, 1);
-          q.correct = q.correct.map((c) => (c === k ? null : c > k ? c - 1 : c));
-          drawForm(`#pq${i} .pq-add-right`); status(`Right item ${LETTERS[k]} of question ${n} removed.`);
-        });
         right.append(el("li", {}, el("div", { class: "pq-row-opt" },
-          el("input", { class: "pq-right", value: o, "aria-label": `Question ${n}, right item ${LETTERS[k]}` }), rm)));
+          el("span", { class: "let", "aria-hidden": "true" }, LETTERS[k]),
+          el("input", { class: "pq-right", value: o, "aria-label": `Question ${n}, right item ${LETTERS[k]}` }),
+          iconBtn(`Remove right item ${LETTERS[k]}`, "✕", () => {
+            q.right.splice(k, 1);
+            q.correct = q.correct.map((c) => (c === k ? null : c > k ? c - 1 : c));
+            drawForm(`#pq${i} .pq-add-right`);
+          }, q.right.length <= q.left.length))));
       });
-      const addR = el("button", { type: "button", class: "btn small pq-add-right", disabled: q.right.length >= 6 }, "+ Add a right item");
-      addR.addEventListener("click", () => { readForm(); q.right.push(""); drawForm(`#pq${i} .pq-right-box li:last-child .pq-right`); });
       const left = el("ol", { class: "pq-opts" });
       q.left.forEach((o, k) => {
         const sel = el("select", { class: "pq-match", "aria-label": `Question ${n}, item ${k + 1}: its match` },
-          el("option", { value: "", selected: !Number.isInteger(q.correct[k]) }, "choose its match"),
-          ...q.right.map((r, j) => el("option", { value: j, selected: q.correct[k] === j }, `${LETTERS[j]}) ${r}`)));
-        const rm = el("button", { type: "button", class: "btn small", "aria-label": `Remove left item ${k + 1} of question ${n}`,
-          disabled: q.left.length <= 2 }, "✕");
-        rm.addEventListener("click", () => {
-          readForm(); q.left.splice(k, 1); q.correct.splice(k, 1);
-          drawForm(`#pq${i} .pq-add-left`); status(`Left item ${k + 1} of question ${n} removed.`);
-        });
+          el("option", { value: "", selected: !Number.isInteger(q.correct[k]) }, "Matches…"),
+          ...q.right.map((r, j) => el("option", { value: j, selected: q.correct[k] === j }, `${LETTERS[j]}  ${r}`)));
         left.append(el("li", {}, el("div", { class: "pq-row-opt" },
-          el("input", { class: "pq-left", value: o, "aria-label": `Question ${n}, left item ${k + 1}` }),
-          el("label", { class: "pq-ok" }, "matches ", sel), rm)));
+          el("span", { class: "let", "aria-hidden": "true" }, String(k + 1)),
+          el("input", { class: "pq-left", value: o, "aria-label": `Question ${n}, left item ${k + 1}` }), sel,
+          iconBtn(`Remove left item ${k + 1}`, "✕", () => { q.left.splice(k, 1); q.correct.splice(k, 1); drawForm(`#pq${i} .pq-add-left`); }, q.left.length <= 2))));
       });
-      const addL = el("button", { type: "button", class: "btn small pq-add-left", disabled: q.left.length >= 6 }, "+ Add a left item");
-      addL.addEventListener("click", () => {
-        readForm(); q.left.push(""); q.correct.push(null);
-        if (q.right.length < q.left.length) q.right.push("");
-        drawForm(`#pq${i} .pq-left-box li:last-child .pq-left`);
-      });
-      fs.append(el("div", { role: "group", class: "pq-right-box", "aria-label": `Right column of question ${n} (the choices)` },
-        el("p", { class: "hint" }, "Right column (the choices, in the order on your paper)"), right, addR));
-      fs.append(el("div", { role: "group", class: "pq-left-box", "aria-label": `Left column of question ${n}` },
-        el("p", { class: "hint" }, "Left column: type each item and choose its match"), left, addL));
-      fs.addEventListener("input", (ev) => {  // keep the match lists in step with the right column
+      fs.append(el("div", { class: "pq-cols" },
+        el("div", { class: "pq-block" }, el("p", { class: "pq-label" }, "Left column ", el("span", { class: "hint" }, "(each item and its match)")), left,
+          el("button", { type: "button", class: "btn small pq-add-left", disabled: q.left.length >= 6, onclick: () => {
+            readForm(); q.left.push(""); q.correct.push(null); if (q.right.length < q.left.length) q.right.push("");
+            drawForm(`#pq${i} .pq-left:last-of-type`);
+            const ls = $$(`#pq${i} .pq-left`); ls[ls.length - 1].focus();
+          } }, "+ Add a row")),
+        el("div", { class: "pq-block" }, el("p", { class: "pq-label" }, "Right column ", el("span", { class: "hint" }, "(the choices, as on your paper)")), right,
+          el("button", { type: "button", class: "btn small pq-add-right", disabled: q.right.length >= 6, onclick: () => {
+            readForm(); q.right.push(""); drawForm(); const rs = $$(`#pq${i} .pq-right`); rs[rs.length - 1].focus();
+          } }, "+ Add a choice"))));
+      fs.addEventListener("input", (ev) => {  // keep the "matches…" lists in step with the right column
         if (!ev.target.classList.contains("pq-right")) return;
-        const j = [...fs.querySelectorAll(".pq-right")].indexOf(ev.target);
-        fs.querySelectorAll(".pq-match").forEach((s) => { if (s.options[j + 1]) s.options[j + 1].textContent = `${LETTERS[j]}) ${ev.target.value}`; });
+        const j = $$(".pq-right", fs).indexOf(ev.target);
+        $$(".pq-match", fs).forEach((s) => { if (s.options[j + 1]) s.options[j + 1].textContent = `${LETTERS[j]}  ${ev.target.value}`; });
       });
     } else {
-      fs.append(el("label", {}, "Key words for marking (teacher only, separate with commas)",
-        el("input", { class: "pq-keys", value: (q.key_terms || []).join(", ") })));
-      fs.append(el("label", {}, "Model answer (teacher only, optional)",
-        el("textarea", { class: "pq-model", rows: 2, value: q.model_answer || "" })));
+      fs.append(el("label", { for: `pq${i}-keys` }, "Key points to look for ", el("span", { class: "hint" }, "(optional, only you see these; separate with commas)")),
+        el("input", { class: "pq-keys", id: `pq${i}-keys`, value: (q.key_terms || []).join(", ") }),
+        el("label", { for: `pq${i}-model` }, "Model answer ", el("span", { class: "hint" }, "(optional, only you see this)")),
+        el("textarea", { class: "pq-model", id: `pq${i}-model`, rows: 2, value: q.model_answer || "" }));
     }
-    const tools = el("div", { class: "pq-tools" });
-    const btn = (label, aria, fn, dis) => {
-      const b = el("button", { type: "button", class: "btn small", "aria-label": aria, disabled: !!dis }, label);
-      b.addEventListener("click", () => { readForm(); fn(); });
-      tools.append(b);
-    };
-    btn("↑ Move up", `Move question ${n} up`, () => { [PQ[i - 1], PQ[i]] = [PQ[i], PQ[i - 1]]; drawForm(`#pq${i - 1} legend`); status(`Moved: it is now question ${n - 1}.`); }, i === 0);
-    btn("↓ Move down", `Move question ${n} down`, () => { [PQ[i + 1], PQ[i]] = [PQ[i], PQ[i + 1]]; drawForm(`#pq${i + 1} legend`); status(`Moved: it is now question ${n + 1}.`); }, i === PQ.length - 1);
-    btn("Remove", `Remove question ${n}`, () => {
-      if ((PQ[i].text || "").trim() && !confirm(`Remove question ${n}?`)) return;
-      PQ.splice(i, 1); drawForm(PQ.length ? `#pq${Math.max(0, i - 1)} legend` : "#padd");
-      status(`Question ${n} removed. ${PQ.length} questions left.`);
-    });
-    fs.append(tools);
     box.append(fs);
   });
-  if (focus) {
-    const f = document.querySelector(focus);
-    if (f) { if (f.tagName === "LEGEND") { f.tabIndex = -1; } f.focus(); }
-  }
+  if (!PQ.length) box.append(el("div", { class: "empty-card" }, "No questions yet. Add one below, or paste a paper above."));
+  summarise();
+  if (focus) { const f = document.querySelector(focus); if (f) f.focus(); }
+}
+function summarise() {
+  const marks = PQ.reduce((a, q) => a + (Number(q.marks) || 0) * (q.type === "match" ? (q.left || []).length : 1), 0);
+  $("q-summary").textContent = PQ.length ? `· ${PQ.length} question${PQ.length === 1 ? "" : "s"}, ${marks} mark${marks === 1 ? "" : "s"}` : "";
 }
 
-function status(msg) { $("status-msg").textContent = msg; }  // a polite live region: read after the focus move
-function addQuestion() {
+function addQuestion(type) {
   readForm();
-  const last = PQ[PQ.length - 1];
-  PQ.push(blankQ(last ? last.type : "short"));  // the same kind as the one before: papers come in sections
+  dirty = true;
+  PQ.push(blankQ(type));
   drawForm(`#pq${PQ.length - 1} .pq-text`);
+  $(`pq${PQ.length - 1}`).scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-function paperBody() {
-  if (!$("ptitle").value.trim()) { $("ptitle").focus(); throw new Error("give the paper a title."); }
-  if ($("pminutes").validity.badInput || ($("pminutes").value && !$("pminutes").checkValidity())) {
-    $("pminutes").focus();
-    throw new Error("minutes must be a number from 1 to 300 (type digits, e.g. 30), or leave it empty.");
-  }
-  readForm();
-  if (!PQ.length) { $("padd").focus(); throw new Error("add at least one question (or paste or dictate a paper, then “Turn it into questions”)."); }
-  return {
-    title: $("ptitle").value.trim(), lang: $("plang").value,
-    minutes: Number($("pminutes").value) || null,
-    questions: PQ.map((q) => ({ ...q, marks: q.marks === "" ? null : Number(q.marks) })),
-    replace: $("pedit").value || null,
-  };
-}
-function showLines(lines) {
-  const ol = $("pview");
-  ol.innerHTML = "";
-  for (const l of lines) ol.appendChild(el("li", {}, l));
-}
-function say(msg, notes) {
+// messages: a box at the top, and the error shown on the question it belongs to
+function notice(msg, kind = "", notes = []) {
   const m = $("pmsg");
-  m.innerHTML = "";
-  m.append(el("p", {}, msg));
-  if (notes && notes.length) {
-    m.append(el("ul", {}, ...notes.map((x) => {
-      const k = /^question (\d+)/i.exec(x);
-      if (!k) return el("li", {}, x);
-      const b = el("button", { type: "button", class: "linkish" }, x);
-      b.addEventListener("click", () => focusQuestionIn(x));
-      return el("li", {}, b);
-    })));
-  }
+  m.className = "notice" + (kind ? " " + kind : "");
+  m.replaceChildren(el("p", {}, msg));
+  if (notes.length) m.append(el("ul", {}, ...notes.map((x) => el("li", {}, /^question \d+/i.test(x)
+    ? el("button", { type: "button", class: "link", onclick: () => focusQuestionIn(x) }, x) : x))));
+  m.hidden = !msg;
 }
-function focusQuestionIn(message) {  // "question 3: …" → put the cursor in question 3
+function clearQuestionErrors() {
+  $$("#pqs .pq-err").forEach((x) => x.remove());
+  $$("#pqs .has-error").forEach((x) => x.classList.remove("has-error"));
+}
+function markQuestion(message) {
+  const k = /question (\d+)/i.exec(message);
+  const fs = k && $(`pq${Number(k[1]) - 1}`);
+  if (!fs) return false;
+  fs.classList.add("has-error");
+  fs.append(el("p", { class: "pq-err" }, message.replace(/^question \d+\s*(\([^)]*\))?\s*:?\s*/i, "").replace(/^./, (c) => c.toUpperCase())));
+  return true;
+}
+function focusQuestionIn(message) {  // "question 3: …" → put the cursor in the right box of question 3
   const k = /question (\d+)/i.exec(message);
   const fs = k && $(`pq${Number(k[1]) - 1}`);
   if (!fs) return;
@@ -418,213 +491,264 @@ function focusQuestionIn(message) {  // "question 3: …" → put the cursor in 
   const pick = [[/matching item|same match/, ".pq-match"], [/items on the left/, ".pq-left"], [/items on the right/, ".pq-right"],
     [/correct option|which option is correct/, ".pq-correct"], [/answer for the blank/, ".pq-accept"],
     [/options?\b/, ".pq-opt"], [/marks/, ".pq-marks"]].find(([re]) => re.test(m));
-  let f = pick && (pick[1] === ".pq-match" ? [...fs.querySelectorAll(".pq-match")].find((s) => s.value === "") || fs.querySelector(".pq-match")
-    : fs.querySelector(pick[1]));
-  (f || fs.querySelector(".pq-text") || fs).focus();
+  const f = pick && (pick[1] === ".pq-match" ? $$(".pq-match", fs).find((s) => s.value === "") || fs.querySelector(".pq-match") : fs.querySelector(pick[1]));
+  fs.scrollIntoView({ behavior: "smooth", block: "center" });
+  (f || fs.querySelector(".pq-text") || fs).focus({ preventScroll: true });
 }
-async function fromText(kind) {
-  const text = $(kind === "paste" ? "ppastetext" : "ptext").value;
-  if (!text.trim()) return say("Nothing to turn into questions yet.");
+
+function paperBody() {
+  for (const x of ["ptitle", "pminutes"]) $(x).removeAttribute("aria-invalid");
+  if (!$("ptitle").value.trim()) { $("ptitle").setAttribute("aria-invalid", "true"); $("ptitle").focus(); throw new Error("Give the paper a title."); }
+  const mins = $("pminutes");
+  if (mins.validity.badInput || (mins.value && !mins.checkValidity())) {
+    mins.setAttribute("aria-invalid", "true"); mins.focus();
+    throw new Error("Time allowed should be a number of minutes from 1 to 300, or leave it empty for no limit.");
+  }
   readForm();
-  if (PQ.some((q) => (q.text || "").trim()) && !confirm("Replace the questions in the form with these?")) return;
+  if (!PQ.length) throw new Error("Add at least one question.");
+  PQ.forEach((q, i) => {
+    if (q.type === "blank" && (q.text || "").trim() && !/_{2,}|\.{3,}|\bblank\b|கோடிட்ட/i.test(q.text))
+      throw new Error(`question ${i + 1}: show where the blank is by typing ____ (four underscores) in the question.`);
+  });
+  return {
+    title: $("ptitle").value.trim(), lang: radio("plang"), minutes: Number(mins.value) || null,
+    questions: PQ.map((q) => ({ ...q, marks: q.marks === "" ? null : Number(q.marks) })),
+    replace: editingId,
+  };
+}
+function showPreview(lines) {
+  $("pview").replaceChildren(...lines.map((l) => el("li", {}, l)));
+  $("preview").hidden = !lines.length;
+}
+function problem(e) {
+  clearQuestionErrors();
+  const onQ = markQuestion(e.message);
+  notice(onQ ? "Please fix the question marked in red, then try again." : e.message, "bad");
+  if (onQ) focusQuestionIn(e.message);
+}
+
+async function openEditor(id) {
+  editingId = id || null;
+  dirty = false;
+  clearQuestionErrors();
+  notice("");
+  showPreview([]);
+  $("paste-body").hidden = true;
+  $("paste-toggle").setAttribute("aria-expanded", "false");
+  $("ppastetext").value = "";
+  $("pdelete").hidden = !id;
+  $("editor-h").textContent = id ? "Edit question paper" : "New question paper";
+  if (!id) {
+    $("ptitle").value = $("pminutes").value = "";
+    setRadio("plang", radio("lang") || "ta");
+    PQ = [blankQ("blank")];
+  } else {
+    try {
+      const d = await api(`/api/papers/${id}/source`);
+      $("ptitle").value = d.title; $("pminutes").value = d.minutes || ""; setRadio("plang", d.lang);
+      PQ = d.questions || [];
+      notice("Students who already took this paper keep the old version. Your changes apply to new exams.");
+    } catch (e) { return toast("Could not open the paper. " + e.message, true); }
+  }
+  drawForm();
+  $("papers-list").hidden = true;
+  $("editor").hidden = false;
+  window.scrollTo(0, 0);
+  $("ptitle").focus();
+}
+async function closeEditor() {
+  if (dirty && !await confirmDo("Leave without saving?", "Your changes to this paper will be lost.", "Leave without saving")) return;
+  dirty = false;
+  $("editor").hidden = true;
+  $("papers-list").hidden = false;
+  window.scrollTo(0, 0);
+}
+async function fromPaste() {
+  const text = $("ppastetext").value;
+  if (!text.trim()) { $("ppastetext").focus(); return notice("Paste the paper into the box first.", "warn"); }
+  readForm();
+  if (PQ.some((q) => (q.text || "").trim()) && !await confirmDo("Replace the questions?", "The questions already in the form will be replaced by the pasted paper.", "Replace", false)) return;
   try {
-    const r = await api("/api/papers/parse", { text, lang: $("plang").value, kind });
+    const r = await api("/api/papers/parse", { text, lang: radio("plang"), kind: "paste" });
     PQ = r.questions;
     drawForm();
-    say(`${PQ.length} questions are now in the form below. Check each one` + (r.notes.length ? ". Still to do (each item takes you to its question):" : ", then Save."), r.notes);
-    $("pmsg").tabIndex = -1;
-    $("pmsg").focus();  // the list of what is missing is read first, not cut off by a focus jump
-  } catch (e) { say("Could not read it: " + e.message); }
+    clearQuestionErrors();
+    for (const x of r.notes) markQuestion(x);
+    $("paste-body").hidden = true;
+    $("paste-toggle").setAttribute("aria-expanded", "false");
+    notice(`We found ${PQ.length} question${PQ.length === 1 ? "" : "s"}.` + (r.notes.length ? " A few still need something from you:" : " Check each one, then save."),
+      r.notes.length ? "warn" : "", r.notes);
+    dirty = true;
+    $("pmsg").focus();
+  } catch (e) { notice("We could not read that paper. " + e.message, "bad"); }
 }
 async function checkPaper() {
   try {
     const r = await api("/api/papers/preview", paperBody());
-    showLines(r.lines);
-    say(`Read each question below as students will get it (${r.questions} questions, ${r.marks} marks), then Save.`);
-    $("pview").focus();
-  } catch (e) { showLines([]); say("Please fix: " + e.message); focusQuestionIn(e.message); }
+    clearQuestionErrors();
+    showPreview(r.lines);
+    notice(`Looks good: ${PQ.length} question${PQ.length === 1 ? "" : "s"}, ${r.marks} mark${r.marks === 1 ? "" : "s"} in all. Read the preview below, then save.`);
+    $("preview").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("pview").focus({ preventScroll: true });
+  } catch (e) { showPreview([]); problem(e); }
 }
 async function savePaper() {
   try {
     const r = await api("/api/papers", paperBody());
-    showLines(r.lines);
-    say(`Saved: ${r.questions} questions. It is now selected in step 1.`);
-    $("lang").value = $("plang").value;
-    await loadPapers(r.id);
-    $("pedit").value = r.id;
-    $("pdelete").hidden = false;
-  } catch (e) { say("Not saved: " + e.message); focusQuestionIn(e.message); }
-}
-async function editPaper() {
-  const id = $("pedit").value;
-  $("pdelete").hidden = !id;
-  say("");
-  showLines([]);
-  if (!id) { $("ptitle").value = $("ptext").value = $("pminutes").value = ""; PQ = [blankQ()]; drawForm(); return; }
-  try {
-    const d = await api(`/api/papers/${id}/source`);
-    $("ptitle").value = d.title; $("plang").value = d.lang; $("pminutes").value = d.minutes || ""; $("ptext").value = d.text || "";
-    PQ = d.questions || [];
-    drawForm();
-    say("Loaded into the form. Change it, then Check and Save. Exams already taken keep the old version.");
-  } catch (e) { say("Could not load: " + e.message); }
-}
-async function deletePaper() {
-  const id = $("pedit").value;
-  if (!id || !confirm(`Delete the paper “${$("ptitle").value}”? Exams already taken on it are kept.`)) return;
-  try {
-    await api(`/api/papers/${id}`, undefined, "DELETE");
-    $("pedit").value = "";
-    await editPaper();
-    await loadPapers();
-    $("status-msg").textContent = "Paper deleted.";
-  } catch (e) { say("Not deleted: " + e.message); }
+    clearQuestionErrors();
+    dirty = false;
+    editingId = r.id;  // a second Save updates this paper, never makes a copy
+    await loadPapers(r.id).catch(() => {});
+    toast(`Saved “${$("ptitle").value.trim()}”. You can now use it for an exam.`);
+    $("editor").hidden = true;
+    $("papers-list").hidden = false;
+    window.scrollTo(0, 0);
+  } catch (e) { problem(e); }
 }
 
+// ---------------------------------------------------------------- 3. answer papers
+const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+const fmtT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+function rowStatus(r) {
+  if (r.integrity === undefined) return ["Not started", "idle"];
+  if (!r.integrity) return ["Needs checking", "bad"];
+  if (!r.finished) return ["Still writing", "writing"];
+  if (r.to_mark) return [`${r.to_mark} answer${r.to_mark === 1 ? "" : "s"} to mark`, "mark"];
+  return ["Marked", "done"];
+}
 async function loadSessions() {
   const tb = $("rows");
-  if (!cfg.teacher_pin && !cfg.demo_open) {
-    tb.innerHTML = "<tr><td colspan='8'>Create a teacher PIN above to see answer papers.</td></tr>";
-    return;
-  }
-  const q = ($("find") ? $("find").value : "").trim();
-  const rows = await api(`/api/sessions?q=${encodeURIComponent(q)}`);
-  tb.innerHTML = "";
+  const q = $("find").value.trim();
+  let rows = await api(`/api/sessions?q=${encodeURIComponent(q)}`);
   const total = lastTotal ?? rows.length;
-  // said by screen readers after each search (aria-live)
-  $("count").textContent = (q ? `${total} paper${total === 1 ? "" : "s"} for “${q}”` : `${total} paper${total === 1 ? "" : "s"}`) +
-    (rows.length < total ? `, showing the newest ${rows.length}` : "") + ".";
+  if (!q) {  // the badge counts every paper to mark, not only those matching a search
+    const toMark = rows.filter((r) => r.finished && r.to_mark).length;
+    $("results-badge").hidden = !toMark;
+    $("results-badge").textContent = toMark ? String(toMark) : "";
+    $("results-badge").title = `${toMark} paper${toMark === 1 ? "" : "s"} to mark`;
+  }
+  const f = radio("filter");
+  if (f === "mark") rows = rows.filter((r) => r.finished && (r.to_mark || !r.integrity));
+  if (f === "writing") rows = rows.filter((r) => !r.finished);
+  rows.sort((a, b) => b.created - a.created);
+  $("count").textContent = (q ? `${total} answer paper${total === 1 ? "" : "s"} for “${q}”` : `${total} answer paper${total === 1 ? "" : "s"}`) +
+    (f !== "all" ? `, ${rows.length} shown` : "") + ".";
+  tb.innerHTML = "";
   if (!rows.length) {
-    const tr = tb.insertRow();
-    const td = tr.insertCell();
-    td.colSpan = 8;
-    td.textContent = q ? `No papers for “${q}”.` : "No answer papers yet. Start an exam on the left.";
+    const msg = q ? `No answer papers for “${q}”.` : f === "mark" ? "Nothing to mark. Well done!" : f === "writing" ? "Nobody is writing right now."
+      : "No answer papers yet. They appear here as soon as a student starts an exam.";
+    tb.append(el("tr", {}, el("td", { colSpan: 6, class: "empty" }, msg)));
     return;
   }
-  // submitted papers first, newest first
-  rows.sort((a, b) => (b.finished ? 1 : 0) - (a.finished ? 1 : 0) || b.created - a.created);
-  const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const byId = Object.fromEntries(papers.map((p) => [p.id, p]));
   for (const r of rows) {
-    const tr = document.createElement("tr");
-    if (r.finished) tr.className = "done-row";
-    // plain words, not symbols: a screen reader reads "✔" as "heavy check mark"
-    const status = r.integrity === undefined ? "Not started"
-      : !r.integrity ? "Audit check failed" : r.finished ? "Submitted" : "In progress";
-    const when = fmt.format(new Date(r.created * 1000));
-    const who = r.student || "unnamed student";
-    const cells = [when, r.student || "—",
-      `${r.lang === "en" ? "English" : "தமிழ்"} · ${r.mode}`, r.total ? `${r.answered ?? 0}/${r.total}` : "—",
-      r.marks ? r.marks + (r.to_mark ? ` · ${r.to_mark} to mark` : "") : (r.objective ? `${r.objective} so far` : "—"), status];
-    for (const c of cells) {
-      const td = document.createElement("td");
-      td.textContent = c;
-      tr.appendChild(td);
-    }
-    const td = document.createElement("td");
-    if (r.integrity !== undefined) {
-      const a = document.createElement("a");
-      a.href = `/sheet/${r.id}`;
-      a.textContent = "Open paper";
-      a.className = "open";
-      a.setAttribute("aria-label", `Open paper of ${who}, ${when}`);
-      td.appendChild(a);
-    }
-    if (!r.finished) {  // a lost tab or broken laptop: a new one-time code for the same answer paper
-      const nb = el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}` }, "New code");
-      nb.addEventListener("click", async () => {
-        try {
-          const c = await api(`/api/session/${r.id}/new-code`);
-          $("status-msg").textContent = `New exam code for ${who}: ${c.code}. Open ${joinUrl()} on the laptop and type it. Old codes no longer work.`;
-          alert(`New exam code for ${who}: ${c.code}`);
-        } catch (e) { alert("No new code: " + e.message); }
-      });
-      td.append(" ", nb);
-    }
-    tr.appendChild(td);
-    const del = document.createElement("td");
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "del";
-    b.textContent = "Delete";
-    b.setAttribute("aria-label", `Delete paper of ${who}, ${when}`);
-    b.addEventListener("click", async () => {
-      if (!confirm(`Delete the paper of ${who} (${when}) for good? Its answers and voice recordings cannot be brought back. Back up first if you need it.`)) return;
-      try {
-        await api(`/api/session/${r.id}`, undefined, "DELETE");
-        $("status-msg").textContent = `Deleted the paper of ${who}, ${when}.`;
-        await loadSessions();
-      } catch (e) { alert("Not deleted: " + e.message); }
-    });
-    del.appendChild(b);
-    tr.appendChild(del);
-    tb.appendChild(tr);
+    const who = r.student || "No name";
+    const d = new Date(r.created * 1000);
+    const p = byId[r.paper_id];
+    const [st, cls] = rowStatus(r);
+    const acts = el("td", { class: "act" });
+    if (r.integrity !== undefined) acts.append(el("a", { class: "btn small" + (r.finished ? " primary" : ""), href: `/sheet/${r.id}`, "aria-label": `Open the answer paper of ${who}` }, r.finished ? "Open" : "View"));
+    if (!r.finished) acts.append(el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}`, onclick: () => newCode(r, who) }, "New code"));
+    acts.append(el("button", { type: "button", class: "link danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
+    tb.append(el("tr", {},
+      el("td", {}, el("div", { class: "who" }, who)),
+      el("td", {}, el("div", {}, p ? paperTitle(p, r.lang) : "A paper that was deleted"),
+        el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}`)),
+      el("td", {}, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
+      el("td", {}, el("span", { class: `pill ${cls}` }, st),
+        r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null),
+      el("td", {}, r.marks ? el("b", {}, r.marks.replace("/", " / ")) : el("span", { class: "muted" }, "—")),
+      acts));
+  }
+}
+async function newCode(r, who) {
+  if (!await confirmDo(`New exam code for ${who}?`, "Use this when the student's laptop or browser tab was closed. The old code stops working; the answers so far are kept.", "Make a new code", false)) return;
+  try {
+    const c = await api(`/api/session/${r.id}/new-code`, {}, "POST");
+    await dialog({ title: `New exam code for ${who}`, body: [el("div", { class: "big-code" }, c.code), `On the student's laptop open ${joinUrl()} and type this code.`], ok: "Done", cancel: null });
+  } catch (e) { toast("No new code. " + e.message, true); }
+}
+async function deleteSession(r, who, d) {
+  if (!await confirmDo(`Delete the answer paper of ${who}?`, [`From ${fmt.format(d)}. Its answers and voice recordings are deleted for good.`, "Save a backup copy first if you may need it."], "Delete for good")) return;
+  try {
+    await api(`/api/session/${r.id}`, undefined, "DELETE");
+    toast(`Deleted the answer paper of ${who}.`);
+    await loadSessions();
+  } catch (e) { toast("Not deleted. " + e.message, true); }
+}
+async function download(url, fallbackName, what) {
+  toast(`Preparing ${what}… This can take a minute.`);
+  clearTimeout(toastTimer);  // stays until the download is ready
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `error ${r.status}`);
+    const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(r.headers.get("Content-Disposition") || "");
+    const a = el("a", { href: URL.createObjectURL(await r.blob()), download: name ? decodeURIComponent(name[1]) : fallbackName });
+    document.body.append(a); a.click(); a.remove();
+    toast(`Downloaded ${what}. You will find it in your Downloads folder.`);
+  } catch (e) {
+    toast(`Could not download ${what}: ` + (e.message === "Failed to fetch" ? "Ezhuthu is not answering." : e.message), true);
   }
 }
 
-// A backup link only downloads after the PIN is checked, so a wrong PIN never saves an error as .zip
-async function backup(e) {
-  e.preventDefault();
-  try {
-    await api("/api/sessions?limit=1");
-    $("status-msg").textContent = "Preparing the backup. The download starts when it is ready.";
-    location.href = "/api/export.zip";
-  } catch (err) { alert("Backup not available: " + err.message); }
-}
+// ---------------------------------------------------------------- wiring
+$("exam-form").addEventListener("submit", (e) => { e.preventDefault(); busy($("start"), () => startExam(e)); });
+for (const r of $$('input[name="who"]')) r.addEventListener("change", whoChanged);
+for (const r of $$('input[name="mode"]')) r.addEventListener("change", updateTime);
+for (const r of $$('input[name="lang"]')) r.addEventListener("change", () => fillPaperSelect());
+$("paper").addEventListener("change", paperChanged);
+$("extra").addEventListener("input", updateTime);
+$("cls").addEventListener("change", () => pickClass());
+$("cls-names").addEventListener("input", updateStartLabel);
+$("cls-del").addEventListener("click", deleteClass);
+$("cls-print").addEventListener("click", () => window.print());
+
+$("new-paper").addEventListener("click", () => openEditor());
+$("back-to-papers").addEventListener("click", closeEditor);
+$("paste-toggle").addEventListener("click", () => {
+  const open = $("paste-body").hidden;
+  $("paste-body").hidden = !open;
+  $("paste-toggle").setAttribute("aria-expanded", String(open));
+  if (open) $("ppastetext").focus();
+});
+$("pfrompaste").addEventListener("click", fromPaste);
+$("pcheck").addEventListener("click", checkPaper);
+$("psave").addEventListener("click", () => busy($("psave"), savePaper));
+$("pdelete").addEventListener("click", async () => {
+  if (await deletePaper(editingId, $("ptitle").value || "this paper")) { dirty = false; closeEditor(); }
+});
+for (const b of $$("[data-add]")) b.addEventListener("click", () => addQuestion(b.dataset.add));
+$("editor").addEventListener("input", (e) => {
+  dirty = true;
+  if (e.target.classList.contains("pq-marks")) { readForm(); summarise(); }
+  const fs = e.target.closest(".pq.has-error");
+  if (fs) { fs.classList.remove("has-error"); fs.querySelector(".pq-err")?.remove(); }
+  e.target.removeAttribute("aria-invalid");
+});
+window.addEventListener("beforeunload", (e) => { if (dirty && !$("editor").hidden) { e.preventDefault(); e.returnValue = ""; } });
 
 let findTimer = null;
-$("paper").addEventListener("change", updateHint);
-$("lang").addEventListener("change", () => loadPapers());
-$("mode").addEventListener("change", updateHint);
-$("extra").addEventListener("input", updateHint);
-$("start").addEventListener("click", startExam);
-if ($("find")) $("find").addEventListener("input", () => {
-  clearTimeout(findTimer);
-  findTimer = setTimeout(() => loadSessions().catch(() => {}), 300);
+$("find").addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(() => loadSessions().catch(() => {}), 300); });
+for (const r of $$('input[name="filter"]')) r.addEventListener("change", () => loadSessions().catch(() => {}));
+$("marks-open").addEventListener("click", () => {
+  const open = $("marks-box").hidden;
+  $("marks-box").hidden = !open;
+  $("marks-open").setAttribute("aria-expanded", String(open));
+  if (open) $("mlpaper").focus();
 });
-$("export").addEventListener("click", backup);
-$("changepin").addEventListener("click", () => showSetPin(true));
-$("psave").addEventListener("click", savePaper);
-$("pcheck").addEventListener("click", checkPaper);
-$("pedit").addEventListener("change", editPaper);
-$("pdelete").addEventListener("click", deletePaper);
-$("padd").addEventListener("click", addQuestion);
-$("cls").addEventListener("change", pickClass);
-$("cls-save").addEventListener("click", saveClass);
-$("cls-del").addEventListener("click", deleteClass);
-$("cls-start").addEventListener("click", startClass);
-$("cls-print").addEventListener("click", printCodes);
-$("marks-csv").addEventListener("click", async (ev) => {  // with the PIN, and a spoken reason if it fails
-  ev.preventDefault();
-  const m = $("ml-msg");
-  m.textContent = "Preparing the mark list…";
-  try {
-    const r = await fetch($("marks-csv").href, { headers: pin ? { "X-Teacher-Pin": pin } : {} });
-    if (r.status === 401 && !ev.retried) {  // asks for the PIN once, then tries again
-      await api("/api/sessions");
-      const again = new MouseEvent("click", { cancelable: true }); again.retried = true;
-      return $("marks-csv").dispatchEvent(again);
-    }
-    if (r.status === 401) throw new Error("the teacher PIN is needed.");
-    if (!r.ok) throw new Error(`error ${r.status}`);
-    const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(r.headers.get("Content-Disposition") || "");
-    const a = el("a", { href: URL.createObjectURL(await r.blob()), download: name ? decodeURIComponent(name[1]) : "marks.csv" });
-    document.body.append(a); a.click(); a.remove();
-    m.textContent = "Mark list downloaded (in your Downloads folder).";
-  } catch (e) {
-    m.textContent = "Could not download the mark list: " + (e.message === "Failed to fetch" ? "no connection to the server." : e.message);
-  }
-});
-$("mlpaper").addEventListener("change", () => {
-  $("marks-csv").href = "/api/marks.csv" + ($("mlpaper").value ? "?paper_id=" + encodeURIComponent($("mlpaper").value) : "");
-});
-$("pfrompaste").addEventListener("click", () => fromText("paste"));
-$("pfromdict").addEventListener("click", () => fromText("dictation"));
-PQ = [blankQ()];
-drawForm();
-fetch("/api/config").then((r) => r.json()).then((c) => {
+$("marks-csv").addEventListener("click", () => busy($("marks-csv"), () => download("/api/marks.csv" + ($("mlpaper").value ? "?paper_id=" + encodeURIComponent($("mlpaper").value) : ""), "marks.csv", "the marks")));
+$("export").addEventListener("click", () => busy($("export"), () => download("/api/export.zip", "ezhuthu-backup.zip", "the backup copy")));
+
+fetch("/api/config").then((r) => r.json()).then(async (c) => {
   cfg = c;
-  if (!cfg.teacher_pin && !cfg.demo_open) showSetPin();
-  if (!cfg.paper_builder) $("builder").hidden = true;
-  $("join-url").textContent = joinUrl();
-  return loadPapers().then(loadSessions).then(() => loadClasses());
-}).catch((e) => alert(e.message));
+  for (const x of $$(".join-url")) x.textContent = joinUrl();
+  if (!cfg.paper_builder) { $("new-paper").hidden = true; }
+  await loadPapers();
+  await loadClasses();
+  whoChanged();
+  loadSessions().catch(() => {});
+  const start = (location.hash || "").slice(1);
+  showTab(TABS.includes(start) ? start : "exam");
+  // keep the "to mark" count fresh while the teacher is on another tab
+  setInterval(() => { if (!document.hidden && $("view-results").hidden) loadSessions().catch(() => {}); }, 30000);
+}).catch((e) => toast("Ezhuthu is not answering: " + e.message, true));
