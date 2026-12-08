@@ -1375,3 +1375,11 @@ def test_tamil_script_english_yes_no():
 def test_round36_answers_stay_answers(answer):
     from app.scribe_core import parse_intent, direct_edit
     assert parse_intent(answer, "answer") is None and direct_edit(answer) is None
+
+
+def test_options_said_another_way():
+    from app.scribe_core import resolve_choice
+    o = ["0 டிகிரி", "100 டிகிரி", "50 டிகிரி", "37 டிகிரி"]
+    assert resolve_choice("நூறு டிகிரி", o) == 1 and resolve_choice("நூறு", o) == 1 and resolve_choice("100", o) == 1
+    assert resolve_choice("ட்ரூ", ["True", "False"]) == 0 and resolve_choice("ஃபால்ஸ்", ["True", "False"]) == 1
+    assert resolve_choice("4", ["3", "4", "5", "6"]) == 1 and resolve_choice("B", o) == 1

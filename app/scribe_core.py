@@ -982,6 +982,11 @@ def option_letter(i: int, lang: str = "ta") -> str:
     return (LETTERS_EN[i].upper() if lang == "en" else LETTERS_TA[i]) if i < 6 else str(i + 1)
 
 
+# English words as Wispr writes them in Tamil script, for options written in English or Tamil
+OPTION_ALIKE = {"ட்ரூ": "true", "ட்ரு": "true", "ஃபால்ஸ்": "false", "ஃபால்": "false", "ஃபால்ஸ": "false",
+                "சரி": "சரி", "டிகிரி": "டிகிரி", "degree": "டிகிரி", "degrees": "டிகிரி", "நூறு": "100", "hundred": "100"}
+
+
 def resolve_choice(text: str, options: list):
     """Which option a spoken answer picks, or None. Tries, in order: the option's own words
     ("acid", "நிலைமம்"), a letter said alone ("B", "option B", "ஆ", "பி"), then an ordinal
@@ -997,6 +1002,17 @@ def resolve_choice(text: str, options: list):
                      and [strip_clitic(x) for x in words(o)] == [w for w in toks if w not in CHOICE_FILLERS]]
     if len(exact_opt) == 1:
         return exact_opt[0]  # the option's own words, even "இவை எதுவும் இல்லை"
+    # the same words said another way: "நூறு டிகிரி" / "100" for "100 டிகிரி", "ட்ரூ" for "True"
+    alike = lambda w: OPTION_ALIKE.get(w, str(CARD[w]) if w in CARD else w)
+    spoken = [alike(w) for w in toks if w not in CHOICE_FILLERS]
+    opt_alike = [[alike(x) for x in words(o)] for o in options]
+    hits = [i for i, o in enumerate(opt_alike) if o and o == spoken]
+    if len(hits) == 1:
+        return hits[0]
+    if len(spoken) == 1 and spoken[0].isdigit():  # a number alone, found in one option only ("100 டிகிரி")
+        hits = [i for i, o in enumerate(opt_alike) if spoken[0] in o]
+        if len(hits) == 1:
+            return hits[0]
     cues = [k for k, w in enumerate(toks) if w in ("no", "sorry", "wait", "actually", "but", "mean")]
     if cues and cues[-1] < len(toks) - 1 and "not" not in toks:  # "base no acid", "2 no 4", "not sure but acid"
         got = resolve_choice(" ".join(toks[cues[-1] + 1:]), options)
