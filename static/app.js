@@ -404,6 +404,34 @@ function save(finished = false) {
   return saving;
 }
 
+let retryTimer = null;
+// A failed save is tried again by itself every 5 seconds until it reaches the server, so a
+// student on a dropped connection never has to do anything to get their answers saved.
+function retryLater() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(async () => {
+    retryTimer = null;
+    if (!S.saveFailed) return;
+    const pending = S.submitPending;
+    const r = await save(pending);
+    if (pending && r && !r.failed && !r.paused && S.submitPending) {
+      S.submitPending = false;
+      await showFinished(r);
+    } else if (pending && r && r.paused && S.submitPending) {
+      // the teacher paused just then: nothing was submitted, so submit on resume
+      S.submitPending = false;
+      S.saveFailed = false;
+      const last = S.events[S.events.length - 1];
+      if (last && last.type === "finish") S.events.pop();
+      setState("answer");
+      S.finishPending = { timeUp: false };
+    } else if (S.submitPending && Date.now() - (S.pendingSaidAt || 0) > 45000) {
+      S.pendingSaidAt = Date.now();
+      say(P.submitWaiting);
+    }
+  }, 5000);
+}
+
 async function saveNow(finished) {
   if (S.state === "finished" && !finished) return null;
   const body = { id: S.sid, paper_id: S.paper.id, answers: S.answers, events: S.events, q: S.q, finished };
@@ -411,6 +439,12 @@ async function saveNow(finished) {
   try { localStorage.setItem(`ezhuthu:${S.sid}`, JSON.stringify(body)); } catch (_) { /* storage off */ }
   try {
     const r = await api("/api/session", body, 15000, true);
+    if (S.saveFailed) {
+      S.saveFailed = false;
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      if (!finished && S.state !== "finished") say(P.saveRecovered);
+    }
     if (r.finished && !finished && S.state !== "finished") {
       // the server's clock says time is over: it has already submitted
       if (!S.timeUpSaid) { S.timeUpSaid = true; await say(P.timeUp); }
@@ -420,7 +454,13 @@ async function saveNow(finished) {
   } catch (e) {
     console.error(e);
     if (e.status === 409) {
-      if (S.state !== "finished") await showFinished(null);
+      if (S.state !== "finished" || S.submitPending) {
+        S.submitPending = false;
+        S.saveFailed = false;
+        clearTimeout(retryTimer);
+        retryTimer = null;
+        await showFinished(null);
+      }
       return null;
     }
     if (e.status === 423) { // paused by the teacher: the local copy is kept and saved on resume
@@ -428,7 +468,16 @@ async function saveNow(finished) {
       if (!S.paused) setPaused(true);
       return { paused: true };
     }
-    cue("error"); await say(P.saveError);
+    if (e.status === 403) { // the exam was re-opened on another computer: this page may not save
+      if (!S.lockedOut) { S.lockedOut = true; cue("error"); await say(P.openedElsewhere); }
+      return null;
+    }
+    // network failure or server trouble: keep trying by itself, tell the student once per outage
+    const first = !S.saveFailed;
+    S.saveFailed = true;
+    retryLater();
+    if (finished) return { failed: true };
+    if (first) { cue("error"); await say(P.saveError); }
     return null;
   }
 }
@@ -578,6 +627,7 @@ async function takeUtterance() {
   box.value = "";
   if (!text) return;
   if (S.state === "finished") {
+    if (S.submitPending) return say(P.submitWaiting);
     if (!S.closedSaid) { S.closedSaid = true; await say(P.closed); }
     return;
   }
@@ -718,6 +768,7 @@ async function handle(text) {
   } catch (e) {
     console.error(e);
     if (e.status === 423) { setPaused(true); return; }
+    if (e.status === 403) { await say(P.openedElsewhere); return; }
     await say(e.status === 409 ? P.closed : P.connection);
   }
 }
@@ -1223,6 +1274,14 @@ async function finish(timeUp = false) {
     S.finishPending = { timeUp };
     return;
   }
+  if (r && r.failed) { // the server was not reached: say so, keep the answers, and keep trying
+    S.submitPending = true;
+    S.pendingSaidAt = Date.now();
+    $("state").textContent = S.lang === "en" ? "Not submitted yet: trying again" : "இன்னும் சமர்ப்பிக்கப்படவில்லை: மீண்டும் முயல்கிறது";
+    cue("error");
+    await say(P.submitPending);
+    return;
+  }
   await showFinished(r);
 }
 
@@ -1235,7 +1294,7 @@ async function showFinished(r) {
   $("done").hidden = false;
   const words = S.answers.flat().join(" ").split(/\s+/).filter(Boolean).length;
   cue("done");
-  await say(P.finished(words, r ? r.integrity.ok : true));
+  await say(P.finished(words, r ? r.integrity.ok : null));
 }
 
 // ---------------------------------------------------------------- exam screen record
@@ -1425,7 +1484,13 @@ async function doBegin() {
   setTimeout(() => { S.ready = true; }, 0); // the press that began things is not an utterance
   if (S.resumed) {
     if (S.restoredLocal) save();
-    await say(P.resumed);
+    await say(P.welcomeBack);
+    if (S.resubmit) { // the student had asked to submit but the server was never reached
+      S.resubmit = false;
+      while (S.events.length && S.events[S.events.length - 1].type === "finish") S.events.pop();
+      await say(P.resubmitting);
+      return finish();
+    }
     // a yes/no question that was waiting when the page reloaded is asked again, so a "yes"
     // never lands in the answer by mistake
     try {
@@ -1615,6 +1680,10 @@ async function loadSession() {
   return api(`/api/session/${sid}`);
 }
 
+window.addEventListener("beforeunload", (e) => {
+  if (S.saveFailed || S.submitPending) { e.preventDefault(); e.returnValue = ""; }
+});
+
 async function boot() {
   diag("boot", { ua: navigator.userAgent.slice(0, 120), platform: navigator.platform, url_has_session: location.search.includes("session=") });
   S.cfg = await api("/api/config");
@@ -1635,6 +1704,7 @@ async function boot() {
     const local = JSON.parse(localStorage.getItem(`ezhuthu:${ses.id}`) || "null");
     if (local && !ses.finished && local.events.length > S.events.length &&
         local.answers.length === S.paper.questions.length) {
+      if (local.finished) S.resubmit = true;
       S.answers = local.answers;
       S.events = local.events;
       ses.q = local.q;
@@ -1707,7 +1777,8 @@ async function boot() {
     const lines = [P.heard(["."], 1), ...[2, 3, 4, 5, 6, 7, 8].map((n) => ({ ta: `வாக்கியம் ${n}:`, en: `Sentence ${n}:` })),
       P.applied, P.cancelled, P.yesNo, P.notHeard, P.added(1, 1), P.added(2, 1), P.added(3, 1),
       P.question(S.q + 1, S.paper.questions[S.q], S.input),
-      P.welcome(S.mode, S.input, platformKey()), P.quickHelp(S.input, platformKey()), P.resumed,
+      P.welcome(S.mode, S.input, platformKey()), P.quickHelp(S.input, platformKey()), P.welcomeBack,
+      P.connection, P.saveError, P.saveRecovered, P.submitPending, P.submitWaiting, P.openedElsewhere,
       ...S.paper.questions.map((q, i) => P.question(i + 1, q, S.input)),
       P.help(S.input), P.editPrompt, P.lastQuestion, P.firstQuestion, P.brief, P.full];
     speaker.prefetch(lines.map(spoken)).then(() => diag("tts_prefetched", { lines: lines.length, ms: Math.round(performance.now() - t) }));

@@ -525,3 +525,14 @@ Held: every round 36 fix (echo of the app's own words, words in flight at time-u
 - **Fixed (major):** "the exam stayed on screen the whole time" claimed more than a browser can know. It now says the student's laptop reported no switch away; a switch still open at submission is accepted for 5 minutes after it.
 - **Fixed (minor):** a reloaded tab knows the exam is paused, starts nothing, and hears when it resumes; words said while paused are answered with "that was not written, say it again after the teacher resumes"; option words in the other language never override a command.
 - **Left:** anyone who can reach the teacher page can pause an exam (the same open-page decision as above).
+
+## Round 39 — exam-day stability, planned from the code (deep planner, then two implementers)
+- **Fixed (blocker):** a submission that never reached the server (Wi-Fi down at time-up or at "yes, submit") was announced as "Exam submitted. Your answers were saved correctly." It now says it is not submitted yet, retries every 5 seconds, says "Exam submitted" only when the server has it, and resubmits after a reload.
+- **Fixed (major):** a failed save said "will save again with your next change" but nothing retried; it now retries by itself and says "Saved" when it gets through. A tab replaced by "New code" now says the exam was opened on another computer.
+- **Fixed (major):** a stalled speech request could freeze every later prompt; spoken lines now give up after 12 seconds and fall back to the browser voice, and audio that never starts or ends is released.
+- **Fixed (major):** "Welcome back" after a reload said nothing (or "undefined"): a prompt name was defined twice.
+- **Fixed (major):** "question twenty one" went to question 20; "question seventeen", "கேள்வி பதினேழு" and option "நாற்பத்தைந்து" were not understood. Numbers in words now work up to 99 in both languages, for commands and options only.
+- **Fixed (major):** one damaged file broke the whole answer-papers list, the mark list and the backup; writes were not flushed to disk.
+- **Added:** the answer-papers list refreshes itself and warns when a timed exam's laptop has not been heard from for over a minute.
+- **Fixed (minor):** "1 words in total".
+- **Left:** English option words in Tamil script ("ஸ்டார்"); spoken punctuation; practice never practises a "yes"; undo history is lost on reload.

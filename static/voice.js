@@ -2,6 +2,12 @@
 import { diag } from "./diag.js";
 
 export class Speaker {
+  // Time limits so a slow network or a stuck audio element never freezes the voice.
+  static URGENT_MS = 12000; // a line the student is waiting to hear
+  static BACKGROUND_MS = 30000; // prefetch
+  static START_MS = 8000; // audio that never starts playing
+  static TAIL_MS = 3000; // audio that plays but never reports its end
+
   constructor() {
     this.rate = 1.0;
     this.voice = null;
@@ -78,13 +84,18 @@ export class Speaker {
     this.cache = this.cache || new Map();
     const key = `${this.lang}|${this.rate}|${piece}`;
     if (this.cache.has(key)) return this.cache.get(key);
-    const job = this._slot(urgent).then(() => fetch("/api/tts", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: piece, rate: this.rate, lang: this.lang }),
-    }).finally(() => this._release())).then(async (r) => {
-      if (r.status === 204) { this.server = false; return null; }
-      if (r.status !== 200) return null;
-      return r.blob();
+    const job = this._slot(urgent).then(() => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), urgent ? Speaker.URGENT_MS : Speaker.BACKGROUND_MS);
+      return fetch("/api/tts", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+        body: JSON.stringify({ text: piece, rate: this.rate, lang: this.lang }),
+      }).then(async (r) => {
+        // the body counts too: a stalled download is aborted by the same timer
+        if (r.status === 204) { this.server = false; return null; }
+        if (r.status !== 200) return null;
+        return r.blob();
+      }).finally(() => { clearTimeout(timer); this._release(); });
     }).catch(() => null);
     this.cache.set(key, job);
     job.then((b) => { if (!b) this.cache.delete(key); });
@@ -109,15 +120,25 @@ export class Speaker {
     if (!pieces.length) return true;
     const t0 = performance.now();
     const jobs = pieces.map((p) => this._audio(p)); // all pieces are made in parallel
+    // cancel() releases a line that is still loading
+    const cancelled = new Promise((r) => { this._wake = () => r(null); });
     this.speaking = true;
     let first = true;
     try {
       for (let i = 0; i < jobs.length; i++) {
-        const blob = await jobs[i];
+        let timer;
+        const blob = await Promise.race([jobs[i], cancelled,
+          new Promise((r) => { timer = setTimeout(() => r(null), Speaker.URGENT_MS); })]);
+        clearTimeout(timer);
         if (gen !== this._gen) return true; // cancelled: stay silent
         if (!blob) {
           if (i === 0) { this.speaking = false; return false; } // nothing playable: use the browser voice
-          continue;
+          // a middle piece failed: say the rest with the browser voice rather than skip it
+          const rest = pieces.slice(i).join(" ");
+          diag("tts_server_fallback", { at: i });
+          this.speaking = false;
+          await this._speakBrowser({ ta: rest, en: rest });
+          return true;
         }
         if (first) {
           diag("tts_first_audio", { ms: Math.round(performance.now() - t0), pieces: pieces.length, text_len: text.length });
@@ -140,16 +161,29 @@ export class Speaker {
       const audio = new Audio(url);
       this.audio = audio;
       let done = false;
+      let startGuard = null;
+      let endGuard = null;
       const finish = (ok) => {
         if (done) return;
         done = true;
+        clearTimeout(startGuard);
+        clearTimeout(endGuard);
         URL.revokeObjectURL(url);
         if (this.audio === audio) this.audio = null;
         this.audible = false;
         resolve(ok);
       };
       this._finish = () => { audio.pause(); finish(true); };
-      audio.onplaying = () => { this.audible = true; };
+      // never freeze on audio that does not start, or that plays but never reports its end
+      startGuard = setTimeout(() => { diag("tts_error", { error: "never started" }); audio.pause(); finish(false); }, Speaker.START_MS);
+      audio.onplaying = () => {
+        this.audible = true;
+        clearTimeout(startGuard);
+        if (Number.isFinite(audio.duration) && !endGuard) {
+          endGuard = setTimeout(() => { audio.pause(); finish(true); },
+            (audio.duration / (audio.playbackRate || 1)) * 1000 + Speaker.TAIL_MS);
+        }
+      };
       audio.onended = () => finish(true);
       audio.onerror = () => { diag("tts_error", { error: "audio element", engine: "server" }); finish(false); };
       audio.play().catch((e) => { diag("tts_error", { error: e.name, engine: "server" }); finish(false); });
@@ -199,6 +233,7 @@ export class Speaker {
   cancel() {
     this.audible = false;
     this._gen = (this._gen || 0) + 1; // a server line still loading must not start playing
+    if (this._wake) { const w = this._wake; this._wake = null; w(); }
     if (this.audio) this.audio.pause();
     if ("speechSynthesis" in window) speechSynthesis.cancel();
     if (this._finish) this._finish(); // release anyone awaiting the interrupted line

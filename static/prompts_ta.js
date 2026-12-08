@@ -82,7 +82,7 @@ export const P = {
         mode === "practice" ? " Practice mode has no time limit." : "") +
       "",
   }),
-  resumed: {
+  welcomeBack: {
     ta: "மீண்டும் வருக. உங்கள் பதில்கள் பாதுகாப்பாக உள்ளன. நீங்கள் விட்ட இடத்திலிருந்து தொடரலாம்.",
     en: "Welcome back. Your answers are safe. Continue from where you stopped.",
   },
@@ -477,25 +477,41 @@ export const P = {
         (first === current ? `You are on question ${first} now.` : `Say 'question ${first}' to go there.`),
     };
   },
-  finished: (words, ok) => ({
+  finished: (words, ok) => ok === null ? ({
+    ta: `தேர்வு முடிந்தது. மொத்தம் ${words} சொற்கள். உங்கள் விடைத்தாளைச் சரிபார்க்க ஆசிரியரிடம் தெரிவியுங்கள்.`,
+    en: `The exam is closed. ${words} ${words === 1 ? "word" : "words"} in total. Please tell your teacher, so they can check your answer paper.`,
+  }) : ({
     ta: `தேர்வு சமர்ப்பிக்கப்பட்டது. மொத்தம் ${words} சொற்கள். ` +
       (ok ? "உங்கள் பதில்கள் சரியாகச் சேமிக்கப்பட்டன." : "சேமிப்பில் சிக்கல் உள்ளது. ஆசிரியரிடம் தெரிவியுங்கள்."),
-    en: `Exam submitted. ${words} words in total. ` +
+    en: `Exam submitted. ${words} ${words === 1 ? "word" : "words"} in total. ` +
       (ok ? "Your answers were saved correctly." : "There was a problem saving. Tell your teacher."),
   }),
   saveError: {
-    ta: "இப்போது சேமிக்க முடியவில்லை. இந்தக் கணினியில் ஒரு நகல் வைத்துள்ளேன்; அடுத்த மாற்றத்தில் மீண்டும் சேமிக்கிறேன். இந்தப் பக்கத்தை மூட வேண்டாம்.",
-    en: "Could not save just now. I kept a copy on this computer and will save again with your next change. Do not close this page.",
+    ta: "இப்போது சேமிக்க முடியவில்லை. இந்தக் கணினியில் ஒரு நகல் வைத்துள்ளேன்; நானே மீண்டும் முயற்சிக்கிறேன். இந்தப் பக்கத்தை மூட வேண்டாம்.",
+    en: "Could not save just now. I kept a copy on this computer and will keep trying by myself. Do not close this page.",
+  },
+  saveRecovered: { ta: "சேமித்துவிட்டேன். உங்கள் பதில்கள் இப்போது பாதுகாப்பாக உள்ளன.", en: "Saved. Your answers are safe now." },
+  submitPending: {
+    ta: "தேர்வுக் கணினியுடன் இணைப்பு கிடைக்கவில்லை, அதனால் தேர்வு இன்னும் சமர்ப்பிக்கப்படவில்லை. உங்கள் பதில்கள் இந்தக் கணினியில் பாதுகாப்பாக உள்ளன; நானே தொடர்ந்து முயற்சிக்கிறேன். இந்தப் பக்கத்தை மூட வேண்டாம். நேரம் ஆனால் ஆசிரியரை அழையுங்கள்.",
+    en: "I could not reach the exam computer, so your exam is not submitted yet. Your answers are safe on this computer and I will keep trying. Do not close this page. If it takes long, call your teacher.",
+  },
+  submitWaiting: { ta: "இன்னும் சமர்ப்பிக்க முயற்சிக்கிறேன். காத்திருங்கள், அல்லது ஆசிரியரை அழையுங்கள்.", en: "Still trying to submit your exam. Please wait, or call your teacher." },
+  resubmitting: { ta: "நீங்கள் தேர்வைச் சமர்ப்பிக்கச் சொல்லியிருந்தீர்கள். இப்போது சமர்ப்பிக்கிறேன்.", en: "You had asked to submit your exam. Submitting it now." },
+  openedElsewhere: {
+    ta: "இந்தத் தேர்வு வேறு கணினியில் திறக்கப்பட்டுள்ளது, அதனால் இந்தப் பக்கம் இனி சேமிக்காது. ஆசிரியரை அழையுங்கள்.",
+    en: "This exam was opened on another computer, so this page can no longer save. Please call your teacher.",
   },
   sayStart: { ta: "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.", en: "Say 'start' to begin." },
 };
 
 const CMD_TA = { time: "நேரம்", status: "நிலை", help: "உதவி", repeat: "கேள்வியை மீண்டும் கேட்க", readback: "உங்கள் பதிலைக் கேட்க",
   edit: "திருத்தம்", spell: "எழுத்துக்கூட்டல்", next: "அடுத்த கேள்வி", prev: "முந்தைய கேள்வி", finish: "தேர்வை முடிக்க", goto: "வேறு கேள்விக்குச் செல்ல", clear: "முழு பதிலையும் நீக்கி மீண்டும் சொல்ல",
-  slower: "மெதுவாகப் பேச", faster: "வேகமாகப் பேச", undo: "பழையபடி", wait: "காத்திருக்க" };
+  slower: "மெதுவாகப் பேச", faster: "வேகமாகப் பேச", undo: "பழையபடி", wait: "காத்திருக்க",
+  stop: "நான் பேசுவதை நிறுத்த", brief: "சுருக்கமாகப் படிக்க", full: "முழுமையாகப் படிக்க", flag: "இந்தக் கேள்வியைக் குறியிட", unflag: "குறியை நீக்க", review: "மீதமுள்ள கேள்விகளைக் கேட்க" };
 const CMD_EN = { time: "the time left", status: "where you are", help: "help", repeat: "the question again", readback: "your answer read out",
   edit: "edit", spell: "spelling", next: "the next question", prev: "the previous question", finish: "to finish the exam", goto: "to go to another question", clear: "to delete your whole answer and say it again",
-  slower: "slower speech", faster: "faster speech", undo: "undo", wait: "wait" };
+  slower: "slower speech", faster: "faster speech", undo: "undo", wait: "wait",
+  stop: "stop talking", brief: "short read-backs", full: "full read-backs", flag: "to flag this question", unflag: "to remove the flag", review: "to hear which questions are left" };
 
 // Words sent to Wispr as a dictionary so commands are recognised reliably.
 export const COMMAND_WORDS = [

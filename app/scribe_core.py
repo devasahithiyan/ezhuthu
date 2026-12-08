@@ -176,14 +176,40 @@ CARD = {"ஒன்று": 1, "ஒண்ணு": 1, "ஒன்னு": 1, "இ�
         "நான்கு": 4, "நாலு": 4, "ஐந்து": 5, "அஞ்சு": 5, "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "ஒன்பது": 9,
         "பத்து": 10, "பதினொன்று": 11, "பதினொண்ணு": 11, "பன்னிரண்டு": 12, "பன்னெண்டு": 12,
         "பதிமூன்று": 13, "பதிமூணு": 13, "பதினான்கு": 14, "பதினாலு": 14, "பதினைந்து": 15,
-        "பதினஞ்சு": 15, "இருபது": 20,
+        "பதினஞ்சு": 15, "பதினாறு": 16, "பதினேழு": 17, "பதினெட்டு": 18, "பத்தொன்பது": 19,
+        "பத்தொம்பது": 19, "இருபது": 20,
         "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
         "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
-        "fifteen": 15, "twenty": 20,
+        "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
         # tens (round 37: "தொண்ணூறு டிகிரி" for an option "90 டிகிரி")
         "முப்பது": 30, "நாற்பது": 40, "நாப்பது": 40, "ஐம்பது": 50, "அம்பது": 50, "அறுபது": 60, "எழுபது": 70,
         "எண்பது": 80, "தொண்ணூறு": 90, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
         "eighty": 80, "ninety": 90}
+
+
+def nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
+# Tamil numbers 21 to 99 are one joined word (இருபத்தொன்று = 21, நாற்பத்தைந்து = 45). They are
+# generated here from the tens stem and the unit word, so every spelling a speech engine gives is read.
+_TA_TENS = {"இருபத்": 20, "முப்பத்": 30, "நாற்பத்": 40, "நாப்பத்": 40, "ஐம்பத்": 50, "அம்பத்": 50,
+            "அறுபத்": 60, "எழுபத்": 70, "எண்பத்": 80, "தொண்ணூற்": 90}
+_TA_UNITS = {"ஒன்று": 1, "ஒண்ணு": 1, "ஒன்னு": 1, "இரண்டு": 2, "ரெண்டு": 2, "மூன்று": 3, "மூணு": 3, "நான்கு": 4,
+             "நாலு": 4, "ஐந்து": 5, "அஞ்சு": 5, "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "ஒன்பது": 9, "ஒம்பது": 9}
+_SIGN = {"அ": "", "ஆ": "ா", "இ": "ி", "ஈ": "ீ", "உ": "ு", "ஊ": "ூ", "எ": "ெ", "ஏ": "ே", "ஐ": "ை", "ஒ": "ொ", "ஓ": "ோ"}
+TENS_LINK = {}  # "இருபத்து" / "இருபத்தி" -> 20, said before a separate unit word
+for _stem, _tens in _TA_TENS.items():
+    _c = _stem[-2]
+    for _v in ("ு", "ி"):
+        TENS_LINK[nfc(_stem + _c + _v)] = _tens
+    for _unit, _u in _TA_UNITS.items():
+        if _unit[0] in _SIGN:  # a vowel-first unit joins the tens: இருபத்து + ஒன்று = இருபத்தொன்று
+            CARD[nfc(_stem + _c + _SIGN[_unit[0]] + _unit[1:])] = _tens + _u
+        else:  # a consonant-first unit keeps the linking vowel: இருபத்து + மூணு = இருபத்துமூணு
+            for _v in ("ு", "ி"):
+                CARD[nfc(_stem + _c + _v + _unit)] = _tens + _u
+CARD = {nfc(k): v for k, v in CARD.items()}
 
 
 CASE_ENDINGS = ("க்கு", "ஐ", "ல", "ல்")
@@ -201,7 +227,26 @@ def token_number(tok: str):
         return int(m.group(1))
     if tok in CARD:
         return CARD[tok]
+    if tok in TENS_LINK:
+        return TENS_LINK[tok]
     return ordinal(tok)
+
+
+def merge_numbers(toks):
+    """["twenty", "one"] -> ["21"], ["இருபத்தி", "ஒன்னு"] -> ["21"]. For CLASSIFYING a spoken line
+    only: the answer text that is stored is never rewritten."""
+    out, i = [], 0
+    while i < len(toks):
+        a = toks[i]
+        if i + 1 < len(toks) and not re.match(r"\d", a) and not re.match(r"\d", toks[i + 1]):
+            t, u = token_number(a), token_number(toks[i + 1])
+            if t in (20, 30, 40, 50, 60, 70, 80, 90) and u is not None and 1 <= u <= 9:
+                out.append(str(t + u))
+                i += 2
+                continue
+        out.append(a)
+        i += 1
+    return out
 
 
 def ordinal(tok: str):
@@ -213,7 +258,7 @@ def ordinal(tok: str):
 
 
 def find_number(t: str):
-    return next((n for n in (token_number(w) for w in t.split()) if n is not None), None)
+    return next((n for n in (token_number(w) for w in merge_numbers(t.split())) if n is not None), None)
 
 
 # ---------------------------------------------------------------- spoken commands
@@ -468,7 +513,7 @@ def is_unflag(toks) -> bool:
 def parse_intent(text: str, state: str = "answer"):
     """Classify a SHORT utterance as a control command, or None if it is answer text.
     Returns {'intent', 'n'}; n is a number (or -1 for 'last' when spelling)."""
-    toks = [w for w in words(text) if w not in FILLER_TOKENS]  # "ம் ஆமா" is still "yes"
+    toks = merge_numbers([w for w in words(text) if w not in FILLER_TOKENS])  # "ம் ஆமா" is still "yes"
     if state == "answer" and is_unflag(toks):
         return {"intent": "unflag", "n": find_number(" ".join(toks))}
     if state == "answer" and is_clear_answer(toks):
@@ -789,7 +834,7 @@ def parse_command(text: str):
     if op is None:
         return None
     toks = t.split()
-    n = sentence_number(toks)
+    n = sentence_number(merge_numbers(toks))
     last = any(k in toks for k in ("கடைசி", "கடைசியா", "கடைசியில்", "last", "லாஸ்ட்", "முந்தைய", "முந்தின", "previous",
                                    "சொன்னதை"))
     cur = any(k in toks for k in ("அந்த", "இந்த", "அதை", "இதை", "இதற்குப்", "இதற்கு", "இதுக்கு", "அதுக்கு",
@@ -1069,18 +1114,20 @@ def resolve_choice(text: str, options: list):
     as_digit = lambda w: str(CARD[w]) if w in CARD else w  # "four" matches the option "4"
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
     toks = [w if w in TA_NEG else strip_clitic(w) for w in toks]  # அமிலம்தான், காரம்ங்க
+    toks = merge_numbers(toks)  # "forty five" / "நாற்பத்தி ஐந்து" = 45; the options are merged the same way
+    owords = lambda o: merge_numbers(words(o))
     if not toks or not options:
         return None
-    exact_opt = [i for i, o in enumerate(options) if words(o) and words(o) == [w for w in toks if w not in CHOICE_FILLERS]]
+    exact_opt = [i for i, o in enumerate(options) if owords(o) and owords(o) == [w for w in toks if w not in CHOICE_FILLERS]]
     if not exact_opt:
-        exact_opt = [i for i, o in enumerate(options) if words(o)
-                     and [strip_clitic(x) for x in words(o)] == [w for w in toks if w not in CHOICE_FILLERS]]
+        exact_opt = [i for i, o in enumerate(options) if owords(o)
+                     and merge_numbers([strip_clitic(x) for x in words(o)]) == [w for w in toks if w not in CHOICE_FILLERS]]
     if len(exact_opt) == 1:
         return exact_opt[0]  # the option's own words, even "இவை எதுவும் இல்லை"
     # the same words said another way: "நூறு டிகிரி" / "100" for "100 டிகிரி", "ட்ரூ" for "True"
     alike = lambda w: OPTION_ALIKE.get(w, str(CARD[w]) if w in CARD else w)
     spoken = [alike(w) for w in toks if w not in CHOICE_FILLERS]
-    opt_alike = [[alike(x) for x in words(o)] for o in options]
+    opt_alike = [[alike(x) for x in owords(o)] for o in options]
     hits = [i for i, o in enumerate(opt_alike) if o and o == spoken]
     if len(hits) == 1:
         return hits[0]
@@ -1137,7 +1184,7 @@ def resolve_choice(text: str, options: list):
         head = text.rsplit(",", 1)  # "அமிலம், காரம் இல்லை" = acid, not base
         return resolve_choice(head[0], options) if len(head) > 1 and head[0].strip() else None
     dtoks = [as_digit(w) for w in toks]
-    opts = [[as_digit(strip_clitic(w)) for w in words(o)] for o in options]
+    opts = [[as_digit(strip_clitic(w)) for w in owords(o)] for o in options]
     exact = [i for i, o in enumerate(opts) if o and o == [w for w in dtoks if w not in CHOICE_FILLERS]]
     if len(exact) == 1:
         return exact[0]

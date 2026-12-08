@@ -253,6 +253,8 @@ table.results { width: 100%; border-collapse: collapse; }
 .results tr:hover td { background: #fbfaf7; }
 .results .who { font-weight: 600; }
 .results .sub { color: var(--muted); font-size: .85rem; }
+.results .sub.warn { color: var(--warn); font-weight: 600; }
+#updated { font-size: .85rem; margin-left: 8px; }
 .results td.act { text-align: right; white-space: nowrap; }
 .results td.act > * + * { margin-left: 6px; }
 .results .empty { text-align: center; color: var(--muted); padding: 40px 16px; }

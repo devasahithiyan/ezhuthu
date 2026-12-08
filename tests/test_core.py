@@ -1415,3 +1415,40 @@ def test_round37_more_ways_to_say_commands(said, intent):
 def test_round37_tens_in_options():
     from app.scribe_core import resolve_choice
     assert resolve_choice("தொண்ணூறு டிகிரி", ["45 டிகிரி", "90 டிகிரி", "180 டிகிரி"]) == 1
+
+
+# ---------------------------------------------------------------- round 39: numbers 16 to 99 in words
+@pytest.mark.parametrize("text,want", [
+    ("go to question seventeen", ("goto", 17)),
+    ("question twenty one", ("goto", 21)),
+    ("question twenty-one", ("goto", 21)),
+    ("கேள்வி பதினேழு", ("goto", 17)),
+    ("கேள்வி இருபத்தொன்று", ("goto", 21)),
+    ("கேள்வி இருபத்தி ஒன்னு", ("goto", 21)),
+    ("நாற்பத்தைந்துக்கு போ", ("goto", 45)),
+    ("இருபத்தி ஒன்னுக்கு போங்க", ("goto", 21)),
+    ("flag question sixteen", ("flag", 16)),
+])
+def test_question_numbers_in_words(text, want):
+    got = parse_intent(text, "answer")
+    assert got and (got["intent"], got["n"]) == want
+
+
+def test_numbers_in_words_pick_options():
+    from app.scribe_core import resolve_choice
+    assert resolve_choice("நாற்பத்தைந்து", ["35", "45", "55", "65"]) == 1
+    assert resolve_choice("forty five", ["35", "45", "55", "65"]) == 1
+    assert resolve_choice("forty five", ["forty five", "fifty five"]) == 0
+    assert resolve_choice("45", ["forty five", "fifty five"]) == 0
+    assert resolve_choice("twenty", ["20", "21"]) == 0
+
+
+def test_numbers_in_an_answer_stay_an_answer():
+    assert parse_intent("The answer is twenty one.") is None
+
+
+def test_generated_tamil_numbers_are_real_spellings():
+    from app.scribe_core import CARD, token_number
+    for word, n in [("இருபத்தொன்று", 21), ("நாற்பத்தைந்து", 45), ("இருபத்திமூணு", 23), ("ஐம்பத்தாறு", 56),
+                    ("தொண்ணூற்றொன்பது", 99), ("பதினேழு", 17)]:
+        assert CARD[word] == n and token_number(word) == n

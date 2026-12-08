@@ -1081,3 +1081,86 @@ def test_sheet_never_claims_the_words_were_spoken(client):
     save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}], finished=True)
     t = c.get(f"/sheet/{sid}").text
     assert "was spoken during the exam" not in t and "through the student's voice input" in t
+
+
+# ---------------------------------------------------------------- round 39: last contact, damaged files, durable writes
+def _row(c, sid):
+    return next(r for r in c.get("/api/sessions").json() if r["id"] == sid)
+
+
+def test_answer_papers_report_last_contact(client):
+    c, m = client
+    sid, h = setup(c, "exam")
+    assert _row(c, sid)["seen_ago"] is None
+    assert c.get(f"/api/session/{sid}/clock", headers=h).status_code == 200
+    assert 0 <= _row(c, sid)["seen_ago"] <= 1
+
+
+def test_a_damaged_session_file_does_not_break_the_lists(client):
+    c, m = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "ஓம் விதி")
+    ans = blank()
+    ans[0] = u["sentences"]
+    assert save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}]).status_code == 200
+    (m.SESSIONS / sid / "session.json").write_text("{ not json", encoding="utf-8")
+    rows = c.get("/api/sessions")
+    assert rows.status_code == 200 and next(r for r in rows.json() if r["id"] == sid)["damaged"] is True
+    assert c.get("/api/marks.csv").status_code == 200
+    assert c.get("/api/export.zip").status_code == 200
+    assert c.get(f"/api/session/{sid}/clock", headers=h).status_code == 200
+    assert c.post(f"/api/session/{sid}/focus", headers=h, json={"left": 1, "seconds": 2}).status_code == 200
+
+
+def test_a_damaged_setup_file_shows_as_a_damaged_row_and_can_be_deleted(client):
+    c, m = client
+    sid, h = setup(c)
+    say(c, sid, h, "ஓம் விதி")
+    (m.SESSIONS / sid / "setup.json").write_text("", encoding="utf-8")
+    rows = c.get("/api/sessions")
+    assert rows.status_code == 200
+    row = next(r for r in rows.json() if r["id"] == sid)
+    assert row["damaged"] is True and rows.headers["X-Total-Count"] == "1"
+    assert c.get("/api/marks.csv").status_code == 200
+    z = c.get("/api/export.zip")
+    assert z.status_code == 200
+    import io
+    import zipfile
+    names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+    assert any(n.startswith(f"damaged_{sid}/") for n in names) and not any(n.endswith("/setup.json") for n in names)
+    assert c.delete(f"/api/session/{sid}").status_code == 200
+
+
+def test_student_recovers_from_a_damaged_session_file(client):
+    c, m = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "ஓம் விதி")
+    ans = blank()
+    ans[0] = u["sentences"]
+    events = [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}]
+    assert save(c, sid, h, ans, events).status_code == 200
+    (m.SESSIONS / sid / "session.json").write_text("{ not json", encoding="utf-8")
+    got = c.get(f"/api/session/{sid}", headers=h)
+    assert got.status_code == 200 and "answers" not in got.json()
+    r = save(c, sid, h, ans, events)
+    assert r.status_code == 200 and r.json()["integrity"]["ok"]
+
+
+def test_writes_leave_no_tmp_files(client):
+    c, m = client
+    sid, h = setup(c)
+    u = say(c, sid, h, "ஓம் விதி")
+    ans = blank()
+    ans[0] = u["sentences"]
+    assert save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}]).status_code == 200
+    assert not list((m.SESSIONS / sid).glob("*.tmp"))
+
+
+def test_each_received_utterance_is_flushed_to_disk(client, monkeypatch):
+    c, m = client
+    sid, h = setup(c)
+    calls = []
+    real = m.os.fsync
+    monkeypatch.setattr(m.os, "fsync", lambda fd: (calls.append(fd), real(fd))[1])
+    say(c, sid, h, "ஓம் விதி மின்னோட்டம்")
+    assert calls

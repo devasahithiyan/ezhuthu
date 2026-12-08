@@ -646,6 +646,7 @@ async function savePaper() {
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const fmtT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 function rowStatus(r) {
+  if (r.damaged) return ["File damaged", "bad"];
   if (r.integrity === undefined) return ["Not started", "idle"];
   if (!r.integrity) return ["Needs checking", "bad"];
   if (!r.finished && r.paused) return ["Paused", "paused"];
@@ -665,11 +666,14 @@ async function loadSessions() {
     $("results-badge").title = `${toMark} paper${toMark === 1 ? "" : "s"} to mark`;
   }
   const f = radio("filter");
-  if (f === "mark") rows = rows.filter((r) => r.finished && (r.to_mark || !r.integrity));
+  if (f === "mark") rows = rows.filter((r) => r.damaged || (r.finished && (r.to_mark || !r.integrity)));
   if (f === "writing") rows = rows.filter((r) => !r.finished);
   rows.sort((a, b) => b.created - a.created);
-  $("count").textContent = (q ? `${total} answer paper${total === 1 ? "" : "s"} for “${q}”` : `${total} answer paper${total === 1 ? "" : "s"}`) +
+  const countText = (q ? `${total} answer paper${total === 1 ? "" : "s"} for “${q}”` : `${total} answer paper${total === 1 ? "" : "s"}`) +
     (f !== "all" ? `, ${rows.length} shown` : "") + ".";
+  if ($("count").textContent !== countText) $("count").textContent = countText;  // a screen reader hears only a real change
+  $("updated").textContent = "Updated " + fmtT.format(new Date());
+  const keep = tb.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
   tb.innerHTML = "";
   if (!rows.length) {
     const msg = q ? `No answer papers for “${q}”.` : f === "mark" ? "Nothing to mark. Well done!" : f === "writing" ? "Nobody is writing right now."
@@ -684,6 +688,17 @@ async function loadSessions() {
     const p = byId[r.paper_id];
     const [st, cls] = rowStatus(r);
     const acts = el("td", { class: "act" });
+    if (r.damaged) {
+      acts.append(el("button", { type: "button", class: "link danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
+      tb.append(el("tr", {},
+        el("td", { class: "c-who" }, el("div", { class: "who" }, who)),
+        el("td", { class: "c-paper" }, el("div", {}, "This answer paper's file is damaged. Save a backup copy, then ask for help.")),
+        el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
+        el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st)),
+        el("td", { class: "c-marks" }, el("span", { class: "muted" }, "—")),
+        acts));
+      continue;
+    }
     if (r.integrity !== undefined) acts.append(el("a", { class: "btn small" + (r.finished ? " primary" : ""), href: `/sheet/${r.id}`, "aria-label": `Open the answer paper of ${who}` }, r.finished ? "Open" : "View"));
     if (!r.finished && r.mode === "exam" && r.minutes && r.started) {
       acts.append(r.paused
@@ -700,9 +715,15 @@ async function loadSessions() {
       el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),
         r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
         r.left_screen ? el("div", { class: "sub", title: "How often another window or tab came in front of the exam. Details are on the answer paper." },
-          `Left the exam screen ${r.left_screen === 1 ? "once" : `${r.left_screen} times`}`) : null),
+          `Left the exam screen ${r.left_screen === 1 ? "once" : `${r.left_screen} times`}`) : null,
+        !r.finished && r.mode === "exam" && r.minutes && r.started && !r.paused && r.seen_ago >= 90
+          ? el("div", { class: "sub warn" }, `No contact from this laptop for ${r.seen_ago < 120 ? "over a minute" : Math.round(r.seen_ago / 60) + " minutes"}. Check its Wi-Fi and that the exam page is open.`) : null),
       el("td", { class: "c-marks" }, r.marks ? el("b", {}, el("span", { class: "m-only" }, "Marks: "), r.marks.replace("/", " / ")) : el("span", { class: "muted" }, "—")),
       acts));
+  }
+  if (keep) {  // the list was rebuilt: put the keyboard back on the same button
+    const again = [...tb.querySelectorAll("[aria-label]")].find((x) => x.getAttribute("aria-label") === keep);
+    if (again) again.focus();
   }
 }
 async function pauseExam(r, who, pause) {
@@ -804,6 +825,6 @@ fetch("/api/config").then((r) => r.json()).then(async (c) => {
   loadSessions().catch(() => {});
   const start = (location.hash || "").slice(1);
   showTab(TABS.includes(start) ? start : "exam");
-  // keep the "to mark" count fresh while the teacher is on another tab
-  setInterval(() => { if (!document.hidden && $("view-results").hidden) loadSessions().catch(() => {}); }, 30000);
+  // the list and the "to mark" count stay fresh on every tab; never while a dialog is open or the page is hidden
+  setInterval(() => { if (document.hidden || $("dlg").open) return; loadSessions().catch(() => {}); }, 15000);
 }).catch((e) => toast("Ezhuthu is not answering: " + e.message, true));

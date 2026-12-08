@@ -150,10 +150,37 @@ def write_json(p: Path, d: dict):
     write_text_atomic(p, json.dumps(d, ensure_ascii=False, indent=1))
 
 
+def read_json_safe(p: Path):
+    """The file's JSON, or None when it cannot be read or is damaged (one bad file must not stop the lists)."""
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        log.warning("Ezhuthu: could not read %s: %s", p, e)
+        return None
+
+
+def _mtime(p: Path) -> float:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0
+
+
+SEEN: dict = {}  # session id -> when its laptop last contacted the server
+
+
 def write_text_atomic(p: Path, text: str):
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(p)
+    """Write to a unique temporary file, force it to the disk, then swap it in: a power cut leaves the
+    old file or the new one, never half of one."""
+    tmp = p.with_name(f"{p.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- config + papers
@@ -436,7 +463,9 @@ def finalize_if_over(cfg: dict):
     dl = deadline(cfg)
     p = session_dir(cfg["id"]) / "session.json"
     if dl and not cfg.get("paused_at") and time.time() > dl + GRACE_S and p.exists():
-        s = read_json(p)
+        s = read_json_safe(p)
+        if not s or "answers" not in s:
+            return  # a damaged file is never overwritten by a guess
         if not s.get("finished"):
             s.update(finished=dl, auto_submitted=True)
             write_json(p, s)
@@ -457,7 +486,7 @@ def ensure_writable(cfg: dict, start: bool = True):
         start_clock(cfg)
     finalize_if_over(cfg)
     d = session_dir(cfg["id"])
-    if (d / "session.json").exists() and read_json(d / "session.json").get("finished"):
+    if (d / "session.json").exists() and (read_json_safe(d / "session.json") or {}).get("finished"):
         raise HTTPException(409, "exam already submitted")
     if cfg.get("paused_at"):
         raise HTTPException(423, "the exam is paused by the teacher")
@@ -650,7 +679,7 @@ def join(body: JoinIn, request: Request):
 def new_code(sid: str):
     """A laptop broke or the tab was lost: a new one-time code for the same answer paper."""
     load_setup(sid)
-    if (session_dir(sid) / "session.json").exists() and read_json(session_dir(sid) / "session.json").get("finished"):
+    if (session_dir(sid) / "session.json").exists() and (read_json_safe(session_dir(sid) / "session.json") or {}).get("finished"):
         raise HTTPException(409, "this exam was already submitted")
     JOINS.mkdir(exist_ok=True)
     with LOCK:
@@ -674,7 +703,7 @@ def _set_pause(sid: str, pause: bool) -> dict:
             raise HTTPException(409, "only a timed exam can be paused")
         sp = session_dir(sid) / "session.json"
         finalize_if_over(cfg)
-        if sp.exists() and read_json(sp).get("finished"):
+        if sp.exists() and (read_json_safe(sp) or {}).get("finished"):
             raise HTTPException(409, "this exam was already submitted")
         if not cfg.get("started_server"):
             raise HTTPException(409, "this exam has not started yet, so its clock is not running")
@@ -722,10 +751,10 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
     out["paused"] = bool(cfg.get("paused_at"))
     fp = session_dir(sid) / "focus.json"
     if fp.exists():
-        out["away"] = read_json(fp)
+        out["away"] = read_json_safe(fp) or {"left": 0, "seconds": 0}
     p = session_dir(sid) / "session.json"
-    if p.exists():
-        s = read_json(p)
+    s = read_json_safe(p) if p.exists() else None  # a damaged file counts as missing: the student starts that paper again
+    if s:
         out.update({k: s[k] for k in ("answers", "events", "finished", "q") if k in s})
         if "answers" in s:
             out["choices"] = choices_for(exam_paper(sid), s["answers"], cfg.get("lang", "ta"))
@@ -737,12 +766,13 @@ def session_clock(sid: str, x_session_token: str | None = Header(None)):
     """A light check the student's tab makes every few seconds during a timed exam: is the
     exam paused by the teacher, and how much time is left on the server's clock."""
     cfg = authorised(sid, x_session_token)
+    SEEN[sid] = time.time()
     with LOCK:
         finalize_if_over(cfg)
     dl = deadline(cfg)
     sp = session_dir(sid) / "session.json"
     return {"paused": bool(cfg.get("paused_at")), "seconds_left": max(0, round(dl - time.time())) if dl else None,
-            "finished": bool(sp.exists() and read_json(sp).get("finished"))}
+            "finished": bool(sp.exists() and (read_json_safe(sp) or {}).get("finished"))}
 
 
 class FocusIn(BaseModel):
@@ -758,11 +788,13 @@ def exam_window(sid: str, body: FocusIn, x_session_token: str | None = Header(No
     with LOCK:
         authorised(sid, x_session_token)
         sp = session_dir(sid) / "session.json"
-        done = read_json(sp).get("finished") if sp.exists() else None
+        done = (read_json_safe(sp) or {}).get("finished") if sp.exists() else None
         if done and time.time() > done + 300:  # a switch still open at the end is reported just after it
             raise HTTPException(409, "exam already submitted")
         fp = session_dir(sid) / "focus.json"
-        old = read_json(fp) if fp.exists() else {"left": 0, "seconds": 0}
+        old = (read_json_safe(fp) if fp.exists() else None) or {"left": 0, "seconds": 0}
+        if not isinstance(old.get("left"), int) or not isinstance(old.get("seconds"), (int, float)):
+            old = {"left": 0, "seconds": 0}
         new = {"left": max(old["left"], body.left), "seconds": round(max(old["seconds"], body.seconds), 1)}
         write_json(fp, new)
     return new
@@ -790,7 +822,7 @@ def exam_record(sid: str) -> list:
                    + (" It is paused now." if cfg.get("paused_at") else ""))
     fp = session_dir(sid) / "focus.json"
     if cfg.get("mode") == "exam" and fp.exists():  # older papers and tabs that never reported: nothing said
-        f = read_json(fp)
+        f = read_json_safe(fp) or {"left": 0, "seconds": 0}
         if f["left"]:
             out.append(f"Exam screen: the student's laptop showed another window or tab "
                        f"{'once' if f['left'] == 1 else _plural(f['left'], 'time', 'times')} "
@@ -808,10 +840,16 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
     rows = []
     needle = q.strip().lower()
     total = 0
-    for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+    for d in sorted(SESSIONS.iterdir(), key=_mtime, reverse=True):
         if not (d / "setup.json").exists():
             continue
-        cfg = read_json(d / "setup.json")
+        cfg = read_json_safe(d / "setup.json")
+        if cfg is None or not isinstance(cfg, dict) or "mode" not in cfg:
+            if not needle and SID.fullmatch(d.name):  # a damaged setup: shown so the teacher can save a backup or delete it
+                total += 1
+                if len(rows) < limit:
+                    rows.append({"id": d.name, "damaged": True, "created": _mtime(d / "setup.json")})
+            continue
         if needle and needle not in (cfg.get("student") or "").lower():
             continue
         if cfg["mode"] == "practice" and not (d / "session.json").exists():
@@ -826,10 +864,14 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "input", "minutes", "student", "created")}
         row["paused"] = bool(cfg.get("paused_at"))
         if (d / "focus.json").exists():
-            row["left_screen"] = read_json(d / "focus.json")["left"]
+            row["left_screen"] = (read_json_safe(d / "focus.json") or {}).get("left", 0)
         row["started"] = bool(cfg.get("started_server"))
-        if (d / "session.json").exists():
-            s = read_json(d / "session.json")
+        seen = SEEN.get(cfg["id"])
+        row["seen_ago"] = round(time.time() - seen) if seen else None
+        s = read_json_safe(d / "session.json") if (d / "session.json").exists() else None
+        if (d / "session.json").exists() and (s is None or "answers" not in s or "integrity" not in s):
+            row["damaged"] = True
+        elif s:
             row.update({"finished": s.get("finished"), "integrity": s["integrity"]["ok"],
                         "answered": sum(1 for a in s["answers"] if a), "total": len(s["answers"]),
                         "lang": cfg.get("lang", "ta")})
@@ -862,15 +904,21 @@ def marks_csv(paper_id: str = Query("", max_length=60)):
     import csv
     import io
     rows, nq, missing = [], 0, []
-    for d in sorted(SESSIONS.iterdir(), key=lambda p: p.stat().st_mtime):
+    for d in sorted(SESSIONS.iterdir(), key=_mtime):
         if not (d / "setup.json").exists():
             continue
-        cfg = read_json(d / "setup.json")
+        cfg = read_json_safe(d / "setup.json")
+        if not isinstance(cfg, dict) or "id" not in cfg:
+            continue  # a damaged setup: the teacher sees it in the list
         if paper_id and cfg.get("paper_id") != paper_id:
             continue
         with LOCK:
             finalize_if_over(cfg)
-        s = read_json(d / "session.json") if (d / "session.json").exists() else None
+        has_file = (d / "session.json").exists()
+        s = read_json_safe(d / "session.json") if has_file else None
+        if has_file and (s is None or "answers" not in s or "integrity" not in s):
+            missing.append((cfg, "the saved file is damaged: check the backup"))
+            continue
         if not s or not s.get("finished"):
             if cfg.get("mode") == "exam":  # a student of the class with no submitted paper is still listed
                 said = utterances_path(cfg["id"]).exists()
@@ -942,7 +990,14 @@ def _write_backup(path: str, days: int):
         for d in sorted(SESSIONS.iterdir()):
             if not (d / "setup.json").exists():
                 continue
-            cfg = read_json(d / "setup.json")
+            cfg = read_json_safe(d / "setup.json")
+            if not isinstance(cfg, dict):  # damaged: copy every other file, never the raw setup (it holds the key hash)
+                if SID.fullmatch(d.name):
+                    for f in sorted(d.rglob("*")):
+                        if f.is_file() and f.name != "setup.json" and not f.name.endswith(".tmp"):
+                            z.write(f, f"damaged_{d.name}/{f.relative_to(d).as_posix()}",
+                                    compress_type=zipfile.ZIP_STORED if f.suffix == ".wav" else zipfile.ZIP_DEFLATED)
+                continue
             if cfg.get("created", 0) < since or (cfg.get("mode") == "practice" and not (d / "session.json").exists()):
                 continue
             who = re.sub(r"[^\w-]+", "_", cfg.get("student") or "")[:40].strip("_")
@@ -1028,6 +1083,7 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
         return c
     with LOCK:
         cfg = authorised(body.session_id, x_session_token)
+        SEEN[body.session_id] = time.time()
         ensure_writable(cfg)
         if not c["sentences"]:
             return {**c, "uid": None}
@@ -1048,6 +1104,9 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
                 f.seek(-1, 2)
                 gap = b"" if f.read(1) == b"\n" else b"\n"
             f.write(gap + (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        SEEN[body.session_id] = time.time()
     return {**c, "uid": rec["uid"]}
 
 
@@ -1329,6 +1388,7 @@ def save_session(s: SessionIn, x_session_token: str | None = Header(None)):
     integrity from its own utterance records; it never trusts the browser's claim."""
     with LOCK:
         cfg = authorised(s.id, x_session_token)
+        SEEN[s.id] = time.time()
         ensure_writable(cfg)
         if cfg["paper_id"] != s.paper_id:
             raise HTTPException(400, "paper does not match setup")
@@ -1362,7 +1422,10 @@ def load_saved(sid: str) -> dict:
     p = session_dir(sid) / "session.json"
     if not p.exists():
         raise HTTPException(404, "session not found")
-    return read_json(p)
+    s = read_json_safe(p)
+    if s is None:
+        raise HTTPException(404, "the saved file is damaged")
+    return s
 
 
 def fmt_time(t):
@@ -1412,7 +1475,7 @@ def marks_visible(sid: str) -> bool:
     """Provisional marks (✓ / ✗) appear once the paper is submitted: during the exam they would tell
     a student which guess is right. A forged sheet (audit failed) never gets marks."""
     p = session_dir(sid) / "session.json"
-    s = read_json(p) if p.exists() else {}
+    s = (read_json_safe(p) if p.exists() else None) or {}
     return bool(s.get("finished") and s.get("integrity", {}).get("ok"))
 
 

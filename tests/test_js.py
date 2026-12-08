@@ -4,11 +4,14 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
-APP = (Path(__file__).resolve().parent.parent / "static" / "app.js").read_text(encoding="utf-8")
+STATIC = Path(__file__).resolve().parent.parent / "static"
+APP = (STATIC / "app.js").read_text(encoding="utf-8")
+PROMPTS = (STATIC / "prompts_ta.js").read_text(encoding="utf-8")
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
 
 
@@ -65,3 +68,199 @@ console.log(JSON.stringify({json.dumps(words, ensure_ascii=False)}.map((w) => YE
     assert all(got[w] == "y" for w in ["ஆமாம்", "ஆமாம்.", "ஆமா", "சரி", "சரிங்க", "ஓகே", "எஸ்", "yes", "Yes.", "okay"])
     assert all(got[w] == "n" for w in ["இல்லை", "இல்ல", "வேணாம்", "வேண்டாம்", "நோ", "no", "Not now."])
     assert got["noise"] == got["yesterday"] == "-"
+
+
+# ------------------------------------------------------------------ saving and submitting (item 1)
+def extract_fn(name: str) -> str:
+    """A top-level function, with its leading `async` when it has one."""
+    start = APP.index(f"function {name}(")
+    if APP[:start].endswith("async "):
+        start -= len("async ")
+    end = APP.index("\n}\n", start) + 3
+    return APP[start:end]
+
+
+SAVE_HARNESS = """
+console.debug = () => {};
+const P = (await import(%(prompts)s)).P;
+const said = [], cues = [], timers = [], store = new Map();
+const localStorage = { setItem: (k, v) => store.set(k, v), getItem: (k) => store.get(k) ?? null, removeItem: (k) => store.delete(k) };
+const S = { sid: "s1", paper: { id: "p1" }, answers: [[]], events: [], q: 0, state: "answer", lang: "en", pending: null };
+const els = {};
+const $ = (id) => (els[id] = els[id] || { textContent: "" });
+const say = async (l) => { said.push(typeof l === "string" ? l : l.en); };
+const cue = (c) => cues.push(c);
+const log = (type) => S.events.push({ type });
+const setState = (st) => { S.state = st; };
+const render = () => {}, diag = () => {}, clearPendingCopy = () => {};
+let shown = 0;
+const showFinished = async (r) => { shown++; S.state = "finished"; };
+const setTimeout = (cb) => { timers.push(cb); return timers.length; };
+const clearTimeout = (id) => { if (id) timers[id - 1] = null; };
+let apiMode = "ok", apiCalls = 0;
+const api = async () => {
+  apiCalls++;
+  if (apiMode === "net") { const e = new Error("down"); e.status = 0; throw e; }
+  if (apiMode === "403") { const e = new Error("no"); e.status = 403; throw e; }
+  return { finished: false, integrity: { ok: true } };
+};
+const setPaused = () => {};
+%(fns)s
+"""
+
+
+def save_run(body: str):
+    fns = "\n".join(extract_fn(n) for n in ("retryLater", "saveNow", "finish")) + "\nlet retryTimer = null;\nlet saving = Promise.resolve();\n" + extract_fn("save")
+    # `let` declarations must come first in the module
+    prompts_url = json.dumps((STATIC / "prompts_ta.js").as_uri())
+    js = SAVE_HARNESS % {"prompts": prompts_url, "fns": ""}
+    js = js.replace("const setPaused", "let retryTimer = null;\nlet saving = Promise.resolve();\nconst setPaused") + \
+        "\n".join(extract_fn(n) for n in ("save", "retryLater", "saveNow", "finish")) + "\n" + body + "\nsetTimeout_exit();"
+    js = js.replace("setTimeout_exit();", "process.exit(0);")
+    return run(js)
+
+
+def test_submit_that_cannot_reach_the_server_is_not_called_submitted():
+    got = save_run("""
+apiMode = "net";
+await finish();
+console.log(JSON.stringify({ said, pending: S.submitPending, shown, local: JSON.parse(store.get("ezhuthu:s1")).finished, timers: timers.length }));
+""")
+    assert got["said"] == [P_EN("submitPending")]
+    assert not any(x.startswith("Exam submitted") for x in got["said"])
+    assert got["pending"] is True and got["shown"] == 0 and got["local"] is True and got["timers"] == 1
+
+
+def test_submit_is_retried_and_announced_once_it_reaches_the_server():
+    got = save_run("""
+apiMode = "net";
+await finish();
+apiMode = "ok";
+await timers[0]();
+console.log(JSON.stringify({ pending: S.submitPending, failed: S.saveFailed, shown, said }));
+""")
+    assert got["shown"] == 1 and got["pending"] is False and got["failed"] is False
+    assert not any(x.startswith("Exam submitted") for x in got["said"])
+
+
+def test_save_error_is_spoken_once_per_outage_and_recovery_is_said():
+    got = save_run("""
+apiMode = "net";
+await save(); await save();
+const during = [...said];
+apiMode = "ok";
+await save();
+console.log(JSON.stringify({ during, said }));
+""")
+    assert got["during"] == [P_EN("saveError")]
+    assert got["said"] == [P_EN("saveError"), P_EN("saveRecovered")]
+
+
+def test_403_says_opened_elsewhere_and_never_retries():
+    got = save_run("""
+apiMode = "403";
+await save(); await save();
+console.log(JSON.stringify({ said, timers: timers.length }));
+""")
+    assert got["said"] == [P_EN("openedElsewhere")] and got["timers"] == 0
+
+
+def P_EN(key: str) -> str:
+    """The English text of a fixed prompt, read from prompts_ta.js."""
+    m = re.search(r"^  " + key + r": \{.*?\ben: \"([^\n]*?)\",?\s*(?:\}|\n)", PROMPTS, re.M | re.S)
+    assert m, key
+    return m.group(1)
+
+
+# ------------------------------------------------------------------ the voice never freezes (item 2)
+VOICE_HARNESS = """
+console.debug = () => {};
+globalThis.location = { href: "http://x/", pathname: "/" };
+globalThis.window = { addEventListener() {} };
+globalThis.document = { addEventListener() {} };
+Object.defineProperty(globalThis, "navigator", { value: { sendBeacon: () => true }, configurable: true });
+URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
+globalThis.Blob = globalThis.Blob || class {};
+const spoken = [];
+globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+globalThis.speechSynthesis = { speak(u) { spoken.push(u.text); setTimeout(() => u.onend && u.onend(), 5); }, cancel() {}, getVoices: () => [], speaking: false, pending: false };
+globalThis.window.speechSynthesis = globalThis.speechSynthesis;
+class FakeAudio {
+  constructor() { this.duration = 0.2; this.playbackRate = 1; FakeAudio.last = this; }
+  pause() {}
+  play() { setTimeout(() => this.onplaying && this.onplaying(), 5); return Promise.resolve(); }
+}
+globalThis.Audio = FakeAudio;
+const { Speaker } = await import(%(voice)s);
+const mk = () => { const s = new Speaker(); s.server = true; s.lang = "en"; return s; };
+const timed = async (p) => { const t = Date.now(); await p; return Date.now() - t; };
+"""
+
+
+def voice_run(body: str):
+    js = VOICE_HARNESS % {"voice": json.dumps((STATIC / "voice.js").as_uri())} + body + "\nprocess.exit(0);"
+    return run(js)
+
+
+def test_a_stalled_audio_request_falls_back_within_the_limit():
+    got = voice_run("""
+Speaker.URGENT_MS = 100;
+globalThis.fetch = (url, o) => new Promise((res, rej) => { o.signal.addEventListener("abort", () => rej(new Error("aborted"))); });
+const s = mk();
+const ms = await timed(s.speak({ ta: "a", en: "Hello there." }));
+console.log(JSON.stringify({ ms, spoken }));
+""")
+    assert got["ms"] < 2000 and got["spoken"] == ["Hello there."]
+
+
+def test_cancel_releases_a_line_that_is_still_loading():
+    got = voice_run("""
+globalThis.fetch = () => new Promise(() => {});
+const s = mk();
+setTimeout(() => s.cancel(), 50);
+const ms = await timed(s.speak({ ta: "a", en: "Hello there. Second piece." }));
+console.log(JSON.stringify({ ms }));
+""")
+    assert got["ms"] < 1000
+
+
+def test_audio_that_never_ends_is_released():
+    got = voice_run("""
+Speaker.TAIL_MS = 100;
+globalThis.fetch = async () => ({ status: 200, blob: async () => ({}) });
+const s = mk();
+const ms = await timed(s.speak({ ta: "a", en: "Hello there." }));
+console.log(JSON.stringify({ ms }));
+""")
+    assert got["ms"] < 2000
+
+
+def test_a_piece_that_fails_midway_is_still_spoken():
+    got = voice_run("""
+FakeAudio.prototype.play = function () { setTimeout(() => { this.onplaying && this.onplaying(); this.onended && this.onended(); }, 5); return Promise.resolve(); };
+globalThis.fetch = async (url, o) => {
+  const t = JSON.parse(o.body).text;
+  return t.startsWith("One") ? { status: 200, blob: async () => ({}) } : { status: 500, blob: async () => null };
+};
+const s = mk();
+await s.speak({ ta: "a", en: "One piece. Two piece." });
+console.log(JSON.stringify({ spoken }));
+""")
+    assert got["spoken"] == ["Two piece."]
+
+
+# ------------------------------------------------------------------ prompts (item 3)
+def test_prompt_keys_are_never_defined_twice():
+    block = PROMPTS[PROMPTS.index("export const P = {"):]
+    block = block[:block.index("\n};\n")]
+    keys = re.findall(r"^  ([A-Za-z_]\w*):", block, re.M)
+    dupes = sorted({k for k in keys if keys.count(k) > 1})
+    assert not dupes, dupes
+
+
+def test_welcome_back_is_a_spoken_line():
+    js = f"""console.debug = () => {{}};
+const {{ P }} = await import({json.dumps((STATIC / "prompts_ta.js").as_uri())});
+console.log(JSON.stringify({{ ta: P.welcomeBack.ta, en: P.welcomeBack.en, resumed: typeof P.resumed }}));"""
+    got = run(js)
+    assert got["ta"].strip() and got["en"].strip() and got["resumed"] == "function"
