@@ -505,7 +505,7 @@ class SetupIn(BaseModel):
     student: str = Field("", max_length=80)
 
 
-def _create_session(body: "SetupIn") -> tuple:
+def _create_session(body: "SetupIn", extra: dict | None = None) -> tuple:
     paper_ = load_paper(body.paper_id)
     if body.lang not in paper_langs(paper_):
         raise HTTPException(400, f"this paper has no {'English' if body.lang == 'en' else 'Tamil'} text")
@@ -518,7 +518,7 @@ def _create_session(body: "SetupIn") -> tuple:
         minutes = paper_["minutes"] + body.extra_minutes
     cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "readback": body.readback,
            "lang": body.lang, "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
-           "created": time.time(), "token_hash": hash_token(token)}
+           "created": time.time(), "token_hash": hash_token(token), **(extra or {})}
     write_json(d / "paper.json", paper_)
     write_json(d / "setup.json", cfg)
     return cfg, token
@@ -606,6 +606,7 @@ class ClassStartIn(BaseModel):
     lang: Literal["ta", "en"] = "ta"
     extra_minutes: int = Field(0, ge=0, le=240)
     students: list[str] = Field(..., min_length=1, max_length=80)
+    class_name: str = Field("", max_length=80)
 
 
 def _new_code() -> str:
@@ -620,6 +621,8 @@ def class_start(body: ClassStartIn):
     """One session per student, each with a one-time join code for the student's laptop."""
     names = _students(body.students)
     JOINS.mkdir(exist_ok=True)
+    sitting = uuid.uuid4().hex[:12]  # every student of this class exam carries it, so the exam stays together
+    class_name = re.sub(r"\s+", " ", body.class_name).strip()
     out = []
     with LOCK:
         for f in JOINS.glob("*.json"):  # forget codes nobody used within a day
@@ -631,12 +634,13 @@ def class_start(body: ClassStartIn):
     for name in names:
         cfg, _token = _create_session(SetupIn(paper_id=body.paper_id, mode=body.mode, input=body.input,
                                               readback=body.readback, lang=body.lang,
-                                              extra_minutes=body.extra_minutes, student=name))
+                                              extra_minutes=body.extra_minutes, student=name),
+                                     extra={"sitting": sitting, "class_name": class_name})
         with LOCK:
             code = _new_code()
             write_json(JOINS / f"{code}.json", {"sid": cfg["id"], "created": time.time()})
         out.append({"student": name, "id": cfg["id"], "code": f"{code[:4]}-{code[4:]}"})
-    return {"sessions": out}
+    return {"sitting": sitting, "sessions": out}
 
 
 class JoinIn(BaseModel):
@@ -671,6 +675,7 @@ def join(body: JoinIn, request: Request):
         cfg = load_setup(d["sid"])
         token = secrets.token_urlsafe(18)
         cfg["token_hash"] = hash_token(token)
+        cfg["joined"] = now  # a laptop has taken this paper (so "code not typed yet" differs from "on the laptop")
         write_json(session_dir(d["sid"]) / "setup.json", cfg)
     return {"id": d["sid"], "token": token, "student": cfg.get("student", "")}
 
@@ -692,6 +697,100 @@ def new_code(sid: str):
         code = _new_code()
         write_json(JOINS / f"{code}.json", {"sid": sid, "created": time.time()})
     return {"code": f"{code[:4]}-{code[4:]}"}
+
+
+SITTING_ID = re.compile(r"^[a-f0-9]{12}$")
+
+
+def _open_codes() -> dict:
+    """{session id: "ABCD-EFGH"} for every exam code not used yet (and not a day old). Read once per request."""
+    out = {}
+    if not JOINS.exists():
+        return out
+    now = time.time()
+    for f in JOINS.glob("*.json"):
+        try:
+            d = read_json(f)
+            if now - d["created"] > JOIN_TTL or not SID.fullmatch(d["sid"]):
+                continue
+            c = f.stem
+            if re.fullmatch(f"[{CODE_ABC}]{{8}}", c):
+                out[d["sid"]] = f"{c[:4]}-{c[4:]}"
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def _setups():
+    """(folder, setup) of every readable exam setup, oldest first. A damaged one is skipped."""
+    for d in sorted(SESSIONS.iterdir(), key=_mtime):
+        if not (d / "setup.json").exists():
+            continue
+        cfg = read_json_safe(d / "setup.json")
+        if isinstance(cfg, dict) and "id" in cfg:
+            yield d, cfg
+
+
+def _sitting_cfgs(sitting: str) -> list:
+    """The setups of one class exam in class order; 400 for a malformed id, 404 for one we do not have."""
+    if not SITTING_ID.fullmatch(sitting or ""):
+        raise HTTPException(400, "that is not a class exam id")
+    got = sorted((c for _d, c in _setups() if c.get("sitting") == sitting), key=lambda c: c.get("created", 0))
+    if not got:
+        raise HTTPException(404, "no such class exam")
+    return got
+
+
+def _paper_title(cfg: dict) -> str:
+    try:
+        p_ = exam_paper(cfg["id"])
+        return (p_.get("title_en") if cfg.get("lang") == "en" else None) or p_.get("title", cfg.get("paper_id"))
+    except HTTPException:
+        return cfg.get("paper_id") or ""
+
+
+@app.get("/api/sittings")
+def list_sittings():
+    """Class exams, newest first (at most 50), each with how far the class has got."""
+    groups: dict = {}
+    for _d, cfg in _setups():
+        if cfg.get("sitting") and SITTING_ID.fullmatch(str(cfg["sitting"])):
+            groups.setdefault(cfg["sitting"], []).append(cfg)
+    order = sorted(groups.items(), key=lambda kv: min(c.get("created", 0) for c in kv[1]), reverse=True)[:50]
+    out = []
+    for sid_, cfgs in order:
+        first = min(cfgs, key=lambda c: c.get("created", 0))
+        writing = submitted = to_mark = 0
+        for cfg in cfgs:
+            d = session_dir(cfg["id"])
+            with LOCK:
+                finalize_if_over(cfg)
+            s = read_json_safe(d / "session.json") if (d / "session.json").exists() else None
+            if not isinstance(s, dict) or "answers" not in s:
+                continue
+            if not s.get("finished"):
+                writing += 1
+                continue
+            submitted += 1
+            try:
+                if final_marks(cfg["id"], exam_paper(cfg["id"]), s["answers"], cfg.get("lang", "ta"))["to_mark"]:
+                    to_mark += 1
+            except HTTPException:
+                pass
+        out.append({"id": sid_, "class_name": first.get("class_name", ""), "paper_id": first.get("paper_id"),
+                    "title": _paper_title(first), "lang": first.get("lang", "ta"), "mode": first.get("mode"),
+                    "created": first.get("created", 0), "students": len(cfgs),
+                    "joined": sum(1 for c in cfgs if c.get("joined")),
+                    "writing": writing, "submitted": submitted, "to_mark": to_mark})
+    return out
+
+
+@app.get("/api/sittings/{sitting}/codes")
+def sitting_codes(sitting: str):
+    """The exam codes of this class exam that nobody has typed yet, in class order."""
+    cfgs = _sitting_cfgs(sitting)
+    codes = _open_codes()
+    return [{"student": c.get("student", ""), "code": codes[c["id"]]} for c in cfgs if c["id"] in codes]
 
 
 def _set_pause(sid: str, pause: bool) -> dict:
@@ -834,23 +933,29 @@ def exam_record(sid: str) -> list:
 
 
 @app.get("/api/sessions")
-def sessions(response: Response, q: str = Query("", max_length=80), limit: int = Query(200, ge=1, le=1000)):
+def sessions(response: Response, q: str = Query("", max_length=80), limit: int = Query(200, ge=1, le=1000),
+             sitting: str = Query("", max_length=12)):
     """Answer papers, newest first. q finds a student by name or roll number among ALL papers
-    (not only the newest page); X-Total-Count says how many match."""
+    (not only the newest page); sitting shows one class exam; X-Total-Count says how many match."""
     rows = []
     needle = q.strip().lower()
+    if sitting and not SITTING_ID.fullmatch(sitting):
+        raise HTTPException(400, "that is not a class exam id")
+    codes = _open_codes()
     total = 0
     for d in sorted(SESSIONS.iterdir(), key=_mtime, reverse=True):
         if not (d / "setup.json").exists():
             continue
         cfg = read_json_safe(d / "setup.json")
         if cfg is None or not isinstance(cfg, dict) or "mode" not in cfg:
-            if not needle and SID.fullmatch(d.name):  # a damaged setup: shown so the teacher can save a backup or delete it
+            if not needle and not sitting and SID.fullmatch(d.name):  # a damaged setup: shown so the teacher can save a backup or delete it
                 total += 1
                 if len(rows) < limit:
                     rows.append({"id": d.name, "damaged": True, "created": _mtime(d / "setup.json")})
             continue
         if needle and needle not in (cfg.get("student") or "").lower():
+            continue
+        if sitting and cfg.get("sitting") != sitting:
             continue
         if cfg["mode"] == "practice" and not (d / "session.json").exists():
             continue
@@ -863,6 +968,8 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
             continue  # a practice tab that was opened but never used
         row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "input", "minutes", "student", "created")}
         row["paused"] = bool(cfg.get("paused_at"))
+        row.update(sitting=cfg.get("sitting"), class_name=cfg.get("class_name", ""), joined=bool(cfg.get("joined")),
+                   code=codes.get(cfg["id"]), lang=cfg.get("lang", "ta"))  # lang too before the paper is started
         if (d / "focus.json").exists():
             row["left_screen"] = (read_json_safe(d / "focus.json") or {}).get("left", 0)
         row["started"] = bool(cfg.get("started_server"))
@@ -897,20 +1004,15 @@ def _csv_cell(v) -> str:
     return v
 
 
-@app.get("/api/marks.csv")
-def marks_csv(paper_id: str = Query("", max_length=60)):
-    """The class mark list for a spreadsheet: one row per submitted paper. For one paper, one
-    column per question too. Opens in Excel / LibreOffice / Google Sheets (UTF-8, Tamil names kept)."""
-    import csv
-    import io
+def _mark_rows(paper_id: str = "", sitting: str = ""):
+    """The class mark list as data: (rows, missing, nq). rows are the submitted papers as
+    (setup, saved session, paper, marks); missing are (setup, why) for students of a timed exam with
+    nothing submitted; nq is the most questions on any paper. Oldest first."""
     rows, nq, missing = [], 0, []
-    for d in sorted(SESSIONS.iterdir(), key=_mtime):
-        if not (d / "setup.json").exists():
-            continue
-        cfg = read_json_safe(d / "setup.json")
-        if not isinstance(cfg, dict) or "id" not in cfg:
-            continue  # a damaged setup: the teacher sees it in the list
+    for d, cfg in _setups():  # a damaged setup is left out: the teacher sees it in the list
         if paper_id and cfg.get("paper_id") != paper_id:
+            continue
+        if sitting and cfg.get("sitting") != sitting:
             continue
         with LOCK:
             finalize_if_over(cfg)
@@ -932,28 +1034,39 @@ def marks_csv(paper_id: str = Query("", max_length=60)):
         fm = final_marks(cfg["id"], paper_, s["answers"], cfg.get("lang", "ta"))
         nq = max(nq, len(paper_["questions"]))
         rows.append((cfg, s, paper_, fm))
+    return rows, missing, nq
+
+
+@app.get("/api/marks.csv")
+def marks_csv(paper_id: str = Query("", max_length=60), sitting: str = Query("", max_length=12)):
+    """The class mark list for a spreadsheet: one row per submitted paper. For one paper or one class
+    exam, one column per question too. Opens in Excel / LibreOffice / Google Sheets (UTF-8, Tamil names kept)."""
+    import csv
+    import io
+    first = _sitting_cfgs(sitting)[0] if sitting else None
+    rows, missing, nq = _mark_rows(paper_id, sitting)
+    per_q = bool(paper_id or sitting)
     out = io.StringIO()
     w = csv.writer(out)
     head = ["Student", "Started", "Paper", "Kind", "Answers verified"]
-    if paper_id:
+    if per_q:
         head += [f"Q{i + 1}" for i in range(nq)]
     w.writerow(head + ["Total", "Out of", "Answers still to mark"])
     for cfg, s, paper_, fm in rows:
         title = (paper_.get("title_en") if cfg.get("lang") == "en" else None) or paper_.get("title", cfg.get("paper_id"))
         line = [cfg.get("student") or "", fmt_time(s.get("started_server")), title,
                 "Timed exam" if cfg.get("mode") == "exam" else "Practice", "yes" if s["integrity"]["ok"] else "NO: check this paper"]
-        if paper_id:
+        if per_q:
             line += [num(fm["per"][i][0]) if i in fm["per"] else "" for i in range(nq)]
         w.writerow([_csv_cell(x) for x in line + [num(fm["total"]), fm["out_of"], fm["to_mark"]]])
     for cfg, status in missing:
-        try:
-            p_ = exam_paper(cfg["id"])
-            title = (p_.get("title_en") if cfg.get("lang") == "en" else None) or p_.get("title", cfg.get("paper_id"))
-        except HTTPException:
-            title = cfg.get("paper_id")
-        w.writerow([_csv_cell(x) for x in [cfg.get("student") or "", "", title, cfg.get("mode"), status]
-                    + ([""] * nq if paper_id else []) + ["", "", ""]])
-    name = f"marks_{paper_id or 'all'}.csv"
+        w.writerow([_csv_cell(x) for x in [cfg.get("student") or "", "", _paper_title(cfg), cfg.get("mode"), status]
+                    + ([""] * nq if per_q else []) + ["", "", ""]])
+    if first:
+        cls = slugify(first["class_name"]) if first.get("class_name") else "class"
+        name = f"marks_{cls}_{time.strftime('%Y-%m-%d', time.localtime(first.get('created', time.time())))}.csv"
+    else:
+        name = f"marks_{paper_id or 'all'}.csv"
     return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -1577,14 +1690,12 @@ def download(sid: str, name: str, k: str | None = Query(None)):
     return FileResponse(p, filename=f"ezhuthu_{sid}_{name}")
 
 
-@app.get("/sheet/{sid}", response_class=HTMLResponse)
-def sheet(sid: str, k: str | None = Query(None)):
-    """Read-only answer sheet for a teacher or invigilator, with the microphone audio recorded
-    behind each sentence."""
-    reader_ok(sid, k)
+def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
+    """The pieces of one answer paper: heading, audit note and question rows. printing=True gives the
+    paper as it prints: no sound, no records, no boxes to type marks in; the marks given are shown."""
+    reader_ok(sid, None)
     with LOCK:
         finalize_if_over(load_setup(sid))
-    qs = access_qs(k, None)
     s = load_saved(sid)
     paper_ = exam_paper(sid)
     utts = load_utterances(sid)
@@ -1602,6 +1713,8 @@ def sheet(sid: str, k: str | None = Query(None)):
 
     def audio_for(i, j):
         nonlocal total, recorded
+        if printing:
+            return ""  # a paper has no sound
         srcs = sources.get(i, [])
         src = srcs[j] if j < len(srcs) else None
         total += 1
@@ -1649,7 +1762,7 @@ def sheet(sid: str, k: str | None = Query(None)):
                 lines = "".join(f'<p class="hw">{e(ans[j]) if j < len(ans) else "&nbsp;"}</p>' for j in range(n_lines))
                 body = f'<p class="qp-q">{qtext}</p><div class="ruled">{lines}</div>'
             tick = ""
-            if i in marks_["per"]:
+            if i in marks_["per"] and not printing:
                 ok_ = marks_["per"][i]
                 if ok_ is None:
                     tick = '<span class="tick maybe" title="the teacher should check this one">? check</span>'
@@ -1657,7 +1770,12 @@ def sheet(sid: str, k: str | None = Query(None)):
                     tick = (f'<span class="tick {"ok" if ok_ else "no"}" title="provisional mark">'
                             f'{"✓" if ok_ else "✗"} {q["marks"] if ok_ else 0}/{q["marks"]}</span>')
             give = ""
-            if marking:
+            if printing:  # on paper: the mark given (or the app's provisional one), not a box to type in
+                if marking and show:
+                    v = fm["per"][i][0]
+                    give = (f'<span class="tick ok">{"Marks" if lang == "en" else "மதிப்பெண்"}: {num(v)}/{q["marks"]}</span>'
+                            if v is not None else '<span class="tick maybe">to mark</span>')
+            elif marking:
                 prov = fm["per"][i]
                 ph = num(prov[0]) if show and prov[1] in ("provisional", "no answer") else ""
                 give = (f'<label class="give">Marks given <input type="number" class="give-in" data-q="{i}" min="0" '
@@ -1668,7 +1786,7 @@ def sheet(sid: str, k: str | None = Query(None)):
                 give = f'<span class="tick ok">{"Marks" if lang == "en" else "மதிப்பெண்"}: {num(given[i])}/{q["marks"]}</span>'
             rows.append(f'<article class="qp-item"><span class="qp-n">{i + 1}.</span><div class="qp-body">{body}'
                         f'<p class="en">{e(other)}</p>{give}</div><span class="qp-m">({q["marks"]}){tick}</span>'
-                        f'<div class="qp-audio">{plays}</div></article>')
+                        + ("" if printing else f'<div class="qp-audio">{plays}</div>') + '</article>')
     if recorded == 0:  # no recordings at all: the summary says so once; no chip on every answer
         rows = [r.replace('<span class="norec">no recording</span>', "") for r in rows]
     probs = "".join(f"<li>{e(p)}</li>" for p in s["integrity"]["problems"])
@@ -1678,6 +1796,9 @@ def sheet(sid: str, k: str | None = Query(None)):
               "recording." if ok else
               "⚠ Please check this paper: it does not match what Ezhuthu recorded during the exam. "
               "Go through it with the student before accepting it.")
+    if printing and ok:  # no recordings are mentioned on paper
+        status = ("✓ Answers verified: everything on this paper reached Ezhuthu during the exam, through the "
+                  "student's voice input, and has not been changed since.")
     detail = (f"Ezhuthu kept its own record of every answer as it arrived ({len(utts)} time-stamped answers) "
               f"and replayed the exam's log ({s['integrity']['events']} steps); "
               + ("it rebuilds this paper exactly." if ok else "it does not match this paper."))
@@ -1690,45 +1811,236 @@ def sheet(sid: str, k: str | None = Query(None)):
     title = (paper_.get("title_en") or paper_["title"]) if lang == "en" else paper_["title"]
     marks = sum(q.get("marks", 0) for q in paper_["questions"])
     answered = sum(1 for a in s["answers"] if a)
-    return f"""<!doctype html><html lang="{e(lang)}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Answer paper · {e(s.get('student') or sid)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<!-- handwriting fonts: optional; never blocks the page when the school has no internet -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="/static/style.css"></head><body class="sheet">
-<header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
-<a href="/teacher#results">← Back to answer papers</a></p></header>
-<main class="qpaper sheet-paper">
-<header class="qp-head"><p class="qp-title">{e(title)}</p>
+    total_line = f'<p class="qp-meta total-line">Marks: <b id="give-total">{num(fm["total"])} / {fm["out_of"]}</b> <span id="give-left">{f"({fm['to_mark']} answer{'' if fm['to_mark'] == 1 else 's'} still to mark)" if fm["to_mark"] else ("(marked by the teacher)" if fm["teacher_marked"] else "")}</span></p>' if fm else ''
+    if fm and printing:  # no ids: a printed batch has many papers on one page
+        total_line = (f'<p class="qp-meta total-line">Marks: <b>{num(fm["total"])} / {fm["out_of"]}</b>'
+                      + (f' <span>({fm["to_mark"]} answer{"" if fm["to_mark"] == 1 else "s"} still to mark)</span>' if fm["to_mark"] else "")
+                      + '</p>')
+    head = f"""<header class="qp-head"><p class="qp-title">{e(title)}</p>
 <p class="qp-meta">{'Student' if lang == 'en' else 'மாணவர்'}: <span class="hw">{e(s.get('student') or '—')}</span> ·
 {'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
 {f'<p class="qp-meta objective">Marked by the app (blanks and choices; you can change these): <b>{marks_["got"]} / {marks_["possible"]}</b>{f' · {marks_["unsure"]} for you to check (?)' if marks_["unsure"] else ''} · written answers are marked by you</p>' if marks_["possible"] else ''}
-{f'<p class="qp-meta total-line">Marks: <b id="give-total">{num(fm["total"])} / {fm["out_of"]}</b> <span id="give-left">{f"({fm['to_mark']} answer{'' if fm['to_mark'] == 1 else 's'} still to mark)" if fm["to_mark"] else ("(marked by the teacher)" if fm["teacher_marked"] else "")}</span></p>' if fm else ''}
-<p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>
-<section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
+{total_line}
+<p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>"""
+    audit = f"""<section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
 {''.join(f'<p class="exam-record">{e(x)}</p>' for x in exam_record(sid))}
-<p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
+"""
+    if not printing:
+        audit += f"""<p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
     'No voice recordings were kept for this exam (the microphone was off or not allowed), so please confirm with the student that these are their words.'}</p>
 <details class="no-print"><summary>Records (only if an exam official asks for them)</summary><p>{e(detail)}</p>
 <p><a href="/api/session/{e(sid)}/file/answer_sheet.txt{e(qs)}">Answer paper as text</a> ·
 <a href="/api/session/{e(sid)}/file/audit.jsonl{e(qs)}">Exam log</a> ·
-<a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Every answer as received</a></p></details></section>
-{''.join(rows)}</main>
+<a href="/api/session/{e(sid)}/file/utterances.jsonl{e(qs)}">Every answer as received</a></p></details></section>"""
+    else:
+        audit += "</section>"
+    return {"s": s, "title": title, "marking": marking, "head": head, "audit": audit, "rows": rows}
+
+
+SHEET_HEAD = """<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<!-- handwriting fonts: optional; never blocks the page when the school has no internet -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="/static/style.css">"""
+
+
+def _day(cfg: dict) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(cfg.get("created", 0)))
+
+
+def _exam_peers(cfg: dict) -> tuple:
+    """The papers marked together with this one: the same class exam, or else the same paper on the same
+    day. Returns (to mark, other papers, papers not submitted yet). to_mark are finished papers with answers
+    still to mark, by student name, starting after this one (and coming round to the ones before it)."""
+    todo, peers, waiting = [], 0, 0
+    for d, c in _setups():
+        if c["id"] == cfg["id"]:
+            continue
+        if cfg.get("sitting"):
+            if c.get("sitting") != cfg["sitting"]:
+                continue
+        elif c.get("sitting") or c.get("paper_id") != cfg.get("paper_id") or c.get("mode") != cfg.get("mode") or _day(c) != _day(cfg):
+            continue
+        peers += 1
+        s = read_json_safe(d / "session.json") if (d / "session.json").exists() else None
+        if not isinstance(s, dict) or "answers" not in s or not s.get("finished"):
+            waiting += 1
+            continue
+        try:
+            if final_marks(c["id"], exam_paper(c["id"]), s["answers"], c.get("lang", "ta"))["to_mark"] > 0:
+                todo.append(c)
+        except HTTPException:
+            continue
+    key = (lambda c: ((c.get("student") or "").casefold(), c.get("created", 0)))
+    todo.sort(key=key)
+    mine = key(cfg)
+    todo = [c for c in todo if key(c) > mine] + [c for c in todo if key(c) < mine]
+    return todo, peers, waiting
+
+
+def _queue_to_mark(cfg: dict) -> list:
+    return _exam_peers(cfg)[0]
+
+
+@app.get("/sheet/{sid}", response_class=HTMLResponse)
+def sheet(sid: str, k: str | None = Query(None)):
+    """Read-only answer sheet for a teacher or invigilator, with the microphone audio recorded
+    behind each sentence."""
+    reader_ok(sid, k)
+    qs = access_qs(k, None)
+    parts = _sheet_parts(sid, False, qs)
+    s, marking = parts["s"], parts["marking"]
+    cfg = load_setup(sid)
+    lang = cfg.get("lang", "ta")
+    e = html.escape
+    nextline = ""
+    if marking:  # the teacher goes from paper to paper without going back to the list
+        todo, peers, waiting = _exam_peers(cfg)
+        sit = cfg.get("sitting")
+        if todo:
+            nm = todo[0]
+            nextline = (f'<p class="next-line"><a class="next-mark" href="/sheet/{e(nm["id"])}{e(qs)}">'
+                        f'Next paper to mark: {e(nm.get("student") or "No name")} →</a>'
+                        + (f' <span>({len(todo) - 1} more in this exam)</span>' if len(todo) > 1 else "") + "</p>")
+        elif peers:
+            nextline = ('<p class="next-line"><span>Every other paper in this exam is marked.</span>' if not waiting else
+                        f'<p class="next-line"><span>Every submitted paper in this exam is marked. '
+                        f'{_plural(waiting, "paper is", "papers are")} not submitted yet.</span>')
+            if sit:
+                nextline += f' <a href="/print/marks?sitting={e(sit)}">Print the mark list</a>'
+            nextline += "</p>"
+    return f"""<!doctype html><html lang="{e(lang)}"><head>{SHEET_HEAD.format(title="Answer paper · " + e(s.get('student') or sid))}</head><body class="sheet">
+<header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
+<a href="/teacher#results">← Back to answer papers</a></p>{nextline}</header>
+<main class="qpaper sheet-paper">
+{parts["head"]}
+{parts["audit"]}
+{''.join(parts["rows"])}</main>
 {MARKING_JS.replace("__SID__", e(sid)) if marking else ""}</body></html>"""
 
 
+def _print_page(title: str, body: str, back: str = "/teacher#results", back_text: str = "← Back to answer papers") -> str:
+    e = html.escape
+    return f"""<!doctype html><html lang="en"><head>{SHEET_HEAD.format(title=e(title))}</head><body class="sheet">
+<header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
+<a href="{e(back)}">{e(back_text)}</a></p></header>
+{body}</body></html>"""
+
+
+def _print_scope(paper_id: str, sitting: str):
+    """What a print page is about: (class exam's first setup or None, rows, missing, nq). 400 with no filter."""
+    if not paper_id and not sitting:
+        raise HTTPException(400, "choose a class exam or a paper to print")
+    first = _sitting_cfgs(sitting)[0] if sitting else None
+    rows, missing, nq = _mark_rows(paper_id, sitting)
+    return first, rows, missing, nq
+
+
+def _scope_lines(first: dict | None, any_cfg: dict | None, paper_id: str) -> list:
+    """Class, paper and date of a print page, as plain pieces."""
+    e = html.escape
+    bits = []
+    if first and first.get("class_name"):
+        bits.append(f"Class: <b>{e(first['class_name'])}</b>")
+    if any_cfg:
+        bits.append(f"Paper: <b>{e(_paper_title(any_cfg))}</b>")
+    bits.append(f"Date: {e(time.strftime('%d %b %Y', time.localtime(first.get('created', 0))))}" if first
+                else "Every class exam and day for this paper")
+    return bits
+
+
+def _short_why(why: str) -> str:
+    """The reason a student has no submitted paper, short enough for a table cell."""
+    return "check this paper" if "damaged" in why else why if why == "not started" else "not submitted yet"
+
+
+def _sort_name(cfg: dict) -> tuple:
+    return ((cfg.get("student") or "").casefold(), cfg.get("created", 0))
+
+
+@app.get("/print/answer-papers", response_class=HTMLResponse)
+def print_answer_papers(sitting: str = Query("", max_length=12), paper_id: str = Query("", max_length=60)):
+    """Every submitted answer paper of a class exam (or of one paper), one after the other for printing."""
+    first, rows, missing, _nq = _print_scope(paper_id, sitting)
+    e = html.escape
+    rows = sorted(rows, key=lambda r: _sort_name(r[0]))
+    anyc = (rows[0][0] if rows else (missing[0][0] if missing else first))
+    cover = "".join([
+        '<section class="print-cover"><p class="qp-title">Answer papers</p>',
+        '<p class="qp-meta">' + " · ".join(_scope_lines(first, anyc, paper_id)) + "</p>",
+        f'<p class="qp-meta">{_plural(len(rows), "answer paper", "answer papers")}</p>',
+        ('<p class="qp-meta not-submitted">Not submitted: ' + ", ".join(
+            f'{e(c.get("student") or "No name")} ({e(_short_why(why))})'
+            for c, why in sorted(missing, key=lambda m: _sort_name(m[0]))) + "</p>") if missing else "",
+        "</section>"])
+    papers_ = []
+    for cfg, _s, _p, _fm in rows:
+        try:
+            part = _sheet_parts(cfg["id"], printing=True)
+        except HTTPException:
+            continue
+        papers_.append(f'<main class="qpaper sheet-paper">{part["head"]}\n{part["audit"]}\n{"".join(part["rows"])}</main>')
+    if not papers_:
+        papers_ = ['<main class="qpaper sheet-paper"><p>No answer paper has been submitted yet.</p></main>']
+    body = cover + '\n<div class="page-break"></div>\n'.join(papers_)
+    if not rows:
+        body = cover + papers_[0]
+    return _print_page("Answer papers" + (f" · {first['class_name']}" if first and first.get("class_name") else ""), body)
+
+
+@app.get("/print/marks", response_class=HTMLResponse)
+def print_marks(sitting: str = Query("", max_length=12), paper_id: str = Query("", max_length=60)):
+    """The class mark list on one page: a row for each student, a column for each question."""
+    first, rows, missing, nq = _print_scope(paper_id, sitting)
+    e = html.escape
+    lines = [(_sort_name(c), c, (s, p_, fm), None) for c, s, p_, fm in rows] + [(_sort_name(c), c, None, why) for c, why in missing]
+    lines.sort(key=lambda x: x[0])
+    anyc = lines[0][1] if lines else first
+    head = "<tr><th>No.</th><th>Student</th>" + "".join(f"<th>Q{i + 1}</th>" for i in range(nq)) + "<th>Total</th><th>Out of</th><th>Note</th></tr>"
+    trs = []
+    for n, (_k, c, got, why) in enumerate(lines, 1):
+        who = e(c.get("student") or "No name")
+        if got:
+            s, p_, fm = got
+            cells = "".join(f'<td class="n">{e(num(fm["per"][i][0]) if i in fm["per"] and fm["per"][i][0] is not None else "—")}</td>'
+                            if i < len(p_["questions"]) else "<td></td>" for i in range(nq))
+            notes = []
+            if not s["integrity"]["ok"]:
+                notes.append("check this paper")
+            if fm["to_mark"]:
+                notes.append(f'{fm["to_mark"]} to mark')
+            trs.append(f'<tr><td class="n">{n}</td><td>{who}</td>{cells}<td class="n"><b>{e(num(fm["total"]))}</b></td>'
+                       f'<td class="n">{fm["out_of"]}</td><td>{e("; ".join(notes))}</td></tr>')
+        else:
+            try:
+                out_of = sum(q.get("marks", 0) for q in exam_paper(c["id"])["questions"])
+            except HTTPException:
+                out_of = ""
+            note = _short_why(why)
+            trs.append(f'<tr><td class="n">{n}</td><td>{who}</td>{"<td></td>" * nq}<td class="n"></td>'
+                       f'<td class="n">{out_of}</td><td>{e(note)}</td></tr>')
+    body = (f'<main class="qpaper sheet-paper marks-page"><header class="qp-head"><p class="qp-title">Mark list</p>'
+            f'<p class="qp-meta">{" · ".join(_scope_lines(first, anyc, paper_id))} · {_plural(len(lines), "student", "students")}</p></header>'
+            + (f'<table class="marklist"><thead>{head}</thead><tbody>{"".join(trs)}</tbody></table>' if lines
+               else "<p>Nobody has taken this exam yet.</p>") + "</main>")
+    return _print_page("Marks" + (f" · {first['class_name']}" if first and first.get("class_name") else ""), body)
+
+
 MARKING_JS = """<div class="give-bar no-print"><span id="give-msg" role="status">Type the marks for each answer; each one is saved when you leave the box.
-An empty box keeps the app's mark for blanks and choices.</span></div>
+Press Enter to go to the next answer. An empty box keeps the app's mark for blanks and choices.</span></div>
 <script>
 (() => {
   const msg = document.getElementById("give-msg");
-  async function save(inp) {
-    const v = inp.value.trim();
+  const boxes = [...document.querySelectorAll(".give-in")];
+  const saved = new Map(boxes.map((b) => [b, b.value.trim()]));  // what the server has for each box
+  const flight = new Map();                                       // a save under way (Enter and "change" both fire)
+  async function send(inp, v) {
     const top = Number(inp.max);
     if (v !== "" && !(Number(v) >= 0 && Number(v) <= top && Number(v) * 2 === Math.round(Number(v) * 2))) {
       msg.textContent = `Question ${Number(inp.dataset.q) + 1}: marks must be from 0 to ${top} (halves allowed).`;
       inp.focus();
-      return;
+      return false;
     }
     let r, d;
     try {
@@ -1738,18 +2050,38 @@ An empty box keeps the app's mark for blanks and choices.</span></div>
       d = await r.json().catch(() => ({}));
     } catch (_) {
       msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: no connection to the teacher computer. The mark is still in the box; change it again to retry.`;
-      return;
+      return false;
     }
     if (!r.ok) {
       msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: ` + (typeof d.detail === "string" ? d.detail : `error ${r.status}`);
-      return;
+      return false;
     }
+    saved.set(inp, v);
     document.getElementById("give-total").textContent = `${d.total} / ${d.out_of}`;
     document.getElementById("give-left").textContent = d.to_mark ? `(${d.to_mark} answer${d.to_mark === 1 ? "" : "s"} still to mark)` : "(all marked)";
     msg.textContent = `Saved question ${Number(inp.dataset.q) + 1}. Total ${d.total} / ${d.out_of}` +
       (d.to_mark ? `, ${d.to_mark} still to mark.` : ", all marked.");
+    return true;
   }
-  document.querySelectorAll(".give-in").forEach((inp) => inp.addEventListener("change", () => save(inp)));
+  function save(inp) {
+    const v = inp.value.trim();
+    const f = flight.get(inp);
+    if (f && f.v === v) return f.p;
+    if (saved.get(inp) === v) return Promise.resolve(true);
+    const p = send(inp, v).finally(() => flight.delete(inp));
+    flight.set(inp, {v, p});
+    return p;
+  }
+  boxes.forEach((inp, i) => {
+    inp.addEventListener("change", () => save(inp));
+    inp.addEventListener("keydown", async (ev) => {
+      if (ev.key !== "Enter") return;
+      ev.preventDefault();
+      if (!(await save(inp))) return;  // a mark that was not saved keeps the cursor where it is
+      const next = boxes[i + 1] || document.querySelector(".next-mark");
+      if (next) next.focus();
+    });
+  });
 })();
 </script>"""
 

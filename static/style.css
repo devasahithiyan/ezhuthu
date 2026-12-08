@@ -363,3 +363,21 @@ body.print-paper .qp-key { margin: 6px 0 0; padding: 4px 10px; background: #e9f4
 body.print-paper .key-warn { color: #8a1c1c; font-weight: 600; }
 body.print-paper table.match { border-collapse: collapse; margin: 4px 0; }
 body.print-paper table.match td { padding: 3px 28px 3px 0; vertical-align: top; }
+
+/* a class's papers on paper: the cover, the page breaks and the mark list */
+.page-break { break-before: page; height: 0; }
+.print-cover { max-width: 860px; margin: 0 auto; padding: 8px 34px 4px; text-align: center; font-family: system-ui, "Noto Sans Tamil", sans-serif; }
+.print-cover .qp-title { font-size: 1.3rem; }
+.print-cover .not-submitted { color: #7a3b00; font-weight: 600; }
+body.sheet main.marks-page { max-width: 1100px; }
+.marklist { width: 100%; border-collapse: collapse; font: .95rem/1.4 system-ui, "Noto Sans Tamil", sans-serif; margin-top: 14px; }
+.marklist th, .marklist td { border: 1px solid #cfc8b6; padding: 6px 8px; text-align: left; }
+.marklist th { background: #f3efe2; }
+.marklist td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.no-print-head .next-line { margin: 8px 0 0; font-size: .95rem; }
+.no-print-head .next-mark { font-weight: 600; }
+@media print {
+  .marklist { font-size: 11pt; }
+  .marklist tr { break-inside: avoid; }
+  .print-cover { padding: 0 0 8px; }
+}

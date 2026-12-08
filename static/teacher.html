@@ -135,6 +135,7 @@
           </div>
           <button type="button" id="cls-print" class="btn">Print the codes</button>
         </div>
+        <p class="help" id="codes-follow" hidden><button type="button" class="link" id="follow-btn">Follow this exam under Answer papers</button></p>
         <div class="code-grid" id="code-grid"></div>
       </section>
     </section>
@@ -246,16 +247,28 @@
           </div>
           <div class="field"><button type="button" id="marks-csv" class="btn primary wide">Download for Excel</button></div>
         </div>
-        <p class="help">Opens in Excel, LibreOffice or Google Sheets. Choosing one paper gives a column for each question.</p>
+        <div class="actions left"><button type="button" id="marks-print" class="btn" disabled>Print the mark list</button></div>
+        <p class="help">Opens in Excel, LibreOffice or Google Sheets. Choosing one paper or one class exam gives a column for each question. The mark list can be printed once you choose one paper or one class exam.</p>
       </div>
 
       <div class="toolbar">
+        <label for="sitting" class="sr-only">Show</label>
+        <select id="sitting"><option value="">Every exam</option></select>
         <label for="find" class="sr-only">Find a student</label>
         <input id="find" type="search" placeholder="Find a student by name or roll number" autocomplete="off">
         <div class="seg small" id="filter">
           <label><input type="radio" name="filter" value="all" checked><span>All</span></label>
           <label><input type="radio" name="filter" value="mark"><span>To mark</span></label>
           <label><input type="radio" name="filter" value="writing"><span>Still writing</span></label>
+        </div>
+      </div>
+      <div id="sitting-bar" class="panel soft sitting-bar" hidden>
+        <p id="sitting-sum" role="status"></p>
+        <div class="sitting-actions">
+          <button type="button" class="btn small" id="sit-codes">Show the codes not used yet</button>
+          <button type="button" class="btn small" id="sit-csv">Download marks</button>
+          <button type="button" class="btn small" id="sit-marks">Print the mark list</button>
+          <button type="button" class="btn small" id="sit-papers">Print every answer paper</button>
         </div>
       </div>
       <p class="muted count-line"><span id="count" aria-live="polite"></span> <span id="updated"></span></p>

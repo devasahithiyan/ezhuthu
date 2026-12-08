@@ -78,7 +78,8 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **954 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock, pausing it.
+- **999 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock, pausing it.
+- **End-to-end tests in a real browser** (9 of them, in `tests/e2e`): the real student page in headless Chrome against the real server, speaking through the same box Wispr Flow types into. A timed exam from start to marking and the mark list, pause and resume, a reload mid-exam, a submit made while offline, a whole class joining with codes, the teacher's view of a class exam, the practice round and a Tamil exam. Run them with `pip install -r requirements-e2e.txt` and `pytest -m e2e` (Google Chrome must be installed; without Playwright they are skipped).
 - **36 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Answer keys stay off the exam screen:** the student's exam page never receives correct options, accepted answers or model answers. The teacher page has no password, so anyone on the school Wi-Fi who opens it can see papers and answer sheets; run Ezhuthu on a network only staff and exam laptops use.
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".

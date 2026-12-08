@@ -536,3 +536,12 @@ Held: every round 36 fix (echo of the app's own words, words in flight at time-u
 - **Added:** the answer-papers list refreshes itself and warns when a timed exam's laptop has not been heard from for over a minute.
 - **Fixed (minor):** "1 words in total".
 - **Left:** English option words in Tamil script ("ஸ்டார்"); spoken punctuation; practice never practises a "yes"; undo history is lost on reload.
+
+## Round 40 — a whole exam day, end to end (deep planner, two implementers, browser tests)
+- **Added:** an end-to-end harness: 9 tests drive the real student page in headless Chrome against the real server, with no network and no keys; green three runs in a row.
+- **Fixed (major, found by planning the harness):** the key pressed to wake a reloaded exam was written as an answer ("b" picked option B on a choice question).
+- **Fixed (major):** "Start over" and the teacher link were reachable on a timed exam's screen; two Enters left the exam.
+- **Fixed (major):** exam codes were lost when the teacher page was reloaded; a class exam's codes not used yet can now be shown and printed again.
+- **Added:** a class exam stays together (its own list, summary, mark list), "Code not used yet" and "On the laptop, not started", marking paper after paper with Enter and "Next paper to mark", printing every answer paper of a class and a printable mark list.
+- **Added:** practice asks yes or no once, as the exam does; the time left is said at 30, 10 and 5 minutes.
+- **Left:** restoring a backup from the teacher page; English option words in Tamil script; spoken punctuation; undo history across a reload.

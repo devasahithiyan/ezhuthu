@@ -211,6 +211,7 @@ async function deleteClass() {
   } catch (e) { toast("Not deleted. " + e.message, true); }
 }
 let lastCodes = [];
+let lastSitting = null;
 const madeFor = {};  // class|paper -> time codes were made (this page only)
 async function startClass() {
   const names = classNames();
@@ -237,18 +238,20 @@ async function startClass() {
       try { keep = (await api("/api/classes", { name, students: names })).id; }
       catch (err) { toast("The codes are made, but the class list was not saved: " + err.message, true); }
     }
-    const r = await api("/api/class-start", { ...examSettings(), students: names });
+    const r = await api("/api/class-start", { ...examSettings(), students: names, class_name: name });
     lastCodes = r.sessions;
+    lastSitting = r.sitting;
     madeFor[name + "|" + $("paper").value] = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const grid = $("code-grid");
     grid.innerHTML = "";
     for (const x of lastCodes) grid.append(el("div", { class: "code-card" }, el("div", { class: "who" }, x.student), el("div", { class: "code" }, x.code)));
     $("codes-h").textContent = `Exam codes for ${name} are ready`;
+    $("codes-follow").hidden = !lastSitting;
     $("codes").hidden = false;
     $("codes").focus();
     $("codes").scrollIntoView({ behavior: "smooth", block: "start" });
     await loadClasses(keep);
-    loadSessions().catch(() => {});
+    loadSittings(true).then(() => loadSessions()).catch(() => {});
   } catch (e) { examError("The codes were not made. " + e.message); }
 }
 function joinUrl() {
@@ -281,12 +284,23 @@ async function loadPapers(keep) {
   papers = await api("/api/papers");
   fillPaperSelect(keep);
   drawPaperList();
+  fillMarksSelect();
+}
+function fillMarksSelect() {
   const ml = $("mlpaper");
   const k = ml.value;
   ml.length = 1;
   for (const p of papers) ml.append(el("option", { value: p.id }, `${p.title} (a column for each question)`));
+  if (sittings.length) {
+    const g = el("optgroup", { label: "One class exam" });
+    for (const s of sittings) g.append(el("option", { value: "s:" + s.id }, sittingLabel(s)));
+    ml.append(g);
+  }
   ml.value = [...ml.options].some((o) => o.value === k) ? k : "";
+  $("marks-print").disabled = !ml.value;
 }
+// "paper_id=..." or "sitting=..." for the mark list the teacher chose
+const marksQuery = (v) => (v.startsWith("s:") ? "sitting=" + encodeURIComponent(v.slice(2)) : "paper_id=" + encodeURIComponent(v));
 async function printPaper(p) {
   const langs = p.langs || ["ta"];
   const lang = el("select", { id: "print-lang", "aria-label": "Language" },
@@ -645,8 +659,69 @@ async function savePaper() {
 // ---------------------------------------------------------------- 3. answer papers
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const fmtT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+// a class exam: every student of one "Make exam codes" press, kept together
+let sittings = [];
+let sittingsAt = 0;
+const sittingLabel = (s) => {
+  const d = new Date(s.created * 1000);
+  return `${s.class_name || "Class exam"} · ${s.title} · ${fmt.format(d)}, ${fmtT.format(d)} (${s.students})`;
+};
+async function loadSittings(force = false) {
+  if (!force && Date.now() - sittingsAt < 14000) return;
+  sittingsAt = Date.now();
+  try { sittings = await api("/api/sittings"); } catch (_) { return; }
+  const sel = $("sitting");
+  const keep = sel.value;
+  sel.length = 1;
+  for (const s of sittings) sel.append(el("option", { value: s.id }, sittingLabel(s)));
+  sel.value = sittings.some((s) => s.id === keep) ? keep : "";
+  fillMarksSelect();
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function sittingSummary(rows) {
+  const n = { code: 0, laptop: 0, none: 0, writing: 0, done: 0, mark: 0 };
+  for (const r of rows) {
+    if (r.integrity === undefined) { if (r.code) n.code++; else if (r.joined) n.laptop++; else n.none++; }
+    else if (r.finished) { n.done++; if (r.to_mark) n.mark++; }
+    else n.writing++;
+  }
+  return [plural(rows.length, "student", "students"),
+    n.code && `${plural(n.code, "code", "codes")} not used yet`,
+    n.laptop && `${n.laptop} on the laptop, not started`,
+    n.none && `${plural(n.none, "student has", "students have")} no working code`,
+    n.writing && `${n.writing} writing`,
+    n.done && `${n.done} submitted` + (n.mark ? `, ${n.mark} to mark` : "")].filter(Boolean).join(" · ");
+}
+async function followSitting(id) {
+  await loadSittings(true);
+  $("sitting").value = sittings.some((s) => s.id === id) ? id : "";
+  $("find").value = "";
+  setRadio("filter", "all");
+  showTab("results");
+}
+async function showSittingCodes() {
+  const id = $("sitting").value;
+  const s = sittings.find((x) => x.id === id);
+  if (!id) return;
+  try {
+    const codes = await api(`/api/sittings/${encodeURIComponent(id)}/codes`);
+    if (!codes.length) { toast("Every code of this exam has been used."); return; }
+    lastCodes = codes;
+    const grid = $("code-grid");
+    grid.innerHTML = "";
+    for (const x of codes) grid.append(el("div", { class: "code-card" }, el("div", { class: "who" }, x.student), el("div", { class: "code" }, x.code)));
+    $("codes-h").textContent = `Exam codes not used yet: ${s ? s.class_name || "this class exam" : "this class exam"}`;
+    $("codes-follow").hidden = true;
+    $("codes").hidden = false;
+    showTab("exam");
+    $("codes").focus();
+    $("codes").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { toast("Could not get the codes. " + e.message, true); }
+}
 function rowStatus(r) {
   if (r.damaged) return ["File damaged", "bad"];
+  if (r.integrity === undefined && r.code) return ["Code not used yet", "idle"];
+  if (r.integrity === undefined && r.joined) return ["On the laptop, not started", "idle"];
   if (r.integrity === undefined) return ["Not started", "idle"];
   if (!r.integrity) return ["Needs checking", "bad"];
   if (!r.finished && r.paused) return ["Paused", "paused"];
@@ -657,9 +732,16 @@ function rowStatus(r) {
 async function loadSessions() {
   const tb = $("rows");
   const q = $("find").value.trim();
-  let rows = await api(`/api/sessions?q=${encodeURIComponent(q)}`);
+  await loadSittings();
+  const sit = $("sitting").value;
+  let rows = await api(`/api/sessions?q=${encodeURIComponent(q)}` + (sit ? `&sitting=${encodeURIComponent(sit)}` : ""));
   const total = lastTotal ?? rows.length;
-  if (!q) {  // the badge counts every paper to mark, not only those matching a search
+  $("sitting-bar").hidden = !sit;
+  if (sit) {
+    const sum = sittingSummary(rows);
+    if ($("sitting-sum").textContent !== sum) $("sitting-sum").textContent = sum;  // a screen reader hears only a real change
+  }
+  if (!q && !sit) {  // the badge counts every paper to mark, not only those matching a search
     const toMark = rows.filter((r) => r.finished && r.to_mark).length;
     $("results-badge").hidden = !toMark;
     $("results-badge").textContent = toMark ? String(toMark) : "";
@@ -670,13 +752,13 @@ async function loadSessions() {
   if (f === "writing") rows = rows.filter((r) => !r.finished);
   rows.sort((a, b) => b.created - a.created);
   const countText = (q ? `${total} answer paper${total === 1 ? "" : "s"} for “${q}”` : `${total} answer paper${total === 1 ? "" : "s"}`) +
-    (f !== "all" ? `, ${rows.length} shown` : "") + ".";
+    (sit ? " in this class exam" : "") + (f !== "all" ? `, ${rows.length} shown` : "") + ".";
   if ($("count").textContent !== countText) $("count").textContent = countText;  // a screen reader hears only a real change
   $("updated").textContent = "Updated " + fmtT.format(new Date());
   const keep = tb.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
   tb.innerHTML = "";
   if (!rows.length) {
-    const msg = q ? `No answer papers for “${q}”.` : f === "mark" ? "Nothing to mark. Well done!" : f === "writing" ? "Nobody is writing right now."
+    const msg = q ? `No answer papers for “${q}”.` : sit && f === "all" ? "No answer papers in this class exam." : f === "mark" ? "Nothing to mark. Well done!" : f === "writing" ? "Nobody is writing right now."
       : "No answer papers yet. They appear here as soon as a student starts an exam.";
     tb.append(el("tr", {}, el("td", { colSpan: 6, class: "empty" }, msg)));
     return;
@@ -708,9 +790,10 @@ async function loadSessions() {
     if (!r.finished) acts.append(el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}`, onclick: () => newCode(r, who) }, "New code"));
     acts.append(el("button", { type: "button", class: "link danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
     tb.append(el("tr", {},
-      el("td", { class: "c-who" }, el("div", { class: "who" }, who)),
+      el("td", { class: "c-who" }, el("div", { class: "who" }, who),
+        r.code ? el("div", { class: "sub code-line" }, `Code ${r.code}`) : null),
       el("td", { class: "c-paper" }, el("div", {}, p ? paperTitle(p, r.lang) : "A paper that was deleted"),
-        el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}`)),
+        el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}` + (r.class_name && !sit ? ` · ${r.class_name}` : ""))),
       el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
       el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),
         r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
@@ -749,6 +832,7 @@ async function deleteSession(r, who, d) {
   try {
     await api(`/api/session/${r.id}`, undefined, "DELETE");
     toast(`Deleted the answer paper of ${who}.`);
+    await loadSittings(true);
     await loadSessions();
   } catch (e) { toast("Not deleted. " + e.message, true); }
 }
@@ -812,7 +896,15 @@ $("marks-open").addEventListener("click", () => {
   $("marks-open").setAttribute("aria-expanded", String(open));
   if (open) $("mlpaper").focus();
 });
-$("marks-csv").addEventListener("click", () => busy($("marks-csv"), () => download("/api/marks.csv" + ($("mlpaper").value ? "?paper_id=" + encodeURIComponent($("mlpaper").value) : ""), "marks.csv", "the marks")));
+$("marks-csv").addEventListener("click", () => busy($("marks-csv"), () => download("/api/marks.csv" + ($("mlpaper").value ? "?" + marksQuery($("mlpaper").value) : ""), "marks.csv", "the marks")));
+$("mlpaper").addEventListener("change", () => { $("marks-print").disabled = !$("mlpaper").value; });
+$("marks-print").addEventListener("click", () => { if ($("mlpaper").value) window.open("/print/marks?" + marksQuery($("mlpaper").value), "_blank", "noopener"); });
+$("sitting").addEventListener("change", () => loadSessions().catch((e) => toast(e.message, true)));
+$("sit-codes").addEventListener("click", () => busy($("sit-codes"), showSittingCodes));
+$("sit-csv").addEventListener("click", () => busy($("sit-csv"), () => download("/api/marks.csv?sitting=" + encodeURIComponent($("sitting").value), "marks.csv", "the marks")));
+$("sit-marks").addEventListener("click", () => window.open("/print/marks?sitting=" + encodeURIComponent($("sitting").value), "_blank", "noopener"));
+$("sit-papers").addEventListener("click", () => window.open("/print/answer-papers?sitting=" + encodeURIComponent($("sitting").value), "_blank", "noopener"));
+$("follow-btn").addEventListener("click", () => { if (lastSitting) followSitting(lastSitting).catch((e) => toast(e.message, true)); });
 $("export").addEventListener("click", () => busy($("export"), () => download("/api/export.zip", "ezhuthu-backup.zip", "the backup copy")));
 
 fetch("/api/config").then((r) => r.json()).then(async (c) => {

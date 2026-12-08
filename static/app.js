@@ -27,7 +27,7 @@ const S = {
   pending: null, // action waiting for yes/no, or for the payload sentence
   fails: 0,
   deadline: 0,
-  warned: false,
+  warnedPts: new Set(), // time announcements already made (see warnPoints)
   input: "wispr-app", // "wispr-app": Wispr Flow types into a box; "voice": hold space or the button
   sttMode: "browser", // engine for hold-to-talk: "wispr-api" (server key) or "browser" (Chrome)
   browserStt: null,
@@ -773,14 +773,14 @@ async function handle(text) {
   }
 }
 
-async function intentOf(text) {
-  const action = S.state === "confirm" && S.pending ? S.pending.kind : "";
+async function intentOf(text, over = {}) {
+  const action = over.action ?? (S.state === "confirm" && S.pending ? S.pending.kind : "");
   const q = S.paper ? S.paper.questions[S.q] : null;
   const r = await api("/api/intent", {
-    text, state: S.state === "practice" ? "answer" : S.state, action, question: q ? qText(q) : "", lang: S.lang,
+    text, state: over.state ?? (S.state === "practice" ? "answer" : S.state), action, question: q ? qText(q) : "", lang: S.lang,
     qtype: qType(q), options: optTexts(q), alt_options: altOptTexts(q),
     session_id: S.sid || null, qi: S.q, // the server knows the blank's expected words; the browser never gets them
-    pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
+    pending: over.pending ?? (S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : ""),
   });
   S.lastNear = r.near_command;
   S.lastNearN = r.near_n === undefined ? null : r.near_n;
@@ -1362,7 +1362,17 @@ setInterval(async () => {
 }, 5000);
 
 // ---------------------------------------------------------------- timer
-setInterval(async () => {
+// Seconds-left points at which the time is announced: 30, 10 and 5 minutes, keeping only those in
+// the first half of the exam; a short exam gets one announcement, at half time.
+function warnPoints(minutes) {
+  const total = (minutes || 0) * 60;
+  const pts = [1800, 600, 300].filter((s) => s <= total / 2);
+  return pts.length ? pts : (total ? [Math.floor(total / 2)] : []);
+}
+function markPassedWarnings(secondsLeft) {
+  for (const p of warnPoints(S.minutes)) if (secondsLeft <= p) S.warnedPts.add(p);
+}
+async function tick() {
   if (!S.deadline || S.state === "finished" || S.state === "welcome") return;
   if (S.paused) { // the clock stands still: keep the same time showing
     S.deadline = Date.now() + (S.frozenLeft || 0);
@@ -1373,11 +1383,11 @@ setInterval(async () => {
     ? `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, "0")}`
     : "0:00";
   const quiet = !S.listening && !S.busy && !$("wispr-box").value && Date.now() - (S.lastInput || 0) > 4000;
-  const warnAt = Math.min(5 * 60_000, (S.minutes || 0) * 60_000 / 2); // 5 min, or half of a short exam
-  if (left <= warnAt && left > 0 && !S.warned && quiet) {
-    S.warned = true; // spoken only while the student seems quiet (the key may still be held: see cutInnerRun)
+  const due = warnPoints(S.minutes).filter((p) => left <= p * 1000 && !S.warnedPts.has(p));
+  if (due.length && left > 0 && quiet) {
+    for (const p of due) S.warnedPts.add(p); // spoken only while the student seems quiet (the key may still be held: see cutInnerRun)
     cue("warn");
-    const w = P.timeWarn(Math.ceil(left / 1000));
+    const w = P.timeWarn(Math.ceil(left / 1000)); // points that pass together are one line, with the true time left
     S.warnText = S.lang === "en" || !speaker.hasTamil ? w.en : w.ta;
     S.warnAt = Date.now();
     await say(w);
@@ -1399,7 +1409,8 @@ setInterval(async () => {
     await say(P.timeUp);
     await finish(true);
   }
-}, 1000);
+}
+setInterval(tick, 1000);
 
 // ---------------------------------------------------------------- start over (testing)
 // Leaves this exam (it stays saved for the teacher) and goes back to the language chooser.
@@ -1409,6 +1420,7 @@ function wireReset() {
   if (!b) return;
   b.addEventListener("pointerdown", (e) => e.stopPropagation(), true);
   b.addEventListener("click", (e) => {
+    if (S.mode === "exam") return; // a timed exam can never be left from the screen
     e.stopPropagation();
     if (!confirm("Start over with a new exam? This one stays saved on the teacher page.")) return;
     try {
@@ -1484,6 +1496,12 @@ async function doBegin() {
   setTimeout(() => { S.ready = true; }, 0); // the press that began things is not an utterance
   if (S.resumed) {
     if (S.restoredLocal) save();
+    // The key that woke the reloaded page types into the focused box and arms the settle timer.
+    // It is not an answer (pressing "b" must not pick option B): let it land, then drop it.
+    await new Promise((r) => setTimeout(r, 400));
+    clearTimeout(settleTimer);
+    settleTimer = null;
+    $("wispr-box").value = "";
     await say(P.welcomeBack);
     if (S.resubmit) { // the student had asked to submit but the server was never reached
       S.resubmit = false;
@@ -1535,6 +1553,8 @@ const YES_RE = new RegExp(`^(yes|yeah|yep|ok|okay|sure|ஆமாம்|ஆமா
 const NO_RE = new RegExp(`^(no|nope|not now|skip|later|வேண்டாம்|வேணாம்|வேண்டா|இல்லை|இல்ல|ஸ்கிப்|நோ)(ங்க|ங்கள்)?${END}`, "i");
 const SKIP_RE = /\b(skip|stop practice|start (the )?exam)\b|ஸ்கிப்|தேர்வைத் தொடங்கு|வேண்டாம்|வேணாம்/i;
 
+const SKIP_STRICT_RE = /\b(skip|stop practice|start (the )?exam)\b|ஸ்கிப்|தேர்வைத் தொடங்கு/i;
+
 async function offerPractice() {
   S.practice = { step: 0, tries: 0 };
   setState("practice");
@@ -1560,25 +1580,40 @@ async function onPractice(raw) {
     if (++pr.tries >= 2) return endPractice(false); // never hold the exam hostage to a practice
     return say(P.practiceOfferAgain);
   }
-  if (SKIP_RE.test(text)) return endPractice(false);
+  // at the yes/no step "வேண்டாம்" means no, not "skip the practice"
+  if ((pr.step === 3 ? SKIP_STRICT_RE : SKIP_RE).test(text)) return endPractice(false);
   if (pr.step === 1) { // say a sentence: hear it read back
-    pr.step = 2; pr.tries = 0;
+    pr.step = 2; pr.tries = 0; pr.sentence = text;
     cue("saved");
     await say({ student: true, ta: `நான் கேட்டது: ${text}`, en: `I heard: ${text}` });
     return say(P.practiceDelete);
   }
+  if (pr.step === 3) { // the yes/no question, asked exactly as in the exam
+    await intentOf(text, { state: "confirm", action: "delete", pending: spoken(P.practiceConfirmDelete(pr.sentence || "")) });
+    const reply = (S.lastReply && S.lastReply.reply) || "unclear";
+    if (reply === "yes") { cue("saved"); pr.step = 4; pr.tries = 0; await say(P.practiceDeleteOk); return say(P.practiceRepeat); }
+    if (reply === "no") { pr.step = 4; pr.tries = 0; await say(P.practiceKept); return say(P.practiceRepeat); }
+    if (++pr.tries >= 2) { pr.step = 4; pr.tries = 0; await say(P.practiceMoveOn); return say(P.practiceRepeat); }
+    cue("error");
+    return say(P.yesNo);
+  }
   const it = await intentOf(text); // classified as if answering, so it behaves as in the exam
   if (pr.step === 2) { // a command: delete the last sentence
     const ok = (S.lastEdit && S.lastEdit.op === "delete") || (it && ["edit", "undo", "clear"].includes(it.intent));
-    if (ok || ++pr.tries >= 2) {
+    if (ok) {
       pr.step = 3; pr.tries = 0;
-      if (ok) cue("saved");
-      return say(ok ? P.practiceDeleteOk : P.practiceMoveOn), say(P.practiceRepeat);
+      cue("saved");
+      return say(P.practiceConfirmDelete(pr.sentence || ""));
+    }
+    if (++pr.tries >= 2) {
+      pr.step = 4; pr.tries = 0;
+      await say(P.practiceMoveOn);
+      return say(P.practiceRepeat);
     }
     cue("error");
     return say(P.practiceTryDelete(text));
   }
-  if (pr.step === 3) { // a question to the app: what was the question
+  if (pr.step === 4) { // a question to the app: what was the question
     const ok = it && ["repeat", "status", "help", "readback"].includes(it.intent);
     if (ok) { cue("saved"); await say(P.practiceRepeated); }
     if (ok || ++pr.tries >= 2) return endPractice(true);
@@ -1692,6 +1727,7 @@ async function boot() {
   setSession(ses.id);
   diag("session", { mode: ses.mode, input: ses.input, minutes: ses.minutes, resumed_events: (ses.events || []).length });
   S.mode = ses.mode;
+  for (const x of document.querySelectorAll(".exam-hide")) x.hidden = S.mode === "exam";
   S.minutes = ses.minutes;
   S.paper = ses.paper || await api(`/api/papers/${ses.paper_id}`); // the copy taken when the exam started
   S.answers = ses.answers || S.paper.questions.map(() => []);
@@ -1718,8 +1754,7 @@ async function boot() {
     S.q = Math.min(ses.q || 0, S.paper.questions.length - 1);
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) {
       S.deadline = Date.now() + ses.seconds_left * 1000;
-      const warnAt = Math.min(5 * 60, ((S.minutes || 0) * 60) / 2);
-      if (ses.seconds_left <= warnAt) S.warned = true; // already warned before the reload
+      markPassedWarnings(ses.seconds_left); // already announced before the reload
     }
   }
   $("mode").textContent = S.mode === "exam" ? "EXAM" : "PRACTICE";

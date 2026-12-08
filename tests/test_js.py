@@ -264,3 +264,173 @@ const {{ P }} = await import({json.dumps((STATIC / "prompts_ta.js").as_uri())});
 console.log(JSON.stringify({{ ta: P.welcomeBack.ta, en: P.welcomeBack.en, resumed: typeof P.resumed }}));"""
     got = run(js)
     assert got["ta"].strip() and got["en"].strip() and got["resumed"] == "function"
+
+
+# ------------------------------------------------------------------ practice: yes and no (round 40, item 4)
+PRACTICE_HARNESS = """
+console.debug = () => {};
+const P = (await import(%(prompts)s)).P;
+const said = [], cues = [], calls = [], store = new Map();
+const localStorage = { setItem: (k, v) => store.set(k, v), getItem: (k) => store.get(k) ?? null };
+const S = { sid: "s1", paper: { questions: [{ text_en: "Q", type: "short" }] }, answers: [[]], events: [], q: 0,
+  state: "practice", lang: "en", pending: null, practice: { step: 0, tries: 0 }, prefs: {} };
+const spoken = (l) => l.en;
+const qText = (q) => q.text_en, qType = () => "short", optTexts = () => [], altOptTexts = () => [];
+const say = async (l) => { said.push(typeof l === "string" ? l : l.en); };
+const cue = (c) => cues.push(c);
+const diag = () => {}, savePref = () => {}, startExam = async () => { said.push("[EXAM]"); };
+const setState = (st) => { S.state = st; };
+const api = async (path, body) => {
+  calls.push(path);
+  const t = body.text.toLowerCase();
+  const out = { intent: { intent: "answer" }, near_command: false, reply: { reply: "unclear", rest: "" }, edit: null };
+  if (t.includes("delete the last")) { out.intent = { intent: "edit" }; out.edit = { op: "delete" }; }
+  else if (/^(yes|ஆமாம்)/.test(t)) out.reply = { reply: "yes", rest: "" };
+  else if (/^(no|இல்லை|வேண்டாம்)/.test(t)) out.reply = { reply: "no", rest: "" };
+  else if (t.includes("what was the question")) out.intent = { intent: "repeat" };
+  if (body.state === "confirm") out.seenConfirm = { action: body.action, pending: body.pending };
+  lastBody = body;
+  return out;
+};
+let lastBody = null;
+%(fns)s
+"""
+
+
+def practice_run(body: str):
+    fns = "\n".join(l for l in APP.splitlines() if l.startswith(("const END", "const YES_RE", "const NO_RE", "const SKIP_RE", "const SKIP_STRICT_RE")))
+    fns += "\n" + "\n".join(extract_fn(n) for n in ("intentOf", "endPractice", "onPractice"))
+    js = PRACTICE_HARNESS % {"prompts": json.dumps(PROMPTS_URL), "fns": fns} + body + "\nprocess.exit(0);"
+    return run(js)
+
+
+PROMPTS_URL = (STATIC / "prompts_ta.js").as_uri()
+PRACTICE_TO_CONFIRM = """
+for (const t of ["yes", "My name is Ravi", "delete the last sentence"]) await onPractice(t);
+"""
+
+
+def test_practice_yes_deletes_and_nothing_is_recorded():
+    got = practice_run(PRACTICE_TO_CONFIRM + """
+const asked = said[said.length - 1];
+await onPractice("yes");
+console.log(JSON.stringify({ asked, said, step: S.practice.step, calls, state: S.state, body: lastBody }));
+""")
+    assert "Shall I delete this sentence: My name is Ravi?" in got["asked"]
+    assert got["said"][-2:] == [P_EN("practiceDeleteOk"), P_EN("practiceRepeat")] and got["step"] == 4
+    assert set(got["calls"]) == {"/api/intent"}
+    assert got["body"]["state"] == "confirm" and got["body"]["action"] == "delete"
+    assert "Shall I delete this sentence" in got["body"]["pending"]
+
+
+def test_practice_no_keeps_the_sentence():
+    got = practice_run(PRACTICE_TO_CONFIRM + """
+await onPractice("no");
+console.log(JSON.stringify({ said, step: S.practice.step, calls }));
+""")
+    assert got["said"][-2:] == [P_EN("practiceKept"), P_EN("practiceRepeat")] and got["step"] == 4
+    assert set(got["calls"]) == {"/api/intent"}
+
+
+def test_practice_tamil_no_is_an_answer_not_a_skip():
+    got = practice_run(PRACTICE_TO_CONFIRM + """
+await onPractice("வேண்டாம்");
+console.log(JSON.stringify({ said, step: S.practice, state: S.state }));
+""")
+    assert got["step"] is not None and got["step"]["step"] == 4 and got["said"][-2] == P_EN("practiceKept")
+
+
+def test_practice_unclear_twice_moves_on_and_skip_still_works():
+    got = practice_run(PRACTICE_TO_CONFIRM + """
+await onPractice("banana");
+const first = said[said.length - 1];
+await onPractice("banana");
+const mid = { step: S.practice.step, said: said.slice(-2) };
+await onPractice("skip");
+console.log(JSON.stringify({ first, mid, last: said[said.length - 1], practice: S.practice, calls: [...new Set(calls)] }));
+""")
+    assert got["first"] == P_EN("yesNo")
+    assert got["mid"]["step"] == 4 and got["mid"]["said"] == [P_EN("practiceMoveOn"), P_EN("practiceRepeat")]
+    assert got["practice"] is None and got["last"] == "[EXAM]" and got["calls"] == ["/api/intent"]
+
+
+def test_practice_confirm_prompt_is_in_both_languages_and_unrecorded():
+    js = f"""const {{ P }} = await import({json.dumps(PROMPTS_URL)});
+const l = P.practiceConfirmDelete("Hi");
+console.log(JSON.stringify({{ l, k: P.practiceKept }}));"""
+    got = run(js)
+    assert got["l"]["noEcho"] and "Hi" in got["l"]["ta"] and "Hi" in got["l"]["en"]
+    assert got["k"]["noEcho"] and got["k"]["ta"] and got["k"]["en"]
+
+
+# ------------------------------------------------------------------ time announcements (round 40, item 5)
+def test_warn_points_by_exam_length():
+    js = extract_fn("warnPoints") + """
+console.log(JSON.stringify([0, 6, 20, 60, 180].map((m) => warnPoints(m))));"""
+    assert run(js) == [[], [180], [600, 300], [1800, 600, 300], [1800, 600, 300]]
+
+
+TICK_HARNESS = """
+console.debug = () => {};
+const P = (await import(%(prompts)s)).P;
+const said = [], cues = [];
+const els = {};
+const $ = (id) => (els[id] = els[id] || { textContent: "", value: "" });
+const S = { deadline: 0, state: "answer", paused: false, minutes: 60, warnedPts: new Set(), lang: "en", listening: false, busy: false, input: "wispr-app" };
+const speaker = { hasTamil: true };
+const say = async (l) => { said.push(l.en); };
+const cue = (c) => cues.push(c);
+let settleTimer = null;
+const finish = async () => {}, takeUtterance = async () => {};
+%(fns)s
+const at = (secs) => { S.deadline = Date.now() + secs * 1000 - 50; };
+"""
+
+
+def tick_run(body: str):
+    fns = "\n".join(extract_fn(n) for n in ("warnPoints", "markPassedWarnings", "tick"))
+    js = TICK_HARNESS % {"prompts": json.dumps(PROMPTS_URL), "fns": fns} + body + "\nprocess.exit(0);"
+    return run(js)
+
+
+def test_each_time_point_is_announced_once():
+    got = tick_run("""
+for (const s of [2000, 1800, 1799, 1790, 1000, 600, 590, 300, 299, 120]) { at(s); await tick(); }
+console.log(JSON.stringify(said));""")
+    assert got == ["Only 30 minutes left.", "Only 10 minutes left.", "Only 5 minutes left."]
+
+
+def test_points_that_pass_together_are_one_line_with_the_true_time():
+    got = tick_run("""
+at(590); await tick();
+at(250); await tick();
+console.log(JSON.stringify({ said, pts: [...S.warnedPts].sort((x, y) => x - y) }));""")
+    # 1800 and 600 both due at once: one line, then 300 on its own
+    assert got["said"] == ["Only 10 minutes left.", "Only 4 minutes left."]
+    assert got["pts"] == [300, 600, 1800]
+
+
+def test_no_announcement_while_the_student_is_speaking():
+    got = tick_run("""
+els["wispr-box"] = { textContent: "", value: "some words" };
+at(1740); await tick();
+const held = [...said];
+els["wispr-box"].value = ""; S.lastInput = 0;
+await tick();
+console.log(JSON.stringify({ held, said }));""")
+    assert got["held"] == [] and got["said"] == ["Only 29 minutes left."]
+
+
+def test_after_a_reload_the_passed_points_are_marked():
+    got = tick_run("""
+markPassedWarnings(700);
+const a = [...S.warnedPts].sort((x, y) => x - y);
+markPassedWarnings(200);
+const b = [...S.warnedPts].sort((x, y) => x - y);
+at(190); await tick();
+console.log(JSON.stringify({ a, b, said }));""")
+    assert got["a"] == [1800] and got["b"] == [300, 600, 1800] and got["said"] == []
+
+
+def test_the_old_single_warning_flag_is_gone():
+    assert "S.warned " not in APP and "S.warned=" not in APP and "S.warned;" not in APP and "S.warned)" not in APP

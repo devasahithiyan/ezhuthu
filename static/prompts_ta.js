@@ -344,10 +344,20 @@ export const P = {
     ta: `அதை விடையாக எடுத்துக்கொண்டேன். மீண்டும் முயலுங்கள்: கடைசி வாக்கியத்தை நீக்கு.`,
     en: `I would have written that as an answer. Try again: delete the last sentence.`,
   }),
+  practiceConfirmDelete: (t) => ({
+    noEcho: true,
+    ta: `இந்த வாக்கியத்தை நீக்கவா: ${t}? தேர்வில் எதையும் மாற்றும் முன் இப்படித்தான் கேட்பேன். 'ஆமாம்' அல்லது 'இல்லை' என்று சொல்லுங்கள்.`,
+    en: `Shall I delete this sentence: ${t}? In the exam I always ask like this before I change anything. Say yes or no.`,
+  }),
   practiceDeleteOk: {
     noEcho: true,
-    ta: "சரி. தேர்வில், எதையும் மாற்றும் முன் ஆமாம் அல்லது இல்லை என்று கேட்பேன்.",
-    en: "Good. In the exam, I always ask yes or no before I change anything.",
+    ta: "சரி, நீக்கிவிட்டேன். தேர்வில் ஒவ்வொரு மாற்றமும் நீங்கள் 'ஆமாம்' சொன்ன பிறகுதான் நடக்கும்.",
+    en: "Done, deleted. In the exam, every change waits for your yes, just like that.",
+  },
+  practiceKept: {
+    noEcho: true,
+    ta: "சரி, நீக்கவில்லை. தேர்வில் 'இல்லை' என்று சொன்னால் உங்கள் பதில் அப்படியே இருக்கும்.",
+    en: "OK, I kept it. In the exam, saying no leaves your answer as it was.",
   },
   practiceMoveOn: {
     noEcho: true,

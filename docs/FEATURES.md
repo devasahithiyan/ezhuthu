@@ -108,6 +108,11 @@ pip install -r requirements-dev.txt && python -m pytest
 - **The voice never hangs:** a spoken line that does not arrive from the server within 12 seconds, or audio that never starts or never ends, is given up and said with the browser's own voice, so the next prompt always comes.
 - **Numbers in words:** question, option and sentence numbers can be said in words up to 99, in Tamil and English ("question twenty one", "கேள்வி பதினேழு", "இருபத்தி ஒன்னுக்கு போ", option "நாற்பத்தைந்து"). Numbers inside an answer are written as said.
 
+- **Waking a reloaded exam:** the key or words that wake a reloaded exam are never written as an answer (a fresh start already worked this way); the student hears "Welcome back" and the question again.
+- **No way out of a timed exam:** "Start over" and the teacher link are not on a timed exam's screen (practice keeps them).
+- **Practice says yes or no once:** in the practice round, after "delete the last sentence" the app asks "Shall I delete this sentence…? Say yes or no", exactly as it will in the exam. Practice still records nothing and can be skipped at every step.
+- **Time like an exam hall:** the time left is said at 30, 10 and 5 minutes (those that fit in the first half of the exam; half time for short exams), never while the student is speaking, never twice, and not again after a reload.
+
 **Teacher / invigilator (`/teacher`)**
 - The teacher page has three tabs: **Start an exam**, **Question papers** and **Answer papers**.
 - Start an exam on this computer: choose the paper, the language, timed exam or practice, extra time, and the student's name (the student uses the Wispr Flow app; Esc gives Chrome speech).
@@ -125,6 +130,9 @@ pip install -r requirements-dev.txt && python -m pytest
 - **Print a question paper:** "Print" on any paper opens it laid out like a printed paper (sections, options, marks), in Tamil or English. "Include the answers" adds the correct option, the accepted blank answers, the model answer and key points, with a "for teachers only" line at the top.
 - **Live answer-papers list:** the list refreshes itself every 15 seconds while it is open (never while a dialog is open, and keyboard focus stays where it was), with "Updated" and the time. A timed exam whose laptop has not been heard from for over a minute says so in amber ("No contact from this laptop… check its Wi-Fi and that the exam page is open").
 - **A damaged file does not stop the class:** if one answer paper's file on disk is damaged (a power cut mid-write), its row says "File damaged" and the rest of the list, the mark list and the backup still work. Files are written to a temporary file, flushed to disk and then swapped in, and every received sentence is flushed to disk before the student is told it was heard.
+- **A class exam stays together:** codes made for a class are one class exam. On Answer papers, "Every exam" can be narrowed to one class exam, with a summary ("30 students · 3 codes not used yet · 20 writing · 5 submitted, 3 to mark") and buttons to show the codes not used yet (again after a reload of the teacher page, ready to print), download its marks, print its mark list and print every answer paper. Each row says "Code not used yet" (with the code, to read out) or "On the laptop, not started".
+- **Marking paper after paper:** on a submitted answer paper, Enter in a mark box saves it and moves to the next; the header links to the next paper still to mark in the same class exam, or says every paper is marked.
+- **Print a class:** "Print every answer paper" lays out every submitted paper of a class exam, one per page, with a cover listing who did not submit; "Print the mark list" gives a table of every student with each question's mark, the total and a note (to mark, not submitted, not started).
 - **Mark list:** "Download marks" gives a CSV (UTF-8 with a byte-order mark, so Excel keeps Tamil): student, date, paper, kind (timed exam or practice), answers verified, total, out of, answers still to mark, and for one chosen paper a column per question. Students of an exam with no submitted paper are listed too, as "not started", "not submitted yet" or "spoke, but nothing was saved" (their words are still in the server's record), so nobody goes missing from the list. Cells that start like a formula are made plain text.
 
 ## How it is built
