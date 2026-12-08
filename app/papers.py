@@ -19,7 +19,7 @@ import json
 import re
 from pathlib import Path
 
-MAX_QUESTIONS = 40
+MAX_QUESTIONS = 60
 MAX_LINE = 600
 BLANK = "________"
 
@@ -99,6 +99,7 @@ SECTION_TITLES = {
     "choose": ("சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக", "Choose the correct answer"),
     "short": ("சுருக்கமாக விடையளி", "Answer briefly"),
     "long": ("விரிவாக விடையளி", "Answer in detail"),
+    "match": ("பொருத்துக", "Match the following"),
 }
 KIND_EN = {"blank": "Fill in the blank", "choose": "Choose the answer", "short": "Short answer",
            "long": "Long answer"}
@@ -168,7 +169,9 @@ def _choice_index(ans: str, options: list, where: str):
     low = [o.casefold() for o in options]
     by_text = low.index(a.casefold()) if a.casefold() in low else None
     # options that are themselves letters or numbers ("3, 4, 5, 6"): "Answer: 4" means the option "4"
-    if by_text is None and by_label is not None and any(re.fullmatch(r"[\dA-Fa-f]", o.strip()) for o in options):
+    # (a letter "b" on options "3, 4, 5" is still option B; "4" on them is the option "4")
+    if by_text is None and by_label is not None and any(re.fullmatch(r"[A-Fa-f]" if a.isalpha() else r"[\dA-Fa-f]", o.strip())
+                                                        for o in options):
         return None  # options that are numbers or letters: "3" must be one of them
     labels_only = all(re.fullmatch(rf"[\dA-Fa-f{TA_LETTERS}]", o.strip()) for o in options)
     if by_text is not None and by_label is not None and by_text != by_label and not labels_only:
@@ -290,24 +293,28 @@ def parse_paper_text(text: str, lang: str = "ta") -> list:
     return questions
 
 
+def _skind(q: dict) -> str:
+    return "match" if q.get("match") else (q.get("type") or "short")
+
+
 def _sections(questions: list) -> list:
     """A new section each time the kind of question changes, in the teacher's order."""
     if not any(q.get("type") for q in questions):
         return []
-    runs = sum(1 for i, q in enumerate(questions) if i == 0 or q.get("type") != questions[i - 1].get("type"))
+    runs = sum(1 for i, q in enumerate(questions) if i == 0 or _skind(q) != _skind(questions[i - 1]))
     if runs > len(TA_LETTERS):  # kinds alternate a lot: one section per kind instead
-        order = list(dict.fromkeys(q.get("type") or "short" for q in questions))
+        order = list(dict.fromkeys(_skind(q) for q in questions))
         secs = []
         for i, k in enumerate(order):
             ta, en = SECTION_TITLES[k]
             secs.append({"id": "ABCDEFGH"[i], "type": k, "title_ta": f"பகுதி {TA_LETTERS[i]} — {ta}",
                          "title_en": f"Section {'ABCDEFGH'[i]} — {en}"})
         for q in questions:
-            q["section"] = "ABCDEFGH"[order.index(q.get("type") or "short")]
+            q["section"] = "ABCDEFGH"[order.index(_skind(q))]
         return secs
     secs = []
     for q in questions:
-        k = q.get("type") or "short"
+        k = _skind(q)
         if not secs or secs[-1]["type"] != k:
             i = len(secs)
             ta, en = SECTION_TITLES[k]
@@ -342,7 +349,7 @@ def describe(paper: dict) -> list:
     lang = paper.get("lang", "ta")
     out = []
     for i, q in enumerate(paper["questions"], 1):
-        kind = KIND_EN.get(q.get("type"), "Answer")
+        kind = "Match the following" if q.get("match") else KIND_EN.get(q.get("type"), "Answer")
         m = q["marks"]
         line = f"Question {i} · {kind} · {m} mark{'s' if m != 1 else ''}: {q.get('text_' + lang) or q.get('text_ta')}"
         if q.get("type") == "choose":
@@ -470,6 +477,53 @@ def form_question(item: dict, lang: str, n: int) -> dict:
     return q
 
 
+MATCH_ASK = {"ta": "பொருத்துக: {left}. இதனுடன் பொருந்துவது எது?", "en": "Match the following: {left}. Which one goes with it?"}
+
+
+def form_match(item: dict, lang: str, n: int) -> list:
+    """Match the following, as one choose question per item on the left (each pair is asked on its own,
+    so the student answers it by voice like any other choice; the right column is the options)."""
+    where = f"question {n} (match the following)"
+    left = _clean_list(item.get("left"), 7, where, "the items on the left")
+    raw = item.get("right") or []
+    if not isinstance(raw, list) or not all(isinstance(o, str) for o in raw):
+        raise PaperError(f"{where}: the items on the right must be a list of words")
+    right = [re.sub(r"\s+", " ", o).strip()[:300] for o in raw]
+    right = [o for o in right if o]
+    if not 2 <= len(left) <= 6:
+        raise PaperError(f"{where}: give 2 to 6 items on the left (now {len(left)})")
+    if not len(left) <= len(right) <= 6:
+        raise PaperError(f"{where}: give {len(left)} to 6 items on the right (now {len(right)})")
+    if len({o.casefold() for o in right}) != len(right):
+        raise PaperError(f"{where}: two items on the right are the same")
+    corr = item.get("correct")
+    if not isinstance(corr, list) or len(corr) != len(left):
+        raise PaperError(f"{where}: choose the matching item for each item on the left")
+    for i, k in enumerate(corr):
+        if not isinstance(k, int) or isinstance(k, bool) or not 0 <= k < len(right):
+            raise PaperError(f"{where}: choose the matching item for “{left[i]}”")
+    if len(set(corr)) != len(corr):
+        raise PaperError(f"{where}: two items on the left have the same match")
+    marks = item.get("marks")
+    if marks in (None, ""):
+        marks = 1
+    if isinstance(marks, bool) or not (isinstance(marks, int) or isinstance(marks, str) and re.fullmatch(r"\s*[0-9]{1,2}\s*", marks)):
+        raise PaperError(f"{where}: marks for each pair must be a whole number")
+    marks = int(marks)
+    if not 1 <= marks <= 20:
+        raise PaperError(f"{where}: marks for each pair must be from 1 to 20")
+    instr = item.get("text") if isinstance(item.get("text"), str) else ""
+    instr = re.sub(r"\s+", " ", instr).strip()[:300]
+    out = []
+    for i, l in enumerate(left):
+        text = MATCH_ASK.get(lang, MATCH_ASK["en"]).format(left=l)
+        q = {"type": "choose", "marks": marks, "options": [{lang: o} for o in right], "correct": corr[i],
+             "key_terms": [], "match": {"group": n, "left": l, "text": instr}}
+        q["text_ta"], q["text_en"] = (text, "") if lang == "ta" else ("", text)
+        out.append(q)
+    return out
+
+
 def build_paper_from_form(title: str, minutes, items: list, lang: str = "ta") -> dict:
     title, minutes = _meta(title, minutes)
     if not items:
@@ -478,8 +532,12 @@ def build_paper_from_form(title: str, minutes, items: list, lang: str = "ta") ->
         raise PaperError(f"at most {MAX_QUESTIONS} questions")
     questions = []
     for n, it in enumerate(items, 1):
-        q = form_question(it if isinstance(it, dict) else {}, lang, n)
-        questions.append({"id": f"q{n}", **q})
+        it = it if isinstance(it, dict) else {}
+        qs = form_match(it, lang, n) if it.get("type") == "match" else [form_question(it, lang, n)]
+        for q in qs:
+            questions.append({"id": f"q{len(questions) + 1}", **q})
+    if len(questions) > MAX_QUESTIONS:
+        raise PaperError(f"at most {MAX_QUESTIONS} questions (each pair of a match-the-following counts as one)")
     paper = {"title": title, "title_en": title if lang == "en" else "", "minutes": minutes, "lang": lang,
              "questions": questions, "created_by": "teacher"}
     secs = _sections(questions)
@@ -495,10 +553,23 @@ def form_questions(paper: dict) -> list:
     for q in paper.get("questions", []):
         text = q.get("text_" + lang) or q.get("text_ta") or q.get("text_en") or ""
         opts = [o.get(lang) or next(iter(o.values()), "") for o in q.get("options", [])]
+        m = q.get("match")
+        if isinstance(m, dict):
+            prev = out[-1] if out else None
+            if prev and prev.get("type") == "match" and prev.get("_group") == m.get("group"):
+                prev["left"].append(m.get("left", "")); prev["correct"].append(q.get("correct"))
+            else:
+                out.append({"type": "match", "_group": m.get("group"), "text": m.get("text", ""),
+                            "marks": q.get("marks"), "left": [m.get("left", "")], "right": opts,
+                            "correct": [q.get("correct")], "options": [], "accept": [], "key_terms": [],
+                            "model_answer": ""})
+            continue
         out.append({"type": q.get("type") or "short", "text": text, "marks": q.get("marks"),
                     "options": opts, "correct": q.get("correct"), "accept": q.get("accept", []),
                     "key_terms": [] if q.get("type") == "blank" else q.get("key_terms", []),
                     "model_answer": q.get("model_answer", "")})
+    for o in out:
+        o.pop("_group", None)
     return out
 
 
@@ -506,7 +577,10 @@ def form_questions(paper: dict) -> list:
 # "1) 2)", marks in brackets, blanks as ____ or ....., section headings ("I. Choose the correct answer.
 # 10 x 1 = 10"). Answers are usually not in it: the form then asks for them before saving. Anything it
 # cannot be sure of is listed for the teacher; it never quietly merges or drops a question.
-P_QSTART = re.compile(r"^\s*(?:q(?:uestion)?\.?\s*|கேள்வி\s*)?(\d{1,3})\s*[.)\]:]\s*(.*)$", re.I)
+P_QSTART = re.compile(r"^\s*(?:(?:q(?:uestion)?|கேள்வி)\s*\.?\s*(?:no\.?|எண்)?\s*)?\(?(\d{1,3})\s*[.)\]:]\s*(.*)$"
+                      r"|^\s*(\d{1,2})\s+(?=(?-i:[A-Z])|[\u0B80-\u0BFF])(.*)$"
+                      r"|^\s*(?:q(?:uestion)?|கேள்வி)\s*\.?\s*(?:no\.?|எண்)?\s*(\d{1,3})\s+(.*)$", re.I)
+P_ANS_INLINE = re.compile(r"\s(?:ans(?:wer)?|விடை)\s*[:.\-–]\s*(\S.*)$", re.I)
 ROMAN_L = ["i", "ii", "iii", "iv", "v", "vi"]
 P_OPT = re.compile(r"(?:^|\s)\(?([a-fA-F]|[அஆஇஈஉஊ]|(?<=\()(?:iv|vi|v|i{1,3})|[1-6])\s*\)\s*")
 P_OPT_LINE = re.compile(r"^\s*\(?([a-fA-F]|[அஆஇஈஉஊ])\s*[.)]\s+")
@@ -516,6 +590,9 @@ P_EACH = re.compile(r"(\d{1,3})\s*[x×*]\s*(\d{1,3})\s*=\s*\d{1,4}")
 P_ANSWER = re.compile(r"^\s*(?:ans(?:wer)?|விடை)\s*[:.\-–]\s*(.+)$", re.I)
 P_BLANK = re.compile(r"_{3,}|\.{4,}|…{2,}")
 P_TF = re.compile(r"\(?\s*(?:true\s*(?:/|or)\s*false|சரியா\s*(?:/|அல்லது)?\s*தவறா|சரி\s*/\s*தவறு)\s*\)?\s*\.?\s*$", re.I)
+P_PAIR_SEP = re.compile(r"\s+[-–—=:]+\s+|\t+|\s{3,}")
+P_PAIR_LAB = re.compile(r"^\(?([a-fA-F]|[அஆஇஈஉஊ]|[1-6])\s*[.)]\s*")
+P_PAIR_ANS = re.compile(r"(\d)\s*[-–—:=→>]+\s*\(?([a-fA-F]|[அஆஇஈஉஊ])\)?(?![\w஀-௿])")
 P_KIND = [("match", r"match|பொருத்து"), ("tf", r"true\s*(?:/|or)\s*false|சரியா\s*(?:/|அல்லது)?\s*தவறா|சரி\s*(?:/|அல்லது)\s*தவறு"),
           ("blank", r"fill|blank|கோடிட்ட|நிரப்பு"), ("choose", r"choose|correct answer|multiple|mcq|தேர்ந்தெ|தேர்வு செய்"),
           ("long", r"detail|essay|long|விரிவ|நெடு"), ("short", r"brief|short|சுருக்க|சிறு|two or three")]
@@ -538,6 +615,34 @@ def _split_options(text: str):
     if len(parts) >= 5 and _labels_ok(parts[1::2]):
         return parts[0].strip(), [p.strip(" ;,") for p in parts[2::2]]
     return text, []
+
+
+class _QM:  # P_QSTART's two forms, as (number, rest)
+    def __init__(self, m):
+        self.m = m
+
+    def group(self, k):
+        base = next(b for b in (0, 2, 4) if self.m.group(b + 1) is not None)
+        return self.m.group(base + k)
+
+
+def _qstart(line: str):
+    m = P_QSTART.match(line)
+    return _QM(m) if m else None
+
+
+def _pair(line: str):
+    """("நூல்", "அ", "கம்பர்") for a line of a match-the-following, else None."""
+    parts = P_PAIR_SEP.split(line.strip(), maxsplit=1)
+    if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+        return None
+    left, right = parts[0].strip(" .:-"), parts[1].strip()
+    lab = P_PAIR_LAB.match(right)
+    if lab:
+        right = right[lab.end():].strip()
+    if not left or not right or len(left) > 150 or len(right) > 150:
+        return None
+    return left, (lab.group(1) if lab else ""), right
 
 
 def import_pasted(text: str, lang: str = "ta") -> dict:
@@ -564,10 +669,41 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         body, opts = _split_options(body)
         opts += cur["opts"]
         kind = cur["kind"]
+        if kind == "match" and len(cur["pairs"]) >= 2:
+            pairs = cur["pairs"][:6]
+            if len(cur["pairs"]) > 6:
+                note("match-the-following has more than 6 pairs; only 6 were kept")
+            labs = [lab for _, lab, _ in pairs]
+            rights = [r for _, _, r in pairs]
+            order = list(range(len(pairs)))
+            if all(labs) and _labels_ok(sorted(labs, key=lambda x: ("abcdef" + TA_LETTERS).find(x.lower()))):
+                order.sort(key=lambda k: ("abcdef" + TA_LETTERS).find(labs[k].lower()))
+            right = [rights[k] for k in order]
+            rlabs = [labs[k] for k in order]
+            correct = [None] * len(pairs)
+            for num, lab in P_PAIR_ANS.findall(cur["answer"] or ""):
+                i = int(num) - 1
+                if 0 <= i < len(pairs) and lab in rlabs:
+                    correct[i] = rlabs.index(lab)
+                elif 0 <= i < len(pairs) and lab.lower() in [x.lower() for x in rlabs if x]:
+                    correct[i] = [x.lower() if x else x for x in rlabs].index(lab.lower())
+            q = {"type": "match", "text": body, "marks": marks or cur["marks"], "left": [l for l, _, _ in pairs],
+                 "right": right, "correct": correct, "options": [], "accept": [], "key_terms": [],
+                 "model_answer": ""}
+            if None in correct:
+                note("choose the matching item for each item on the left")
+            if q["marks"] is None:
+                q["marks"] = 1
+                note("check the marks for each pair (1 was guessed)")
+            qs.append(q)
+            cur = None
+            return
+        if kind == "match" and _p_kind(body) != "match":
+            kind = None  # a question under a match heading that is not itself a match
         if kind == "match":
             kind = "short"
-            note("match-the-following is not supported yet; it was kept as one short-answer question. Check it, "
-                 "or type each pair as a choose question")
+            note("the pairs of this match-the-following were not found; it was kept as one short-answer question. "
+                 "Check it, or change it to match the following and type the pairs")
         elif kind == "tf" or P_TF.search(body):
             body = P_TF.sub("", body).strip()
             kind, opts = "choose", (["True", "False"] if lang == "en" else ["சரி", "தவறு"])
@@ -612,8 +748,16 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         line = raw.strip()
         if not line:
             continue
+        inline = P_ANS_INLINE.search(line)  # "Capital of India? Ans: Delhi": the answer is never read aloud
+        if inline and not P_ANSWER.match(line):
+            ans_text = inline.group(1).strip()
+            mk = P_MARKS.search(ans_text)  # "… Ans: a naming word (2)": the marks belong to the question
+            line = line[:inline.start()].strip() + (" " + ans_text[mk.start():].strip() if mk and mk.start() > 0 else "")
+            ans_text = ans_text[:mk.start()].strip() if mk and mk.start() > 0 else ans_text
+        else:
+            inline = None
         a = P_ANSWER.match(line)
-        m = P_QSTART.match(line)
+        m = _qstart(line)
         if a and cur is not None:
             cur["answer"] = a.group(1).strip()
         elif cur is not None and not cur["opts"] and _split_options(line)[1] and not _split_options(line)[0]:
@@ -629,23 +773,29 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
             if hint["any"]:
                 notes.append(f"the heading “{line[:60]}” lets students choose questions; every question will be "
                              "asked, so tell students which ones to answer")
-        elif m and cur is not None and cur["kind"] == "match" and cur["number"] is not None:
-            cur["lines"].append("\n" + line)  # the pairs of a match-the-following
+        elif cur is not None and cur["kind"] == "match" and _pair(m.group(2) if m else line):
+            cur["pairs"].append(_pair(m.group(2) if m else line))  # "1. நூல் - அ. கம்பர்"
         elif m:
             finish()
-            cur = {"lines": [m.group(2)], "opts": [], "kind": hint["kind"], "marks": hint["marks"], "answer": "",
-                   "number": m.group(1)}
+            k = _p_kind(m.group(2))
+            cur = {"lines": [m.group(2)], "opts": [], "pairs": [], "answer": "", "number": m.group(1),
+                   "kind": "match" if k == "match" and len(m.group(2)) < 80 else hint["kind"], "marks": hint["marks"]}
         else:
             cur["lines"].append(line)
+        if inline and cur is not None and not a:
+            cur["answer"] = ans_text
     finish()
     if not qs:  # no numbers at all: one question per line
         for line in (text or "").splitlines():
             if line.strip():
-                cur = {"lines": [line.strip()], "opts": [], "kind": None, "marks": None, "answer": "", "number": None}
+                cur = {"lines": [line.strip()], "opts": [], "pairs": [], "kind": None, "marks": None, "answer": "",
+                       "number": None}
                 finish()
     if not qs:
         raise PaperError("no questions found in the pasted text")
     if len(qs) > MAX_QUESTIONS:
-        raise PaperError(f"at most {MAX_QUESTIONS} questions")
+        notes.insert(0, f"the paper has {len(qs)} questions; only the first {MAX_QUESTIONS} were kept (at most "
+                        f"{MAX_QUESTIONS} per paper): make a second paper for the rest")
+        qs = qs[:MAX_QUESTIONS]
     notes.insert(0, f"{len(qs)} questions were found: check that your paper has {len(qs)} too")
     return {"questions": qs, "notes": notes}

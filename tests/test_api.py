@@ -990,3 +990,12 @@ def test_grades_take_numbers_only(client):
         assert c.post(f"/api/session/{ses['id']}/grades", json={"marks": bad}).status_code in (400, 422)
     fresh = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en"}).json()
     assert c.post(f"/api/session/{fresh['id']}/grades", json={"marks": {"0": 1}}).status_code == 409
+
+
+def test_round33_key_words_never_reach_the_student(client):
+    from app.main import public_paper
+    p = {"title": "t", "questions": [{"type": "short", "marks": 2, "text_en": "Why?", "key_terms": ["+1 osmosis"]},
+                                     {"type": "choose", "marks": 1, "options": [{"en": "a"}, {"en": "b"}], "correct": 0,
+                                      "key_terms": ["a"]}]}
+    out = public_paper(p)
+    assert all("key_terms" not in q and "correct" not in q for q in out["questions"])

@@ -202,8 +202,8 @@ function printCodes() {
 // ---------------------------------------------------------------- paper builder
 // The form is the paper. Dictated or pasted text is first turned into questions for the form, so a
 // teacher can type, dictate or paste, and then correct anything before saving.
-const KINDS = [["blank", "Fill in the blank"], ["choose", "Choose the answer"], ["short", "Short answer"], ["long", "Long answer"]];
-const DEFAULT_MARKS = { blank: 1, choose: 1, short: 2, long: 5 };
+const KINDS = [["blank", "Fill in the blank"], ["choose", "Choose the answer"], ["short", "Short answer"], ["long", "Long answer"], ["match", "Match the following"]];
+const DEFAULT_MARKS = { blank: 1, choose: 1, short: 2, long: 5, match: 1 };
 const LETTERS = "ABCDEF";
 let PQ = [];  // the questions in the form
 
@@ -218,7 +218,8 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 const blankQ = (type = "short") => ({ type, text: "", marks: DEFAULT_MARKS[type], options: type === "choose" ? ["", "", "", ""] : [],
-  correct: null, accept: [], key_terms: [], model_answer: "" });
+  correct: type === "match" ? [null, null] : null, accept: [], key_terms: [], model_answer: "",
+  left: type === "match" ? ["", ""] : [], right: type === "match" ? ["", ""] : [] });
 
 function readForm() {  // the DOM into PQ (the form is re-drawn from PQ after structural changes)
   document.querySelectorAll("#pqs fieldset.pq").forEach((fs, i) => {
@@ -231,6 +232,11 @@ function readForm() {  // the DOM into PQ (the form is re-drawn from PQ after st
       q.options = [...fs.querySelectorAll(".pq-opt")].map((x) => x.value);
       const r = fs.querySelector(".pq-correct:checked");
       q.correct = r ? Number(r.value) : null;
+    }
+    if (q.type === "match") {
+      q.left = [...fs.querySelectorAll(".pq-left")].map((x) => x.value);
+      q.right = [...fs.querySelectorAll(".pq-right")].map((x) => x.value);
+      q.correct = [...fs.querySelectorAll(".pq-match")].map((x) => (x.value === "" ? null : Number(x.value)));
     }
     if (q.type === "short" || q.type === "long") {
       q.key_terms = fs.querySelector(".pq-keys").value.split(",").map((x) => x.trim()).filter(Boolean);
@@ -251,14 +257,22 @@ function drawForm(focus) {
       const t = kind.value;
       if (q.marks == DEFAULT_MARKS[q.type] || q.marks === "") q.marks = DEFAULT_MARKS[t];
       q.type = t;
-      if (t === "choose" && q.options.length < 2) q.options = ["", "", "", ""];
+      if (t === "choose" && (q.options || []).length < 2) q.options = ["", "", "", ""];
+      if (t === "choose" && !Number.isInteger(q.correct)) q.correct = null;
+      if (t === "match") {
+        if ((q.left || []).length < 2) q.left = ["", ""];
+        if ((q.right || []).length < q.left.length) q.right = q.left.map((_, k) => (q.right || [])[k] || "");
+        if (!Array.isArray(q.correct)) q.correct = q.left.map(() => null);
+      }
       drawForm(`#pq${i} .pq-kind`);
     });
     const fs = el("fieldset", { class: "pq", id: `pq${i}` }, el("legend", {}, `Question ${n}`),
       el("div", { class: "pq-row" },
         el("label", {}, "Kind ", kind),
-        el("label", {}, "Marks ", el("input", { class: "pq-marks", type: "number", min: 1, max: 100, value: q.marks ?? "" }))),
-      el("label", {}, q.type === "blank" ? "Question (write ____ or the word “blank” where the blank is)" : "Question",
+        el("label", {}, q.type === "match" ? "Marks for each pair " : "Marks ",
+          el("input", { class: "pq-marks", type: "number", min: 1, max: 100, value: q.marks ?? "" }))),
+      el("label", {}, q.type === "blank" ? "Question (write ____ or the word “blank” where the blank is)"
+        : q.type === "match" ? "Instruction (optional; students hear each item on the left as its own question)" : "Question",
         el("textarea", { class: "pq-text", rows: 2, value: q.text })));
     if (q.type === "blank") {
       fs.append(el("label", {}, "Accepted answers (separate with commas, e.g. oxygen, ஆக்சிஜன்)",
@@ -281,6 +295,51 @@ function drawForm(focus) {
       const add = el("button", { type: "button", class: "btn small pq-add-opt", disabled: q.options.length >= 6 }, "+ Add an option");
       add.addEventListener("click", () => { readForm(); q.options.push(""); drawForm(`#pq${i} .pq-opts li:last-child .pq-opt`); });
       fs.append(el("div", { role: "group", "aria-label": `Options of question ${n}` }, ol, add));
+    } else if (q.type === "match") {
+      const right = el("ol", { class: "pq-opts", type: "A" });
+      q.right.forEach((o, k) => {
+        const rm = el("button", { type: "button", class: "btn small", "aria-label": `Remove right item ${LETTERS[k]} of question ${n}`,
+          disabled: q.right.length <= q.left.length }, "✕");
+        rm.addEventListener("click", () => {
+          readForm(); q.right.splice(k, 1);
+          q.correct = q.correct.map((c) => (c === k ? null : c > k ? c - 1 : c));
+          drawForm(`#pq${i} .pq-add-right`); status(`Right item ${LETTERS[k]} of question ${n} removed.`);
+        });
+        right.append(el("li", {}, el("div", { class: "pq-row-opt" },
+          el("input", { class: "pq-right", value: o, "aria-label": `Question ${n}, right item ${LETTERS[k]}` }), rm)));
+      });
+      const addR = el("button", { type: "button", class: "btn small pq-add-right", disabled: q.right.length >= 6 }, "+ Add a right item");
+      addR.addEventListener("click", () => { readForm(); q.right.push(""); drawForm(`#pq${i} .pq-right-box li:last-child .pq-right`); });
+      const left = el("ol", { class: "pq-opts" });
+      q.left.forEach((o, k) => {
+        const sel = el("select", { class: "pq-match", "aria-label": `Question ${n}, item ${k + 1}: its match` },
+          el("option", { value: "", selected: !Number.isInteger(q.correct[k]) }, "choose its match"),
+          ...q.right.map((r, j) => el("option", { value: j, selected: q.correct[k] === j }, `${LETTERS[j]}) ${r}`)));
+        const rm = el("button", { type: "button", class: "btn small", "aria-label": `Remove left item ${k + 1} of question ${n}`,
+          disabled: q.left.length <= 2 }, "✕");
+        rm.addEventListener("click", () => {
+          readForm(); q.left.splice(k, 1); q.correct.splice(k, 1);
+          drawForm(`#pq${i} .pq-add-left`); status(`Left item ${k + 1} of question ${n} removed.`);
+        });
+        left.append(el("li", {}, el("div", { class: "pq-row-opt" },
+          el("input", { class: "pq-left", value: o, "aria-label": `Question ${n}, left item ${k + 1}` }),
+          el("label", { class: "pq-ok" }, "matches ", sel), rm)));
+      });
+      const addL = el("button", { type: "button", class: "btn small pq-add-left", disabled: q.left.length >= 6 }, "+ Add a left item");
+      addL.addEventListener("click", () => {
+        readForm(); q.left.push(""); q.correct.push(null);
+        if (q.right.length < q.left.length) q.right.push("");
+        drawForm(`#pq${i} .pq-left-box li:last-child .pq-left`);
+      });
+      fs.append(el("div", { role: "group", class: "pq-right-box", "aria-label": `Right column of question ${n} (the choices)` },
+        el("p", { class: "hint" }, "Right column (the choices, in the order on your paper)"), right, addR));
+      fs.append(el("div", { role: "group", class: "pq-left-box", "aria-label": `Left column of question ${n}` },
+        el("p", { class: "hint" }, "Left column: type each item and choose its match"), left, addL));
+      fs.addEventListener("input", (ev) => {  // keep the match lists in step with the right column
+        if (!ev.target.classList.contains("pq-right")) return;
+        const j = [...fs.querySelectorAll(".pq-right")].indexOf(ev.target);
+        fs.querySelectorAll(".pq-match").forEach((s) => { if (s.options[j + 1]) s.options[j + 1].textContent = `${LETTERS[j]}) ${ev.target.value}`; });
+      });
     } else {
       fs.append(el("label", {}, "Key words for marking (teacher only, separate with commas)",
         el("input", { class: "pq-keys", value: (q.key_terms || []).join(", ") })));
@@ -354,7 +413,14 @@ function say(msg, notes) {
 function focusQuestionIn(message) {  // "question 3: …" → put the cursor in question 3
   const k = /question (\d+)/i.exec(message);
   const fs = k && $(`pq${Number(k[1]) - 1}`);
-  if (fs) (fs.querySelector(".pq-text") || fs).focus();
+  if (!fs) return;
+  const m = message.toLowerCase();
+  const pick = [[/matching item|same match/, ".pq-match"], [/items on the left/, ".pq-left"], [/items on the right/, ".pq-right"],
+    [/correct option|which option is correct/, ".pq-correct"], [/answer for the blank/, ".pq-accept"],
+    [/options?\b/, ".pq-opt"], [/marks/, ".pq-marks"]].find(([re]) => re.test(m));
+  let f = pick && (pick[1] === ".pq-match" ? [...fs.querySelectorAll(".pq-match")].find((s) => s.value === "") || fs.querySelector(".pq-match")
+    : fs.querySelector(pick[1]));
+  (f || fs.querySelector(".pq-text") || fs).focus();
 }
 async function fromText(kind) {
   const text = $(kind === "paste" ? "ppastetext" : "ptext").value;

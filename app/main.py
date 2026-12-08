@@ -329,7 +329,7 @@ def load_paper(paper_id: str) -> dict:
     return d
 
 
-ANSWER_KEYS = ("accept", "correct", "model_answer")
+ANSWER_KEYS = ("accept", "correct", "model_answer", "key_terms")  # key words are the teacher's marking guide
 
 
 def public_paper(d: dict) -> dict:
@@ -339,8 +339,6 @@ def public_paper(d: dict) -> dict:
     out["questions"] = []
     for q in d["questions"]:
         q = {k: v for k, v in q.items() if k not in ANSWER_KEYS}
-        if q.get("type") == "blank":
-            q.pop("key_terms", None)  # a blank's key terms are its answers
         out["questions"].append(q)
     return out
 

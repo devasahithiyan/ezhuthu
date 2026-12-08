@@ -8,14 +8,14 @@
 </head>
 <body class="join">
   <main class="join-box">
-    <h1>எழுத்து <span>Join an exam · தேர்வில் சேர</span></h1>
+    <h1><span lang="ta">எழுத்து</span> <span>Join an exam · <span lang="ta">தேர்வில் சேர</span></span></h1>
     <p class="hint">For the invigilator: type the student's exam code from the teacher's list, then hand the laptop to the student.
-      · கண்காணிப்பாளர்: மாணவரின் தேர்வுக் குறியீட்டை உள்ளிடுங்கள்.</p>
+      · <span lang="ta">கண்காணிப்பாளர்: மாணவரின் தேர்வுக் குறியீட்டை உள்ளிடுங்கள்.</span></p>
     <form id="join-form">
-      <label for="code">Exam code · தேர்வுக் குறியீடு</label>
+      <label for="code">Exam code · <span lang="ta">தேர்வுக் குறியீடு</span></label>
       <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"
              placeholder="K7PQ-2MXD" aria-describedby="join-msg" autofocus>
-      <button class="primary" type="submit">Join · சேர்</button>
+      <button class="primary" type="submit" id="join-btn">Join · <span lang="ta">சேர்</span></button>
     </form>
     <p id="join-msg" role="alert"></p>
   </main>
@@ -23,21 +23,28 @@
     document.getElementById("join-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const msg = document.getElementById("join-msg");
+      const btn = document.getElementById("join-btn");
+      if (btn.disabled) return;  // one request per press: a double Enter must not report "used already"
+      btn.disabled = true;
       msg.textContent = "";
+      let opened = false;
       try {
         const r = await fetch("/api/join", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code: document.getElementById("code").value }) });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+        if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : r.status === 422 ? "That is not an exam code: type the 8 letters and numbers, e.g. K7PQ-2MXD." : `Could not join (error ${r.status}).`);
         // this laptop is the student's now: no teacher PIN may stay on it
         document.cookie = "ezpin=; Max-Age=0; path=/; SameSite=Strict";
         try { sessionStorage.removeItem("ezhuthu-pin"); } catch (_) { /* private mode */ }
         // say whose paper this is, so a code typed on the wrong student's laptop is noticed at once
         msg.textContent = `Exam of ${d.student || "this student"}. Opening… · ${d.student || ""} தேர்வு திறக்கிறது…`;
+        opened = true;
         setTimeout(() => { location.href = `/?session=${d.id}&k=${encodeURIComponent(d.token)}`; }, 2500);
       } catch (e) {
-        msg.textContent = e.message;
+        msg.textContent = e.message === "Failed to fetch" ? "No connection to the teacher's computer. Check the Wi-Fi and try again." : e.message;
         document.getElementById("code").focus();
+      } finally {
+        if (!opened) btn.disabled = false;
       }
     });
   </script>

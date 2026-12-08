@@ -59,7 +59,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - Print or save the paper as PDF; a list of all papers with status and objective score, a search by student, delete, and a one-click backup (ZIP) of every paper.
 - **A whole class at once:** save a class list (one student per line), then start the exam for everyone; each student gets a one-time exam code. On each laptop the invigilator opens `/join` and types the code; a lost tab or broken laptop gets a new code for the same answer paper. (The other laptops reach this computer over the school Wi-Fi: `docker compose up` already listens on the network; the teacher page shows the address.)
 - **A teacher PIN** set on first use; five wrong tries lock it for five minutes.
-- **Make a question paper three ways:** type it in a simple form, paste a paper you already have (from Word or a PDF; numbered questions, options and marks are picked up, and the form lists what is still missing), or dictate it by voice. Fill-in-the-blank, choose-the-answer, short and long questions with their marks, answers and key words, in Tamil or English. "Check the paper" lists every question as students will get it before saving; papers can be edited or deleted later, and exams already taken keep the version they were taken on.
+- **Make a question paper three ways:** type it in a simple form, paste a paper you already have (from Word or a PDF; numbered questions, options and marks are picked up, and the form lists what is still missing), or dictate it by voice. Fill-in-the-blank, choose-the-answer, match-the-following, short and long questions with their marks, answers and key words, in Tamil or English. "Check the paper" lists every question as students will get it before saving; papers can be edited or deleted later, and exams already taken keep the version they were taken on.
 
 **For whoever runs it**
 - One command, no keys: `docker compose up`. Optional free Groq key to understand any wording.
@@ -74,8 +74,8 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **864 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
-- **32 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
+- **875 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
+- **33 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Answer keys stay on the server:** the student's browser never receives correct options, accepted answers or model answers.
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".
 - **Optional AI:** with a free `GROQ_API_KEY`, any wording is understood ("can we move on?"); it never writes answer text, never submits, and answer content is never obeyed as a command. Without it, built-in rules cover the common phrasings. See `.env.example` for all optional keys, and the teacher PIN: set `TEACHER_PIN`, or let the first teacher create one on the teacher page. Until a PIN exists the teacher side is locked (a public demo can set `DEMO_OPEN=1` to leave it open).

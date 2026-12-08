@@ -1216,12 +1216,80 @@ def test_paste_reads_a_state_board_paper():
     from app.papers import import_pasted
     r = import_pasted(STATE_BOARD, "ta")
     qs = r["questions"]
-    assert [q["type"] for q in qs] == ["choose"] * 4 + ["blank", "blank", "short", "choose", "short", "short",
+    assert [q["type"] for q in qs] == ["choose"] * 4 + ["blank", "blank", "match", "choose", "short", "short",
                                                          "long", "choose"]
     assert qs[1]["options"][1] == "திருவள்ளுவர்" and qs[3]["options"] == ["one", "two", "three"]
     assert qs[7]["options"] == ["சரி", "தவறு"] and qs[11]["options"] == ["3", "4", "5", "6"]
     assert qs[9]["marks"] == 2 and qs[9]["text"] == "Define photosynthesis" and qs[10]["marks"] == 8
     assert "III" not in qs[5]["text"] and "IV" not in qs[6]["text"]
     joined = " ".join(r["notes"])
-    assert "12 questions" in joined and "match-the-following" in joined and "more than one blank" in joined
+    assert qs[6]["left"] == ["நூல்", "ஆசிரியர்"] and qs[6]["right"] == ["கம்பர்", "இராமாயணம்"]
+    assert "12 questions" in joined and "matching item" in joined and "more than one blank" in joined
     assert "any five" in joined
+
+
+# ---- match the following (round 33)
+def test_match_form_expands_to_choice_questions_and_round_trips():
+    from app.papers import build_paper_from_form, form_questions
+    item = {"type": "match", "text": "Match the authors", "marks": 1, "left": ["Kambar", "Valluvar"],
+            "right": ["Thirukkural", "Ramayanam", "Kuyil Pattu"], "correct": [1, 0]}
+    p = build_paper_from_form("T", None, [item, {"type": "short", "text": "Why?", "marks": 2}], "en")
+    qs = p["questions"]
+    assert [q["type"] for q in qs] == ["choose", "choose", "short"]
+    assert qs[0]["correct"] == 1 and qs[1]["correct"] == 0
+    assert "Kambar" in qs[0]["text_en"] and p["sections"][0]["title_en"].endswith("Match the following")
+    back = form_questions(p)
+    assert back[0]["type"] == "match" and back[0]["left"] == ["Kambar", "Valluvar"] and back[0]["correct"] == [1, 0]
+    assert back[0]["right"] == ["Thirukkural", "Ramayanam", "Kuyil Pattu"] and back[1]["type"] == "short"
+    assert build_paper_from_form("T", None, back, "en")["questions"] == qs
+
+
+@pytest.mark.parametrize("bad, msg", [
+    ({"left": ["a"], "right": ["x", "y"], "correct": [0]}, "2 to 6 items on the left"),
+    ({"left": ["a", "b", "c"], "right": ["x", "y"], "correct": [0, 1, 0]}, "3 to 6 items on the right"),
+    ({"left": ["a", "b"], "right": ["x", "y"], "correct": [0, None]}, "the matching item for “b”"),
+    ({"left": ["a", "b"], "right": ["x", "y"], "correct": [0, 0]}, "same match"),
+    ({"left": ["a", "b"], "right": ["x", "X"], "correct": [0, 1]}, "same"),
+    ({"left": ["a", "b"], "right": ["x", "y"], "correct": "01"}, "matching item for each"),
+    ({"left": ["a", "b"], "right": ["x", "y"], "correct": [0, 1], "marks": True}, "whole number"),
+])
+def test_match_form_errors(bad, msg):
+    from app.papers import build_paper_from_form, PaperError
+    with pytest.raises(PaperError, match=re.escape(msg)):
+        build_paper_from_form("T", None, [{"type": "match", **bad}], "en")
+
+
+def test_match_pasted_tamil_and_english():
+    from app.papers import import_pasted
+    ta = "III. பொருத்துக. 2 x 1 = 2\n7. பொருத்துக:\n1. நூல் - ஆ. கம்பர்\n2. ஆசிரியர் - அ. இராமாயணம்\nIV. சரியா தவறா எழுதுக.\n8. பூமி உருண்டை."
+    r = import_pasted(ta, "ta")
+    q = r["questions"][0]
+    assert q["type"] == "match" and q["left"] == ["நூல்", "ஆசிரியர்"] and q["right"] == ["இராமாயணம்", "கம்பர்"]
+    assert q["correct"] == [None, None] and q["marks"] == 1
+    assert any("matching item" in n for n in r["notes"]) and r["questions"][1]["type"] == "choose"
+    en = ("5. Match the following:\n1. Kambar - (a) Thirukkural\n2. Valluvar - (b) Ramayanam\n"
+          "Ans: 1-b, 2-a\n6. What is a noun? (2)")
+    r = import_pasted(en, "en")
+    assert r["questions"][0]["correct"] == [1, 0] and r["questions"][1]["type"] == "short"
+    assert not any("matching" in n for n in r["notes"])
+
+
+def test_round33_paste_inline_answers_numbering_and_limit():
+    from app.papers import import_pasted
+    r = import_pasted("Q1) What is 2+2? a) 3 b) 4 c) 5 Ans: b\nQ2) Capital of India? Ans: Delhi", "en")
+    q1, q2 = r["questions"]
+    assert q1["options"] == ["3", "4", "5"] and q1["correct"] == 1
+    assert "Delhi" not in q2["text"] and q2["model_answer"] == "Delhi"
+    q = import_pasted("Q.6 What is a noun? Ans: a naming word (2)", "en")["questions"][0]
+    assert (q["text"], q["marks"], q["model_answer"]) == ("What is a noun?", 2, "a naming word")
+    r = import_pasted("1. நீரின் வாய்பாடு? (அ) H2O (ஆ) CO2 விடை: அ", "ta")
+    assert r["questions"][0]["correct"] == 0 and "விடை" not in r["questions"][0]["text"]
+    r = import_pasted("1 What is the capital?\n2: Name a river.\n(3) Define mass.\nQuestion 4. Define atom.\n"
+                      "Q.5 Define ion.\nQ. No. 6) Why?\nகேள்வி 7 ஏன்?", "en")
+    assert [q["text"] for q in r["questions"]] == ["What is the capital?", "Name a river.", "Define mass.",
+                                                   "Define atom.", "Define ion.", "Why?", "ஏன்?"]
+    r = import_pasted("\n".join(f"{i}. Define thing {i}." for i in range(1, 71)), "en")
+    assert len(r["questions"]) == 60 and "only the first 60" in r["notes"][1]
+    # a continuation line that starts with a number is not a question
+    r = import_pasted("1. Explain the water cycle\n2 marks are for the diagram", "en")
+    assert len(r["questions"]) == 1
