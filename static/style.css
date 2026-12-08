@@ -357,3 +357,9 @@ body.join { display: block; }
 .join-box button.primary { font-size: 1.3rem; padding: .6rem 1.4rem; }
 .join-box .hint { max-width: 34rem; }
 .linkish { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; font: inherit; cursor: pointer; text-align: left; }
+
+/* printed question paper (teacher page → Print) */
+body.print-paper .qp-key { margin: 6px 0 0; padding: 4px 10px; background: #e9f4ef; border-radius: 4px; font-size: .92rem; }
+body.print-paper .key-warn { color: #8a1c1c; font-weight: 600; }
+body.print-paper table.match { border-collapse: collapse; margin: 4px 0; }
+body.print-paper table.match td { padding: 3px 28px 3px 0; vertical-align: top; }

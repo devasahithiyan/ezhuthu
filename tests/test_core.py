@@ -1383,3 +1383,9 @@ def test_options_said_another_way():
     assert resolve_choice("நூறு டிகிரி", o) == 1 and resolve_choice("நூறு", o) == 1 and resolve_choice("100", o) == 1
     assert resolve_choice("ட்ரூ", ["True", "False"]) == 0 and resolve_choice("ஃபால்ஸ்", ["True", "False"]) == 1
     assert resolve_choice("4", ["3", "4", "5", "6"]) == 1 and resolve_choice("B", o) == 1
+
+
+@pytest.mark.parametrize("said,opts,want", [("ட்ரூ", ["சரி", "தவறு"], 0), ("true", ["சரி", "தவறு"], 0), ("ஃபால்ஸ்", ["சரி", "தவறு"], 1),
+                                            ("கரெக்ட்", ["சரி", "தவறு"], 0), ("தவறு", ["சரி", "தவறு"], 1), ("false", ["True", "False"], 1)])
+def test_round37_true_false_said_either_way(said, opts, want):
+    assert resolve_choice(said, opts) == want

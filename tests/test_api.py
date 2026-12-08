@@ -930,3 +930,132 @@ def test_round35_absent_students_are_listed_and_damaged_lines_skipped(client):
     utts = m.load_utterances(ses["id"])
     assert any(u["raw"] == "Oxygen." for u in utts.values())
     assert c.post("/api/session", json={**body, "finished": True}, headers=h).status_code == 200
+
+
+# ---------------------------------------------------------------- round 37 features
+def _age(m, sid, secs):
+    """Move the exam's start (and any pause) secs into the past."""
+    cfg = m.read_json(m.session_dir(sid) / "setup.json")
+    cfg["started_server"] -= secs
+    if cfg.get("paused_at"):
+        cfg["paused_at"] -= secs
+    cfg["pauses"] = [[a - secs, b - secs] for a, b in cfg.get("pauses", [])]
+    m.write_json(m.session_dir(sid) / "setup.json", cfg)
+
+
+def test_pause_stops_the_clock_and_blocks_writes(client):
+    c, m = client
+    sid, h = setup(c, mode="exam")
+    save(c, sid, h, blank(), [{"type": "start", "q": 0}])
+    left0 = c.get(f"/api/session/{sid}/clock", headers=h).json()["seconds_left"]
+    r = c.post(f"/api/session/{sid}/pause")
+    assert r.status_code == 200 and r.json()["paused"]
+    assert c.post("/api/clean", json={"text": "words while paused", "session_id": sid}, headers=h).status_code == 423
+    assert save(c, sid, h, blank(), [{"type": "start", "q": 0}]).status_code == 423
+    _age(m, sid, 600)  # ten minutes pass while paused: no time is used
+    clock = c.get(f"/api/session/{sid}/clock", headers=h).json()
+    assert clock["paused"] and abs(clock["seconds_left"] - left0) <= 2
+    assert [r for r in c.get("/api/sessions").json() if r["id"] == sid][0]["paused"]
+    r = c.post(f"/api/session/{sid}/resume")
+    assert r.status_code == 200 and not r.json()["paused"] and abs(r.json()["seconds_left"] - left0) <= 2
+    u = say(c, sid, h, "இடைநிறுத்தத்திற்குப் பின் சொன்னது")
+    ans = blank()
+    ans[0] = u["sentences"]
+    r = save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 0, "u": u["uid"]}], finished=True)
+    assert r.status_code == 200 and r.json()["integrity"]["ok"]  # the audit still passes across a pause
+    sheet = c.get(f"/sheet/{sid}").text
+    assert "paused this exam once" in sheet and "no time was lost" in sheet
+
+
+def test_a_paused_exam_is_never_auto_submitted(client):
+    c, m = client
+    sid, h = setup(c, mode="exam")
+    save(c, sid, h, blank(), [{"type": "start", "q": 0}])
+    c.post(f"/api/session/{sid}/pause")
+    cfg = m.read_json(m.session_dir(sid) / "setup.json")
+    _age(m, sid, cfg["minutes"] * 60 + m.GRACE_S + 60)  # longer than the whole exam, all of it paused
+    row = [r for r in c.get("/api/sessions").json() if r["id"] == sid][0]
+    assert not row["finished"]
+    assert c.post(f"/api/session/{sid}/resume").json()["seconds_left"] > 0
+
+
+def test_pause_is_only_for_a_running_timed_exam(client):
+    c, _ = client
+    sid, h = setup(c)  # practice
+    assert c.post(f"/api/session/{sid}/pause").status_code == 409
+    sid, h = setup(c, mode="exam")
+    assert c.post(f"/api/session/{sid}/pause").status_code == 409  # not started yet
+    save(c, sid, h, blank(), [{"type": "start", "q": 0}], finished=True)
+    assert c.post(f"/api/session/{sid}/pause").status_code == 409  # already submitted
+    assert c.post("/api/session/zzzz/pause").status_code in (400, 404)
+
+
+def test_exam_screen_record_only_goes_up(client):
+    c, _ = client
+    sid, h = setup(c, mode="exam")
+    save(c, sid, h, blank(), [{"type": "start", "q": 0}])
+    assert c.post(f"/api/session/{sid}/focus", json={"left": 0, "seconds": 0}).status_code == 403
+    assert c.post(f"/api/session/{sid}/focus", json={"left": 0, "seconds": 0}, headers=h).status_code == 200
+    assert "stayed on screen the whole time" in c.get(f"/sheet/{sid}").text
+    c.post(f"/api/session/{sid}/focus", json={"left": 3, "seconds": 41}, headers=h)
+    r = c.post(f"/api/session/{sid}/focus", json={"left": 1, "seconds": 5}, headers=h)  # a reset tab cannot lower it
+    assert r.json() == {"left": 3, "seconds": 41}
+    assert "another window or tab 3 times (about 41 seconds in all)" in c.get(f"/sheet/{sid}").text
+    assert [r for r in c.get("/api/sessions").json() if r["id"] == sid][0]["left_screen"] == 3
+    assert c.get(f"/api/session/{sid}", headers=h).json()["away"]["left"] == 3
+
+
+def test_no_screen_claim_without_a_report(client):
+    c, _ = client
+    sid, h = setup(c, mode="exam")
+    save(c, sid, h, blank(), [{"type": "start", "q": 0}])
+    assert "Exam screen" not in c.get(f"/sheet/{sid}").text  # never claim "stayed on screen" without data
+
+
+def test_sample_paper_can_be_copied_but_not_changed(client):
+    c, _ = client
+    d = c.get("/api/papers/class10_science/source").json()
+    assert d["sample"] and len(d["questions"]) == 4
+    r = c.post("/api/papers", json={"title": "Copy of " + d["title"], "minutes": d["minutes"], "lang": d["lang"],
+                                    "questions": d["questions"]})
+    assert r.status_code == 200 and r.json()["id"] != "class10_science"
+    assert c.delete("/api/papers/class10_science").status_code == 404
+    assert c.post("/api/papers", json={"title": "x", "minutes": 5, "lang": "ta", "questions": d["questions"],
+                                       "replace": "class10_science"}).status_code == 404
+
+
+def test_printed_paper_hides_answers_unless_asked(client):
+    c, _ = client
+    plain = c.get("/paper/class10_science/print?lang=en")
+    assert plain.status_code == 200 and "Ohm" in plain.text and "Section A" in plain.text
+    assert "Answer:" not in plain.text and "oxygen" not in plain.text and "for teachers only" not in plain.text
+    keyed = c.get("/paper/class10_science/print?lang=en&answers=1").text
+    assert "Answer: oxygen / " in keyed and "a) acid" in keyed and "for teachers only" in keyed
+    assert c.get("/paper/no_such/print").status_code == 404
+
+
+def test_a_sample_in_both_languages_is_copied_in_the_one_asked_for(client):
+    c, _ = client
+    d = c.get("/api/papers/class10_science/source?lang=en").json()
+    assert d["lang"] == "en" and d["title"].startswith("Class 10") and "Ohm" in d["questions"][2]["text"]
+
+
+@pytest.mark.parametrize("said,lang,want", [("acid", "ta", 0), ("base", "ta", 1), ("அமிலம்", "en", 0),
+                                             ("அமிலம்", "ta", 0), ("B", "ta", 1)])
+def test_an_option_said_in_the_other_language_counts(client, said, lang, want):
+    c, _ = client
+    r = c.post("/api/intent", json={"text": said, "state": "answer", "qtype": "choose", "lang": lang,
+                                    "options": ["அமிலம்", "காரம்", "உப்பு", "நீர்"] if lang == "ta" else ["acid", "base", "salt", "water"],
+                                    "alt_options": ["acid", "base", "salt", "water"] if lang == "ta" else ["அமிலம்", "காரம்", "உப்பு", "நீர்"]})
+    assert r.json()["choice"] == want
+
+
+def test_other_language_option_is_marked_right_on_the_sheet(client):
+    c, _ = client
+    r = c.post("/api/setup", json={"paper_id": "class10_science", "mode": "practice", "lang": "ta"})
+    sid, h = r.json()["id"], {"X-Session-Token": r.json()["token"]}
+    u = say(c, sid, h, "acid")
+    ans = blank()
+    ans[1] = u["sentences"]
+    save(c, sid, h, ans, [{"type": "start", "q": 0}, {"type": "dictate", "q": 1, "u": u["uid"]}], finished=True)
+    assert c.get(f"/api/session/{sid}", headers=h).json()["choices"] == {"1": 0}

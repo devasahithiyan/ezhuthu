@@ -77,6 +77,11 @@ function saveFlags() {
 const qText = (q) => (S.lang === "en" ? q.text_en || q.text_ta : q.text_ta || q.text_en) || "";
 const qType = (q) => (q && q.type) || "short";
 const optTexts = (q) => ((q && q.options) || []).map((o) => (S.lang === "en" ? o.en : o.ta));
+// the same options in the other language, when the paper has them all: "acid" on a Tamil paper
+const altOptTexts = (q) => {
+  const alt = ((q && q.options) || []).map((o) => (S.lang === "en" ? o.ta : o.en) || "");
+  return alt.length && alt.every(Boolean) ? alt : [];
+};
 const oneAnswer = (q) => ["choose", "blank"].includes(qType(q)); // a new answer replaces the old one
 const spoken = (line) => (S.lang === "en" ? line.en : line.ta) || line.en || line.ta || "";
 
@@ -418,6 +423,11 @@ async function saveNow(finished) {
       if (S.state !== "finished") await showFinished(null);
       return null;
     }
+    if (e.status === 423) { // paused by the teacher: the local copy is kept and saved on resume
+      S.unsaved = true;
+      if (!S.paused) setPaused(true);
+      return null;
+    }
     cue("error"); await say(P.saveError);
     return null;
   }
@@ -426,6 +436,7 @@ async function saveNow(finished) {
 // ---------------------------------------------------------------- hold-to-talk (Chrome / Wispr API)
 async function startListening() {
   if (!S.ready || S.listening || S.busy || S.state === "finished") return;
+  if (S.paused) { say(P.stillPaused); return; }
   hush();
   S.listening = true;
   document.body.classList.add("listening");
@@ -597,6 +608,7 @@ async function takeUtterance() {
     if (cut.removed) { text = cut.kept; removed = removed ? `${removed} … ${cut.removed}` : cut.removed; S.warnText = null; }
   }
   if (!text) return say(P.echoRemoved(removed));
+  if (S.paused) return say(P.stillPaused);
   cue("received");
   S.busy = true;
   $("busy").hidden = false;
@@ -695,6 +707,7 @@ function stripLeadingEcho(text, appSpeech, minRun = 4, own = []) {
 async function handle(text) {
   S.lastText = text;
   $("heard").textContent = text || "—";
+  if (S.paused) return say(P.stillPaused); // nothing is written while the teacher has paused the exam
   if (!text || !text.trim()) {
     cue("error"); await say(P.notHeard);
     return;
@@ -704,6 +717,7 @@ async function handle(text) {
     await (handlers[S.state] || (() => {}))(text);
   } catch (e) {
     console.error(e);
+    if (e.status === 423) { setPaused(true); return; }
     await say(e.status === 409 ? P.closed : P.connection);
   }
 }
@@ -713,7 +727,7 @@ async function intentOf(text) {
   const q = S.paper ? S.paper.questions[S.q] : null;
   const r = await api("/api/intent", {
     text, state: S.state === "practice" ? "answer" : S.state, action, question: q ? qText(q) : "", lang: S.lang,
-    qtype: qType(q), options: optTexts(q),
+    qtype: qType(q), options: optTexts(q), alt_options: altOptTexts(q),
     session_id: S.sid || null, qi: S.q, // the server knows the blank's expected words; the browser never gets them
     pending: S.state === "confirm" && S.pendingLine ? spoken(S.pendingLine) : "",
   });
@@ -750,6 +764,7 @@ async function startExam() {
   setState("answer");
   render();
   await save();
+  reportScreen();
   try { // align with the server's clock, which is the one that counts
     const ses = await api(`/api/session/${S.sid}`);
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) S.deadline = Date.now() + ses.seconds_left * 1000;
@@ -841,7 +856,7 @@ async function refreshChoice() {
   if (!S.answers[S.q].length) return;
   try {
     const r = await api("/api/intent", { text: S.answers[S.q].join(" "), state: "answer", qtype: "choose",
-      options: optTexts(q), lang: S.lang });
+      options: optTexts(q), alt_options: altOptTexts(q), lang: S.lang });
     if (r.choice !== null && r.choice !== undefined) S.choices[S.q] = r.choice;
   } catch (_) { /* the sheet works it out on the server anyway */ }
 }
@@ -1208,9 +1223,74 @@ async function showFinished(r) {
   await say(P.finished(words, r ? r.integrity.ok : true));
 }
 
+// ---------------------------------------------------------------- exam screen record
+// An invigilator would notice a student switching to another window. During a timed exam the tab
+// notes each time the page is hidden or another app comes to the front (2 seconds or more), and
+// the teacher reads the count on the answer paper. It is information, never an accusation:
+// the student is not told off, and moving focus inside the page does not count.
+const away = { left: 0, seconds: 0, since: 0 };
+function tracking() { return S.sid && S.mode === "exam" && !S.paused && !["welcome", "finished"].includes(S.state); }
+function leftScreen() { if (tracking() && !away.since) away.since = Date.now(); }
+function backOnScreen() {
+  if (!away.since) return;
+  const secs = (Date.now() - away.since) / 1000;
+  away.since = 0;
+  if (secs < 2) return; // a screen reader or the Wispr pop-up taking focus for a moment
+  away.left++;
+  away.seconds += secs;
+  reportScreen();
+}
+function reportScreen() {
+  if (!S.sid || S.mode !== "exam") return;
+  api(`/api/session/${S.sid}/focus`, { left: away.left, seconds: Math.round(away.seconds * 10) / 10 }, 8000, true)
+    .catch(() => {}); // sent again with the next change
+  try { localStorage.setItem(`ezhuthu:${S.sid}:away`, JSON.stringify({ left: away.left, seconds: away.seconds })); } catch (_) { /* off */ }
+}
+document.addEventListener("visibilitychange", () => (document.hidden ? leftScreen() : backOnScreen()));
+window.addEventListener("blur", () => setTimeout(() => { if (!document.hasFocus()) leftScreen(); }, 0));
+window.addEventListener("focus", backOnScreen);
+
+// ---------------------------------------------------------------- pause (by the teacher)
+// The invigilator can stop the clock (a student is unwell, a power cut, a fire drill). The tab
+// checks the server's clock every few seconds; while paused it accepts nothing and the timer
+// stands still, and when the exam starts again the student hears the time left and where they are.
+function setPaused(on, secondsLeft) {
+  if (on === S.paused) return;
+  S.paused = on;
+  document.body.classList.toggle("paused", on);
+  $("paused-note").hidden = !on;
+  if (on) {
+    S.frozenLeft = Math.max(0, S.deadline - Date.now());
+    hush();
+    cue("warn");
+    say(P.paused);
+    return;
+  }
+  if (secondsLeft !== null && secondsLeft !== undefined) S.deadline = Date.now() + secondsLeft * 1000;
+  cue("warn");
+  say(P.resumed(Math.max(1, Math.ceil((S.deadline - Date.now()) / 60_000)), S.q + 1));
+  if (S.unsaved) { S.unsaved = false; save(); }
+}
+setInterval(async () => {
+  if (!S.sid || !S.minutes || S.mode !== "exam" || S.state === "finished" || S.state === "welcome") return;
+  try {
+    const c = await api(`/api/session/${S.sid}/clock`, undefined, 4000, true);
+    if (c.finished) return;
+    if (c.paused) { setPaused(true); return; }
+    if (S.paused) setPaused(false, c.seconds_left);
+    else if (c.seconds_left !== null && Math.abs(S.deadline - Date.now() - c.seconds_left * 1000) > 3000) {
+      S.deadline = Date.now() + c.seconds_left * 1000; // the server's clock is the one that counts
+    }
+  } catch (_) { /* a missed check is retried in 5 seconds */ }
+}, 5000);
+
 // ---------------------------------------------------------------- timer
 setInterval(async () => {
   if (!S.deadline || S.state === "finished" || S.state === "welcome") return;
+  if (S.paused) { // the clock stands still: keep the same time showing
+    S.deadline = Date.now() + (S.frozenLeft || 0);
+    return;
+  }
   const left = S.deadline - Date.now();
   $("timer").textContent = left > 0
     ? `${Math.floor(left / 60000)}:${String(Math.floor((left % 60000) / 1000)).padStart(2, "0")}`
@@ -1544,6 +1624,7 @@ async function boot() {
     }
   } catch (_) { /* storage off or corrupt: use the server copy */ }
   S.resumed = S.events.some((e) => e.type === "start");
+  if (ses.away) { away.left = ses.away.left; away.seconds = ses.away.seconds; } // carry on counting after a reload
   if (S.resumed) {
     S.q = Math.min(ses.q || 0, S.paper.questions.length - 1);
     if (ses.seconds_left !== null && ses.seconds_left !== undefined) {

@@ -261,10 +261,10 @@ function paperCard(p) {
   const langs = (p.langs || ["ta"]).map((l) => (l === "en" ? "English" : "Tamil")).join(" and ");
   const use = el("button", { type: "button", class: "btn small", onclick: () => { fillPaperSelect(p.id); showTab("exam"); $("paper").focus(); } }, "Use for an exam");
   const actions = [use];
-  if (p.by_teacher) {
-    actions.unshift(el("button", { type: "button", class: "btn small", onclick: () => openEditor(p.id) }, "Edit"));
-    actions.push(el("button", { type: "button", class: "link danger", onclick: () => deletePaper(p.id, p.title) }, "Delete"));
-  }
+  if (p.by_teacher) actions.unshift(el("button", { type: "button", class: "btn small", onclick: () => openEditor(p.id) }, "Edit"));
+  if (cfg.paper_builder) actions.push(el("button", { type: "button", class: "btn small", "aria-label": `Make a copy of ${p.title} to change`, onclick: () => openEditor(p.id, true) }, "Make a copy"));
+  actions.push(el("button", { type: "button", class: "btn small", "aria-label": `Print ${p.title}`, onclick: () => printPaper(p) }, "Print"));
+  if (p.by_teacher) actions.push(el("button", { type: "button", class: "link danger", onclick: () => deletePaper(p.id, p.title) }, "Delete"));
   return el("article", { class: "paper-card" },
     el("h3", {}, p.title),
     el("div", { class: "facts" }, el("span", {}, `${p.items ?? p.questions} question${(p.items ?? p.questions) === 1 ? "" : "s"}`),
@@ -286,6 +286,24 @@ async function loadPapers(keep) {
   ml.length = 1;
   for (const p of papers) ml.append(el("option", { value: p.id }, `${p.title} (a column for each question)`));
   ml.value = [...ml.options].some((o) => o.value === k) ? k : "";
+}
+async function printPaper(p) {
+  const langs = p.langs || ["ta"];
+  const lang = el("select", { id: "print-lang", "aria-label": "Language" },
+    ...langs.map((l) => el("option", { value: l }, l === "en" ? "English" : "Tamil")));
+  if (langs.includes(radio("lang"))) lang.value = radio("lang");
+  const key = el("input", { type: "checkbox", id: "print-key" });
+  const ok = await dialog({
+    title: `Print “${p.title}”`,
+    body: [
+      "Opens the question paper ready to print, for the invigilator to follow along or for the school's file.",
+      langs.length > 1 ? el("label", { class: "field-inline" }, "Language ", lang) : null,
+      el("label", { class: "check" }, key, " Include the answers (only for teachers: keep this copy away from students)"),
+    ].filter(Boolean),
+    ok: "Open to print", cancel: "Cancel",
+  });
+  if (!ok) return;
+  window.open(`/paper/${encodeURIComponent(p.id)}/print?lang=${lang.value || langs[0]}${key.checked ? "&answers=1" : ""}`, "_blank", "noopener");
 }
 async function deletePaper(id, title) {
   if (!await confirmDo(`Delete “${title}”?`, "Students who already took this paper keep their answer papers.", "Delete paper")) return false;
@@ -542,8 +560,8 @@ function problem(e) {
   if (onQ) focusQuestionIn(e.message);
 }
 
-async function openEditor(id) {
-  editingId = id || null;
+async function openEditor(id, copy = false) {
+  editingId = copy ? null : id || null;
   dirty = false;
   clearQuestionErrors();
   notice("");
@@ -551,18 +569,21 @@ async function openEditor(id) {
   $("paste-body").hidden = true;
   $("paste-toggle").setAttribute("aria-expanded", "false");
   $("ppastetext").value = "";
-  $("pdelete").hidden = !id;
-  $("editor-h").textContent = id ? "Edit question paper" : "New question paper";
+  $("pdelete").hidden = !id || copy;
+  $("editor-h").textContent = copy ? "Copy of a question paper" : id ? "Edit question paper" : "New question paper";
   if (!id) {
     $("ptitle").value = $("pminutes").value = "";
     setRadio("plang", radio("lang") || "ta");
     PQ = [blankQ("blank")];
   } else {
     try {
-      const d = await api(`/api/papers/${id}/source`);
-      $("ptitle").value = d.title; $("pminutes").value = d.minutes || ""; setRadio("plang", d.lang);
+      const d = await api(`/api/papers/${id}/source` + (copy ? `?lang=${radio("lang") || "ta"}` : ""));
+      $("ptitle").value = copy ? `Copy of ${d.title}`.slice(0, 120) : d.title;
+      $("pminutes").value = d.minutes || ""; setRadio("plang", d.lang);
       PQ = d.questions || [];
-      notice("Students who already took this paper keep the old version. Your changes apply to new exams.");
+      notice(copy ? "This is your own copy. Change what you like and press Save; the original paper stays as it was."
+        : "Students who already took this paper keep the old version. Your changes apply to new exams.");
+      if (copy) dirty = true;
     } catch (e) { return toast("Could not open the paper. " + e.message, true); }
   }
   drawForm();
@@ -627,6 +648,7 @@ const fmtT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-di
 function rowStatus(r) {
   if (r.integrity === undefined) return ["Not started", "idle"];
   if (!r.integrity) return ["Needs checking", "bad"];
+  if (!r.finished && r.paused) return ["Paused", "paused"];
   if (!r.finished) return ["Still writing", "writing"];
   if (r.to_mark) return [`${r.to_mark} answer${r.to_mark === 1 ? "" : "s"} to mark`, "mark"];
   return ["Marked", "done"];
@@ -663,6 +685,11 @@ async function loadSessions() {
     const [st, cls] = rowStatus(r);
     const acts = el("td", { class: "act" });
     if (r.integrity !== undefined) acts.append(el("a", { class: "btn small" + (r.finished ? " primary" : ""), href: `/sheet/${r.id}`, "aria-label": `Open the answer paper of ${who}` }, r.finished ? "Open" : "View"));
+    if (!r.finished && r.mode === "exam" && r.minutes && r.started) {
+      acts.append(r.paused
+        ? el("button", { type: "button", class: "btn small primary", "aria-label": `Start the clock again for ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, false)) }, "Resume")
+        : el("button", { type: "button", class: "btn small", "aria-label": `Pause the exam of ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, true)) }, "Pause"));
+    }
     if (!r.finished) acts.append(el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}`, onclick: () => newCode(r, who) }, "New code"));
     acts.append(el("button", { type: "button", class: "link danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
     tb.append(el("tr", {},
@@ -671,10 +698,23 @@ async function loadSessions() {
         el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}`)),
       el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
       el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),
-        r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null),
+        r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
+        r.left_screen ? el("div", { class: "sub", title: "How often another window or tab came in front of the exam. Details are on the answer paper." },
+          `Left the exam screen ${r.left_screen === 1 ? "once" : `${r.left_screen} times`}`) : null),
       el("td", { class: "c-marks" }, r.marks ? el("b", {}, el("span", { class: "m-only" }, "Marks: "), r.marks.replace("/", " / ")) : el("span", { class: "muted" }, "—")),
       acts));
   }
+}
+async function pauseExam(r, who, pause) {
+  if (pause && !await confirmDo(`Pause the exam of ${who}?`,
+    ["The clock stops and the student hears that the exam is paused. Nothing is lost and no time is used.",
+      "Press Resume when they are ready to go on."], "Pause the exam", false)) return;
+  try {
+    const c = await api(`/api/session/${r.id}/${pause ? "pause" : "resume"}`, {}, "POST");
+    const left = c.seconds_left != null ? ` ${Math.ceil(c.seconds_left / 60)} min left.` : "";
+    toast(pause ? `Paused the exam of ${who}. The clock has stopped.` : `${who} can write again.${left}`);
+  } catch (e) { toast((pause ? "Not paused. " : "Not resumed. ") + e.message, true); }
+  await loadSessions().catch(() => {});
 }
 async function newCode(r, who) {
   if (!await confirmDo(`New exam code for ${who}?`, "Use this when the student's laptop or browser tab was closed. The old code stops working; the answers so far are kept.", "Make a new code", false)) return;

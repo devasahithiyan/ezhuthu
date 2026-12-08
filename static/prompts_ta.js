@@ -403,6 +403,20 @@ export const P = {
         ? { important: true, ta: "இன்னும் ஒரு நிமிடம் மட்டுமே உள்ளது.", en: "Only 1 minute left." }
         : { important: true, ta: `இன்னும் ${secs} விநாடிகள் மட்டுமே உள்ளன.`, en: `Only ${secs} seconds left.` };
   },
+  paused: {
+    important: true,
+    ta: "உங்கள் ஆசிரியர் தேர்வை இடைநிறுத்தியுள்ளார். நேரம் நின்றுவிட்டது; உங்கள் நேரம் வீணாகாது. ஆசிரியர் மீண்டும் தொடங்கும் வரை காத்திருங்கள்.",
+    en: "Your teacher has paused the exam. The clock has stopped, so you lose no time. Please wait until your teacher starts it again.",
+  },
+  stillPaused: {
+    ta: "தேர்வு இன்னும் இடைநிறுத்தத்தில் உள்ளது. ஆசிரியர் மீண்டும் தொடங்கும் வரை காத்திருங்கள்.",
+    en: "The exam is still paused. Please wait for your teacher to start it again.",
+  },
+  resumed: (m, q) => ({
+    important: true,
+    ta: `தேர்வு மீண்டும் தொடங்கியது. இன்னும் ${m} நிமிடங்கள் உள்ளன. நீங்கள் கேள்வி ${q}-இல் இருக்கிறீர்கள்.`,
+    en: `The exam has started again. You have ${m} minutes left. You are on question ${q}.`,
+  }),
   timeUp: { ta: "நேரம் முடிந்தது. உங்கள் பதில்களைச் சமர்ப்பிக்கிறேன்.", en: "Time is up. Submitting your answers." },
   noTimer: { ta: "இந்தத் தேர்வுக்கு நேரக் கட்டுப்பாடு இல்லை.", en: "This paper has no time limit." },
   firstQuestion: { ta: "இதுதான் முதல் கேள்வி.", en: "This is the first question." },

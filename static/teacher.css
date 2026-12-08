@@ -262,6 +262,7 @@ table.results { width: 100%; border-collapse: collapse; }
 .pill.mark { background: var(--warn-soft); color: var(--warn); }
 .pill.bad { background: var(--bad-soft); color: var(--bad); }
 .pill.idle { background: #eeece6; color: var(--muted); }
+.pill.paused { background: #fdecd2; color: #8a4b00; }
 
 /* ---------- toast and dialog */
 .toast {
@@ -292,3 +293,9 @@ dialog .big-code { font: 700 2rem/1.3 ui-monospace, "SF Mono", Menlo, monospace;
 .results td.act > .link.danger { margin-left: 14px; }
 
 html { scrollbar-color: #c9c5ba transparent; }
+
+/* print dialog */
+#dlg-body label.check { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 0; cursor: pointer; }
+#dlg-body label.check input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+#dlg-body label.field-inline { display: flex; gap: 10px; align-items: center; margin: 12px 0 0; }
+#dlg-body label.field-inline select { min-height: 40px; padding: 4px 10px; border: 1px solid var(--line, #d6d3cb); border-radius: 8px; font: inherit; background: #fff; }

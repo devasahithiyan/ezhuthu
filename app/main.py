@@ -54,7 +54,7 @@ _load_local_env()
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
 from .papers import (PaperError, slugify, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
                      save_new_paper)
-from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, resolve_choice_any, option_texts, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -237,7 +237,7 @@ def choices_for(paper_: dict, answers: list, lang: str) -> dict:
     out = {}
     for i, q in enumerate(paper_["questions"]):
         if q.get("type") == "choose" and i < len(answers) and answers[i]:
-            k = resolve_choice(" ".join(answers[i]), [o.get(lang) or o.get("ta", "") for o in q.get("options", [])])
+            k = resolve_choice_any(" ".join(answers[i]), *option_texts(q, lang))
             if k is not None:
                 out[str(i)] = k
     return out
@@ -367,12 +367,17 @@ def create_paper(body: PaperIn):
 
 
 @app.get("/api/papers/{paper_id}/source")
-def paper_source(paper_id: str):
+def paper_source(paper_id: str, lang: Literal["ta", "en"] | None = None):
     """The dictated text of a paper built here, so the teacher can correct it."""
     _builder()
-    d = read_json(_teacher_paper(paper_id))
+    mine = re.fullmatch(r"[a-z0-9_-]{1,60}", paper_id or "") and (USER_PAPERS / f"{paper_id}.json").exists()
+    # a sample paper can be opened too, but only to make a copy: editing and deleting stay refused
+    d = read_json(_teacher_paper(paper_id) if mine else paper_path(paper_id))
+    if not mine and lang in paper_langs(d):  # a sample in both languages is copied in the one asked for
+        d["lang"] = lang
+        d["title"] = (d.get("title_en") or d["title"]) if lang == "en" else d["title"]
     return {"id": paper_id, "title": d["title"], "lang": d.get("lang", "ta"), "minutes": d.get("minutes"),
-            "text": d.get("source", ""), "questions": form_questions(d)}
+            "text": d.get("source", ""), "questions": form_questions(d), "sample": not mine}
 
 
 @app.delete("/api/papers/{paper_id}")
@@ -411,9 +416,17 @@ def authorised(sid: str, x_session_token: str | None) -> dict:
     return cfg
 
 
+def paused_seconds(cfg: dict, now: float | None = None) -> float:
+    """Time the teacher stopped the clock for: finished pauses, plus the one still running."""
+    total = sum(max(0.0, b - a) for a, b in cfg.get("pauses", []))
+    if cfg.get("paused_at"):
+        total += max(0.0, (now or time.time()) - cfg["paused_at"])
+    return total
+
+
 def deadline(cfg: dict):
     if cfg.get("minutes") and cfg.get("started_server"):
-        return cfg["started_server"] + cfg["minutes"] * 60
+        return cfg["started_server"] + cfg["minutes"] * 60 + paused_seconds(cfg)
     return None
 
 
@@ -422,7 +435,7 @@ def finalize_if_over(cfg: dict):
     tab was closed and never saved again."""
     dl = deadline(cfg)
     p = session_dir(cfg["id"]) / "session.json"
-    if dl and time.time() > dl + GRACE_S and p.exists():
+    if dl and not cfg.get("paused_at") and time.time() > dl + GRACE_S and p.exists():
         s = read_json(p)
         if not s.get("finished"):
             s.update(finished=dl, auto_submitted=True)
@@ -446,6 +459,8 @@ def ensure_writable(cfg: dict, start: bool = True):
     d = session_dir(cfg["id"])
     if (d / "session.json").exists() and read_json(d / "session.json").get("finished"):
         raise HTTPException(409, "exam already submitted")
+    if cfg.get("paused_at"):
+        raise HTTPException(423, "the exam is paused by the teacher")
     dl = deadline(cfg)
     if dl and time.time() > dl + GRACE_S:
         raise HTTPException(409, "time is over")
@@ -650,6 +665,43 @@ def new_code(sid: str):
     return {"code": f"{code[:4]}-{code[4:]}"}
 
 
+def _set_pause(sid: str, pause: bool) -> dict:
+    """The invigilator stops the exam clock (a student is unwell, a power cut, a fire drill) and
+    starts it again. While paused nothing can be written, and no time is lost."""
+    with LOCK:
+        cfg = load_setup(sid)
+        if cfg.get("mode") != "exam" or not cfg.get("minutes"):
+            raise HTTPException(409, "only a timed exam can be paused")
+        sp = session_dir(sid) / "session.json"
+        finalize_if_over(cfg)
+        if sp.exists() and read_json(sp).get("finished"):
+            raise HTTPException(409, "this exam was already submitted")
+        if not cfg.get("started_server"):
+            raise HTTPException(409, "this exam has not started yet, so its clock is not running")
+        now = time.time()
+        if pause and not cfg.get("paused_at"):
+            dl = deadline(cfg)
+            if dl and now > dl:
+                raise HTTPException(409, "this exam's time is already over")
+            cfg["paused_at"] = now
+        elif not pause and cfg.get("paused_at"):
+            cfg["pauses"] = cfg.get("pauses", []) + [[cfg["paused_at"], now]]
+            cfg.pop("paused_at")
+        write_json(session_dir(sid) / "setup.json", cfg)
+        dl = deadline(cfg)
+    return {"paused": bool(cfg.get("paused_at")), "seconds_left": max(0, round(dl - now)) if dl else None}
+
+
+@app.post("/api/session/{sid}/pause")
+def pause_exam(sid: str):
+    return _set_pause(sid, True)
+
+
+@app.post("/api/session/{sid}/resume")
+def resume_exam(sid: str):
+    return _set_pause(sid, False)
+
+
 @app.get("/join", response_class=HTMLResponse)
 def join_page():
     return _versioned("join.html")
@@ -667,12 +719,84 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
     out["paper"] = public_paper(exam_paper(sid))
     dl = deadline(cfg)
     out["seconds_left"] = max(0, round(dl - time.time())) if dl else None
+    out["paused"] = bool(cfg.get("paused_at"))
+    fp = session_dir(sid) / "focus.json"
+    if fp.exists():
+        out["away"] = read_json(fp)
     p = session_dir(sid) / "session.json"
     if p.exists():
         s = read_json(p)
         out.update({k: s[k] for k in ("answers", "events", "finished", "q") if k in s})
         if "answers" in s:
             out["choices"] = choices_for(exam_paper(sid), s["answers"], cfg.get("lang", "ta"))
+    return out
+
+
+@app.get("/api/session/{sid}/clock")
+def session_clock(sid: str, x_session_token: str | None = Header(None)):
+    """A light check the student's tab makes every few seconds during a timed exam: is the
+    exam paused by the teacher, and how much time is left on the server's clock."""
+    cfg = authorised(sid, x_session_token)
+    with LOCK:
+        finalize_if_over(cfg)
+    dl = deadline(cfg)
+    sp = session_dir(sid) / "session.json"
+    return {"paused": bool(cfg.get("paused_at")), "seconds_left": max(0, round(dl - time.time())) if dl else None,
+            "finished": bool(sp.exists() and read_json(sp).get("finished"))}
+
+
+class FocusIn(BaseModel):
+    left: int = Field(..., ge=0, le=100_000)
+    seconds: float = Field(..., ge=0, le=1_000_000)
+
+
+@app.post("/api/session/{sid}/focus")
+def exam_window(sid: str, body: FocusIn, x_session_token: str | None = Header(None)):
+    """How often the student's tab left the exam screen (another window or tab came to the
+    front), and for how long in all. An invigilator would see this; the teacher reads it on the
+    answer paper. Counts only ever go up, so a tab cannot wipe what it reported before."""
+    with LOCK:
+        authorised(sid, x_session_token)
+        sp = session_dir(sid) / "session.json"
+        if sp.exists() and read_json(sp).get("finished"):
+            raise HTTPException(409, "exam already submitted")
+        fp = session_dir(sid) / "focus.json"
+        old = read_json(fp) if fp.exists() else {"left": 0, "seconds": 0}
+        new = {"left": max(old["left"], body.left), "seconds": round(max(old["seconds"], body.seconds), 1)}
+        write_json(fp, new)
+    return new
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _span(secs: float) -> str:
+    secs = round(secs)
+    return _plural(secs, "second", "seconds") if secs < 90 else _plural(round(secs / 60), "minute", "minutes")
+
+
+def exam_record(sid: str) -> list:
+    """Plain lines for the answer paper: pauses by the teacher, and whether the student stayed on
+    the exam screen. Information for the teacher, not an accusation."""
+    cfg = load_setup(sid)
+    out = []
+    pauses = list(cfg.get("pauses", [])) + ([[cfg["paused_at"], time.time()]] if cfg.get("paused_at") else [])
+    if pauses:
+        n = len(pauses)
+        out.append(f"The teacher paused this exam {'once' if n == 1 else ('twice' if n == 2 else f'{n} times')} "
+                   f"({_span(paused_seconds(cfg))} in all). The clock was stopped, so no time was lost."
+                   + (" It is paused now." if cfg.get("paused_at") else ""))
+    fp = session_dir(sid) / "focus.json"
+    if cfg.get("mode") == "exam" and fp.exists():  # older papers and tabs that never reported: nothing said
+        f = read_json(fp)
+        if f["left"]:
+            out.append(f"Exam screen: the student's laptop showed another window or tab "
+                       f"{'once' if f['left'] == 1 else _plural(f['left'], 'time', 'times')} "
+                       f"(about {_span(f['seconds'])} in all). This can be innocent, such as a screen reader "
+                       f"or a pop-up, so ask the invigilator if it matters.")
+        else:
+            out.append("Exam screen: the exam stayed on screen the whole time.")
     return out
 
 
@@ -699,6 +823,10 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         if cfg["mode"] == "practice" and not (d / "session.json").exists():
             continue  # a practice tab that was opened but never used
         row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "input", "minutes", "student", "created")}
+        row["paused"] = bool(cfg.get("paused_at"))
+        if (d / "focus.json").exists():
+            row["left_screen"] = read_json(d / "focus.json")["left"]
+        row["started"] = bool(cfg.get("started_server"))
         if (d / "session.json").exists():
             s = read_json(d / "session.json")
             row.update({"finished": s.get("finished"), "integrity": s["integrity"]["ok"],
@@ -877,6 +1005,7 @@ class TextIn(BaseModel):
     lang: Literal["ta", "en"] = "ta"  # exam language
     qtype: Literal["blank", "choose", "short", "long"] = "short"  # the current question's type
     options: list[str] = Field(default_factory=list, max_length=6)  # its options, for "choose"
+    alt_options: list[str] = Field(default_factory=list, max_length=6)  # the same options in the other language, if any
     terms: list[str] = Field(default_factory=list, max_length=40)  # a blank's expected words and key terms
     session_id: str | None = Field(None, max_length=40)  # with qi: the server looks the blank's words up itself
     qi: int | None = Field(None, ge=0, le=100)
@@ -1032,12 +1161,12 @@ def intent(body: TextIn):
             if ti and ti["intent"] != "goto" and ti.get("n") is not None:
                 continue  # a number belongs to the answer, not to "next"
             if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and \
-                    resolve_choice(head, [o[:120] for o in body.options]) is not None:
+                    resolve_choice_any(head, [o[:120] for o in body.options], [o[:120] for o in body.alt_options]) is not None:
                 return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
                         "choice": None, "lead": head.rstrip(",")}
     choice = None
     if body.state == "answer" and body.qtype == "choose":
-        choice = resolve_choice(body.text, [o[:120] for o in body.options])
+        choice = resolve_choice_any(body.text, [o[:120] for o in body.options], [o[:120] for o in body.alt_options])
         if it is None and choice is not None:  # "B", "option B", "ஆ", "acid": the answer, at once
             return {"intent": None, "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": choice}
@@ -1257,9 +1386,9 @@ def render_text(paper_: dict, s: dict, utts: dict) -> str:
         lines.append(f"{i + 1}. {q_text(q, lang)} ({q['marks']}){mark_note}")
         ans = s["answers"][i]
         if q.get("type") == "choose":
-            opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
+            opts, alt = option_texts(q, lang)
             lines.append("   " + "   ".join(f"({option_letter(j, lang)}) {o}" for j, o in enumerate(opts)))
-            k = resolve_choice(" ".join(ans), opts) if ans else None
+            k = resolve_choice_any(" ".join(ans), opts, alt) if ans else None
             lines.append(f"   Answer: ({option_letter(k, lang)}) {opts[k]}   [said: {' '.join(ans)}]" if k is not None
                          else f"   Answer: {' '.join(ans)}" if ans else "   (no answer)")
         elif q.get("type") == "blank":
@@ -1442,8 +1571,8 @@ def sheet(sid: str, k: str | None = Query(None)):
                 fill = f'<span class="hw fill">{e(word)}</span>' if word else '<span class="gap"></span>'
                 body = f'<p class="qp-q">{re.sub(r"_{3,}", lambda _m: fill, qtext, count=1)}</p>'
             elif kind == "choose":
-                opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
-                k = resolve_choice(" ".join(ans), opts) if ans else None
+                opts, alt = option_texts(q, lang)
+                k = resolve_choice_any(" ".join(ans), opts, alt) if ans else None
                 lis = "".join(f'<li class="{"chosen" if k == j else ""}"><span class="let">({letters(j)})</span> {e(o)}</li>'
                               for j, o in enumerate(opts))
                 said = f' <span class="said">(said: “{e(" ".join(ans))}”)</span>' if ans else ""
@@ -1512,6 +1641,7 @@ def sheet(sid: str, k: str | None = Query(None)):
 {f'<p class="qp-meta total-line">Marks: <b id="give-total">{num(fm["total"])} / {fm["out_of"]}</b> <span id="give-left">{f"({fm['to_mark']} answer{'' if fm['to_mark'] == 1 else 's'} still to mark)" if fm["to_mark"] else ("(marked by the teacher)" if fm["teacher_marked"] else "")}</span></p>' if fm else ''}
 <p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>
 <section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{f'<ul>{probs}</ul>' if probs else ''}
+{''.join(f'<p class="exam-record">{e(x)}</p>' for x in exam_record(sid))}
 <p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
     'No voice recordings were kept for this exam (the microphone was off or not allowed), so please confirm with the student that these are their words.'}</p>
 <details class="no-print"><summary>Records (only if an exam official asks for them)</summary><p>{e(detail)}</p>
@@ -1557,6 +1687,81 @@ An empty box keeps the app's mark for blanks and choices.</span></div>
   document.querySelectorAll(".give-in").forEach((inp) => inp.addEventListener("change", () => save(inp)));
 })();
 </script>"""
+
+
+@app.get("/paper/{paper_id}/print", response_class=HTMLResponse)
+def print_paper(paper_id: str, lang: Literal["ta", "en"] = "ta", answers: int = Query(0, ge=0, le=1)):
+    """The question paper laid out for printing: for the invigilator to follow along, or for the
+    school's file. The answers are left out unless the teacher asks for them."""
+    paper_ = read_json(paper_path(paper_id))
+    langs = paper_langs(paper_) or [paper_.get("lang", "ta")]
+    if lang not in langs:
+        lang = langs[0]
+    e = html.escape
+    en = lang == "en"
+    letters = "abcdef" if en else "அஆஇஈஉஊ"
+    pick = lambda d, k="text": (d.get(f"{k}_{lang}") or d.get(f"{k}_ta") or d.get(f"{k}_en") or "")
+    opt = lambda o: o.get(lang) or o.get("ta") or o.get("en") or ""
+    secs = {x["id"]: x for x in paper_.get("sections", [])}
+    qs = paper_["questions"]
+    out, last_sec, i, n = [], None, 0, 0
+    while i < len(qs):
+        q = qs[i]
+        sec = q.get("section")
+        if sec and sec != last_sec and sec in secs:
+            out.append(f'<h2 class="qp-sec">{e(pick(secs[sec], "title"))}</h2>')
+        last_sec = sec
+        n += 1
+        key = []
+        m = q.get("match")
+        if isinstance(m, dict):  # one "match the following" block: its pairs are stored one per question
+            group = [q]
+            while i + 1 < len(qs) and isinstance(qs[i + 1].get("match"), dict) and qs[i + 1]["match"].get("group") == m.get("group"):
+                i += 1
+                group.append(qs[i])
+            right = q.get("options", [])
+            rows = "".join(f'<tr><td>{k + 1}. {e(g["match"].get("left", ""))}</td>'
+                           f'<td>{e(letters[k]) if k < len(letters) else ""}) {e(opt(right[k])) if k < len(right) else ""}</td></tr>'
+                           for k, g in enumerate(group))
+            body = f'<p class="qp-q">{e(m.get("text") or ("Match the following" if en else "பொருத்துக"))}</p><table class="match">{rows}</table>'
+            marks = sum(g.get("marks", 0) for g in group)
+            key = [f'{k + 1} → {letters[g["correct"]] if isinstance(g.get("correct"), int) and g["correct"] < len(letters) else "?"}'
+                   for k, g in enumerate(group)]
+        else:
+            body = f'<p class="qp-q">{e(pick(q))}</p>'
+            if q.get("options"):
+                body += '<ul class="qp-opts">' + "".join(
+                    f'<li><span class="let">{e(letters[k]) if k < len(letters) else ""})</span> {e(opt(o))}</li>'
+                    for k, o in enumerate(q["options"])) + "</ul>"
+            marks = q.get("marks", 0)
+            if isinstance(q.get("correct"), int) and q.get("options"):
+                c = q["correct"]
+                key.append(f'{letters[c] if c < len(letters) else ""}) {opt(q["options"][c])}')
+            if q.get("accept"):
+                key.append(" / ".join(q["accept"]))
+            if q.get("model_answer"):
+                key.append(("Model answer: " if en else "மாதிரி விடை: ") + q["model_answer"])
+            if q.get("key_terms") and q.get("type") in ("short", "long"):
+                key.append(("Key points: " if en else "முக்கியச் சொற்கள்: ") + ", ".join(q["key_terms"]))
+        ans = (f'<p class="qp-key">{"Answer" if en else "விடை"}: {e(" · ".join(key))}</p>' if answers and key else "")
+        out.append(f'<article class="qp-item"><span class="qp-n">{n}.</span><div class="qp-body">{body}{ans}</div>'
+                   f'<span class="qp-m">({marks})</span></article>')
+        i += 1
+    title = (paper_.get("title_en") or paper_["title"]) if en else paper_["title"]
+    total = sum(q.get("marks", 0) for q in qs)
+    mins = paper_.get("minutes")
+    meta = (f'{"Time" if en else "நேரம்"}: {f"{mins} min" if mins else ("no limit" if en else "வரம்பு இல்லை")} · '
+            f'{"Marks" if en else "மதிப்பெண்கள்"}: {total}')
+    warn = ('<p class="qp-meta key-warn">With answers: for teachers only. Keep this copy away from students.</p>'
+            if answers else "")
+    return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(title)}{" · with answers" if answers else ""}</title>
+<link rel="stylesheet" href="/static/style.css"></head><body class="sheet print-paper">
+<header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
+<a href="/teacher#papers">← Back to question papers</a></p></header>
+<main class="qpaper sheet-paper"><header class="qp-head"><p class="qp-title">{e(title)}</p>
+<p class="qp-meta">{meta}</p>{warn}</header>
+{''.join(out)}</main></body></html>"""
 
 
 @app.get("/healthz", response_class=PlainTextResponse)

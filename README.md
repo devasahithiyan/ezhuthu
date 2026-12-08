@@ -61,6 +61,10 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **A teacher page made for teachers:** three tabs (Start an exam, Question papers, Answer papers), plain words, no password and nothing to set up.
 - **Make a question paper two ways:** type it in a simple form, or paste a paper you already have (from Word or a PDF; numbered questions, options and marks are picked up, and each question that still needs something is marked). Fill-in-the-blank, choose-the-answer, match-the-following, short and long questions with their marks, answers and key words, in Tamil or English. "Preview" lists every question as students will get it before saving; papers can be edited or deleted later, and exams already taken keep the version they were taken on.
 
+- **Pause an exam:** a student is unwell, the power goes, a fire drill: "Pause" on the answer-papers list stops that student's clock. The student hears that the exam is paused and that no time is lost; nothing can be written until "Resume", when they hear the time left and which question they are on. The answer paper says how long it was paused.
+- **Exam-screen record:** during a timed exam the answer paper says whether another window or tab came in front of the exam, how often and for how long (moments under 2 seconds are ignored). It is worded as information for the teacher, not an accusation.
+- **Copy any paper to change it,** including the sample paper, and **print a question paper** for the invigilator, with or without the answers.
+
 **For whoever runs it**
 - One command, no keys: `docker compose up`. Optional free Groq key to understand any wording.
 - A diagnostic log (no answer text unless debugging) and an accuracy tool for real speech (`tools/accuracy/`).
@@ -74,7 +78,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
-- **895 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock.
+- **915 automated tests** (`pytest`, no keys, no network): cleanup never adds a word, commands vs answers in both languages, Tamil yes/no (negation comes last), the audit replay, the exam clock, pausing it.
 - **36 rounds of hostile review** from a blind student's point of view, each re-verifying the last round's fixes ([docs/review_log.md](docs/review_log.md)).
 - **Answer keys stay on the server:** the student's browser never receives correct options, accepted answers or model answers.
 - **Integrity:** the server records every utterance as it arrives and replays the audit log on every save; an answer sheet that does not match what the server received says "Audit check FAILED".

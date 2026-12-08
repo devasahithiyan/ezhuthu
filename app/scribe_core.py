@@ -987,6 +987,29 @@ OPTION_ALIKE = {"ட்ரூ": "true", "ட்ரு": "true", "ஃபால்
                 "சரி": "சரி", "டிகிரி": "டிகிரி", "degree": "டிகிரி", "degrees": "டிகிரி", "நூறு": "100", "hundred": "100"}
 
 
+TF_SAID = {"true": True, "correct": True, "right": True, "கரெக்ட்": True, "ரைட்": True,
+           "false": False, "wrong": False, "incorrect": False, "ராங்": False, "தப்பு": False}
+TF_OPTION = {True: {"true", "சரி", "correct"}, False: {"false", "தவறு", "wrong", "incorrect"}}
+
+
+def resolve_choice_any(text: str, options: list, alt: list | None = None):
+    """resolve_choice in the exam's language first; then, for a paper that also has the options in
+    the other language, those words too: a Tamil-medium student often says "acid" for அமிலம்."""
+    k = resolve_choice(text, options)
+    if k is None and alt and len(alt) == len(options) and all(alt):
+        k = resolve_choice(text, alt)
+    return k
+
+
+def option_texts(q: dict, lang: str) -> tuple:
+    """A choose question's options in the exam language, and in the other language when every
+    option has it (else None)."""
+    opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
+    other = "en" if lang == "ta" else "ta"
+    alt = [o.get(other, "") for o in q.get("options", [])]
+    return opts, (alt if alt and all(alt) and alt != opts else None)
+
+
 def resolve_choice(text: str, options: list):
     """Which option a spoken answer picks, or None. Tries, in order: the option's own words
     ("acid", "நிலைமம்"), a letter said alone ("B", "option B", "ஆ", "பி"), then an ordinal
@@ -1009,6 +1032,10 @@ def resolve_choice(text: str, options: list):
     hits = [i for i, o in enumerate(opt_alike) if o and o == spoken]
     if len(hits) == 1:
         return hits[0]
+    if len(spoken) == 1 and spoken[0] in TF_SAID:  # "true" / "ட்ரூ" / "கரெக்ட்" on a சரி / தவறு question
+        hits = [i for i, o in enumerate(opt_alike) if len(o) == 1 and o[0] in TF_OPTION[TF_SAID[spoken[0]]]]
+        if len(hits) == 1:
+            return hits[0]
     if len(spoken) == 1 and spoken[0].isdigit():  # a number alone, found in one option only ("100 டிகிரி")
         hits = [i for i, o in enumerate(opt_alike) if spoken[0] in o]
         if len(hits) == 1:
@@ -1171,8 +1198,8 @@ def mark_objective(paper: dict, answers: list, lang: str = "ta") -> dict:
         if q.get("type") == "blank" and q.get("accept"):
             ok = _mark_blank(ans, q["accept"])
         elif q.get("type") == "choose" and isinstance(q.get("correct"), int):
-            opts = [o.get(lang) or o.get("ta", "") for o in q.get("options", [])]
-            ok = bool(ans) and resolve_choice(ans, opts) == q["correct"]
+            opts, alt = option_texts(q, lang)
+            ok = bool(ans) and resolve_choice_any(ans, opts, alt) == q["correct"]
         else:
             continue
         per[i] = ok
