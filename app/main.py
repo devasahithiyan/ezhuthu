@@ -797,13 +797,7 @@ def intent(body: TextIn):
     it can turn a "did you mean…?" into plain answer text, run a harmless command, or name the
     right command for the "did you mean" question. It never writes or changes answer text, and
     it can never submit the exam."""
-    if body.session_id and body.qi is not None and body.qtype == "blank" and not body.terms:
-        try:
-            qs = exam_paper(body.session_id)["questions"]
-            if body.qi < len(qs):
-                body.terms = [*qs[body.qi].get("accept", []), *qs[body.qi].get("key_terms", [])][:40]
-        except HTTPException:
-            pass
+    # the expected answer is never consulted here: no reply may depend on whether a guess is right
     it = parse_intent(body.text, body.state)
     if (it and it["intent"] == "flag" and it["n"] is None and body.state == "answer" and body.qtype == "blank"
             and not re.search(r"\b(this|it|question)\b|இந்த|இதை|இதைக்|கேள்வி", body.text.lower())):
@@ -815,7 +809,6 @@ def intent(body: TextIn):
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": None, "lead": split[0]}
     if it is None and body.state == "answer" and body.qtype == "blank":
-        has_term = lambda txt: any(_contains([strip_clitic(w) for w in words(txt)], words(t[:80])) for t in body.terms)
         toks = body.text.split()
         for k in range(len(toks) - 1, 0, -1):  # "ஓம் அடுத்தது", "hundred finish exam": answer, then the command
             head, tail = " ".join(toks[:k]), " ".join(toks[k:])
@@ -829,9 +822,6 @@ def intent(body: TextIn):
             if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and 0 < len(head.split()) <= 4:
                 return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
                         "choice": None, "lead": head.rstrip(",")}
-        if has_term(body.text) and len(toks) <= 8 and near_command(body.text) is None:
-            # "ஓம்", "ஓம்தான்": the question's own expected word is an answer, never small talk
-            return {"intent": None, "edit": None, "reply": None, "near_command": None, "source": "rules", "choice": None}
     if it is None and body.state == "answer" and body.qtype == "choose" and body.options:
         parts = re.split(r"(?<=[.,!?;।])\s+", body.text.strip())
         cuts = range(len(parts) - 1, 0, -1)
@@ -874,6 +864,9 @@ def intent(body: TextIn):
                 near = None  # it is answer text: write it, no interruption
             elif g["kind"] == "chatter" and n_words >= 5 and has_content_words(body.text):
                 near = None  # a real answer sentence ("Read the meter to find the current.") is written
+            elif g["kind"] == "chatter" and body.qtype == "blank" and near is None and n_words <= 4:
+                near = None  # a short word on a blank is the answer ("ஓம்தான்"), right or wrong alike:
+                # the reply must never depend on whether the guess is the expected word
             elif g["kind"] == "chatter" or (g["kind"] == "command" and g["intent"] == "start"):
                 near = "chatter"  # "வணக்கம்", "ஆமாம் சரி": ask before writing it into the answer
             elif g["kind"] == "command" and g["intent"] in AUTO_INTENTS and g.get("confidence", 0) >= 0.9 \
@@ -1097,9 +1090,17 @@ def reader_ok(sid: str, k: str | None, pin: str | None):
 def marks_visible(sid: str, pin: str | None) -> bool:
     """Provisional marks (✓ / ✗) are for the teacher, and for the student only after submitting:
     during the exam they would tell a student which guess is right."""
+    if teacher_ok(pin):  # (a DEMO_OPEN install with no PIN shows them to everyone)
+        return True
     p = session_dir(sid) / "session.json"
-    finished = p.exists() and bool(read_json(p).get("finished"))
-    return finished or teacher_ok(pin)  # (a DEMO_OPEN install with no PIN shows them to everyone)
+    s = read_json(p) if p.exists() else {}
+    if not (s.get("finished") and s.get("integrity", {}).get("ok")):
+        return False  # a forged sheet (audit failed) never gets marks
+    cfg = load_setup(sid)
+    # practice sessions need no PIN, so on a teacher's own paper marks would let anyone try
+    # answers one session at a time before the exam; the bundled papers are public anyway
+    return cfg.get("mode") == "exam" or (BUILTIN_PAPERS / f"{cfg.get('paper_id')}.json").exists() and \
+        not (USER_PAPERS / f"{cfg.get('paper_id')}.json").exists()
 
 
 def access_qs(k: str | None, pin: str | None) -> str:

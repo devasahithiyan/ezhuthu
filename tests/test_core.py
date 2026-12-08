@@ -1143,3 +1143,40 @@ def test_round30_errors(text):
 def test_many_alternating_kinds_still_save():
     p = build_paper("T", None, "\n".join(["Blank: a is blank. Answer: x", "Choose: Q? Options: p, q. Answer: p"] * 5), "en")
     assert len(p["questions"]) == 10 and len(p["sections"]) == 2
+
+
+@pytest.mark.parametrize("text", [
+    "Short, 2 marks: Define atom. 3 marks: Define ion.",
+    "Short, 2 marks: Define atom Long, 5 marks: Explain ions.",
+    "Short, 2 marks: Define atom. Blank. Sky is blank. Answer: blue.",
+    "Blank, 1 mark: Gandhi was born in blank. Answer: 1869. 2 marks: Who was Gandhi?",
+    "Blank, 1 mark: Gandhi was born in blank. Answer: 1869 Short, 2 marks: Who was Gandhi?",
+    "Blank, 1 mark: Sky is blank. Answer: blue. Answer in one word.",
+    "Choose: pick. Options: x, y, a, b. Answer: a",
+    "Blank: Cities are blank and blank. Answer: Delhi, Mumbai",
+    "Short:",
+])
+def test_builder_refuses_what_it_would_have_to_guess(text):
+    from app.papers import build_paper, PaperError
+    with pytest.raises(PaperError):
+        build_paper("t", 30, text, "en")
+
+
+@pytest.mark.parametrize("text,lang,kinds", [
+    ("Question 1: Blank, 1 mark: sky is blank. Answer: blue. Question 2: Short, 2 marks: Define sky.", "en",
+     ["blank", "short"]),
+    ("Short, 2 marks: Define atom. And long, 5 marks: Explain ions.", "en", ["short", "long"]),
+    ("1. Blank, 1 mark: Sky is blank. Answer: blue 2. Blank, 1 mark: Grass is blank. Answer: green", "en",
+     ["blank", "blank"]),
+    ("கேள்வி எண் 1. கோடிட்ட இடம். ஒரு மதிப்பெண். சூரியன் கோடிட்ட இடம் உதிக்கும். விடை: கிழக்கு", "ta", ["blank"]),
+    ("முதல் கேள்வி. கோடிட்ட இடம். ஒரு மதிப்பெண். சூரியன் கோடிட்ட இடம் உதிக்கும். விடை: கிழக்கு", "ta", ["blank"]),
+    ("சுருக்கமாக, 2 மதிப்பெண்: ஓம் விதி என்ன. மற்றும் விரிவாக, 5 மதிப்பெண்: மின்னோட்டம் விளக்குக.", "ta",
+     ["short", "long"]),
+    ("Blank, 1 mark: The constitution was drafted by blank. Answer: Dr. B. R. Ambedkar", "en", ["blank"]),
+])
+def test_builder_splits_spoken_question_numbers(text, lang, kinds):
+    from app.papers import build_paper
+    p = build_paper("t", 30, text, lang)
+    assert [q["type"] for q in p["questions"]] == kinds
+    if kinds == ["blank", "blank"]:
+        assert p["questions"][0]["accept"] == ["blue"]

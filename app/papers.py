@@ -75,11 +75,22 @@ FIELD_RE = re.compile(r"(?:^|(?<=[\s.,;!?]))(?:the\s+)?(" + "|".join(f"(?P<{k}>{
 IS_FIELD_RE = re.compile(r"((?:^|[.?!;,])\s*)(?:the\s+)?(" + "|".join(FIELDS.values()) + r")\s+(?:is|are)\s+", re.I)
 # a second question on the same line: ". Short, 2 marks: …" (only with a colon, to be safe)
 KIND_NC = re.sub(r"\?P<\w+>", "?:", KIND_RE)  # the same, without groups (for re.split)
-NEXT_Q_RE = re.compile(rf"(?<=[.?!।])\s+(?=(?:{KIND_NC})(?:(?:[\s,]+(?:{NUM_RE})\s*(?:{MARK_WORD}))?\s*[:：]"
-                       rf"|[\s,.]+(?:{NUM_RE})\s*(?:{MARK_WORD})))", re.I)
 TA_W = "\\w\u0B80-\u0BFF"  # word characters, Tamil vowel signs included (Python's \\b stops at them)
-QNUM_RE = re.compile(rf"^(?:(?:question|q|கேள்வி)\s*(?:\d{{1,2}}|{'|'.join(NUM_WORDS)})(?![{TA_W}])\s*[.):,\-–]?"
-                     rf"|\d{{1,2}}\s*[.)])\s+", re.I)
+ORDINALS = (r"first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|"
+            r"முதல்|முதலாவது|இரண்டாம்|இரண்டாவது|மூன்றாம்|மூன்றாவது|நான்காம்|நான்காவது|ஐந்தாம்|"
+            r"ஐந்தாவது|ஆறாம்|ஆறாவது|ஏழாம்|ஏழாவது|எட்டாம்|எட்டாவது|ஒன்பதாம்|ஒன்பதாவது|பத்தாம்|பத்தாவது")
+QNUM_HEAD = (rf"(?:question|q|கேள்வி)\s*(?:number|no\.?|எண்)?\s*(?:\d{{1,2}}|{'|'.join(NUM_WORDS)})(?![{TA_W}])"
+             rf"|(?:{ORDINALS})\s*(?:question|கேள்வி)(?![{TA_W}])")
+QNUM_RE = re.compile(rf"^(?:(?:{QNUM_HEAD})\s*[.):,\-–]?|\d{{1,2}}\s*[.)])\s+", re.I)
+CONNECT = r"(?:(?:and|then|next|மற்றும்|அடுத்து|அடுத்தது)[\s,]+)"
+NEXT_Q_RE = re.compile(rf"(?<=[.?!।])\s+(?={CONNECT}?(?:{KIND_NC})(?:(?:[\s,]+(?:{NUM_RE})\s*(?:{MARK_WORD}))?\s*[:：]"
+                       rf"|[\s,.]+(?:{NUM_RE})\s*(?:{MARK_WORD})))"
+                       rf"|(?<=[.?!।])\s+(?=(?:{QNUM_HEAD})\s*[.):,\-–]?\s)"
+                       rf"|\s+(?=\d{{1,2}}\s*[.)]\s+(?:{KIND_NC}))", re.I)
+# a question that still runs into the next one: refused, never guessed
+EMBED_RE = re.compile(rf"(?<![{TA_W}])(?:(?:{KIND_NC})[\s,]+(?:{NUM_RE})\s*(?:{MARK_WORD})"
+                      rf"|(?:{NUM_RE})\s*(?:{MARK_WORD})\s*[:：]|(?:{QNUM_HEAD}))"
+                      rf"|(?<=[.?!।]\s)(?:{KIND_NC})\s*[.:：]", re.I)
 BLANK_WORD_RE = re.compile(r"_{2,}|\.{3,}|\bblank\b|கோடிட்ட\s*இடம்|கோடிட்ட\s*இடத்தில்|\bdash dash\b", re.I)
 LABEL_RE = re.compile(r"^\s*(?:option\s+)?\(?([a-fA-F]|[அஆஇஈஉஊ]|[1-6])\s*[).:]\s+")
 TA_LETTERS = "அஆஇஈஉஊஎஏ"
@@ -159,6 +170,12 @@ def _choice_index(ans: str, options: list, where: str):
     # options that are themselves letters or numbers ("3, 4, 5, 6"): "Answer: 4" means the option "4"
     if by_text is None and by_label is not None and any(re.fullmatch(r"[\dA-Fa-f]", o.strip()) for o in options):
         return None  # options that are numbers or letters: "3" must be one of them
+    labels_only = all(re.fullmatch(rf"[\dA-Fa-f{TA_LETTERS}]", o.strip()) for o in options)
+    if by_text is not None and by_label is not None and by_text != by_label and not labels_only:
+        # mixed options ("x, y, a, b"): "a" could mean either; options that are all letters or
+        # numbers ("3, 4, 5, 6") always mean the option itself
+        raise PaperError(f"{where}: “{a}” could be option number {by_label + 1} or the option “{options[by_text]}”; "
+                         "say the option's words")
     k = by_text if by_text is not None else by_label
     return k if k is not None and k < len(options) else None
 
@@ -180,7 +197,15 @@ def _question(line: str, lang: str, n: int) -> dict:
         raise PaperError(f"{where}: marks must be from 1 to 100")
     if h is None and re.match(rf"^\s*(?:{MARK_WORD})(?![{TA_W}])", line, re.I):
         raise PaperError(f"{where}: say the number of marks, e.g. “Short, 2 marks: …”")
+    if h is None and re.fullmatch(rf"\s*(?:{KIND_NC})(?:[\s,]+(?:{NUM_RE})\s*(?:{MARK_WORD}))?\s*[:：.,;\-–]?\s*",
+                                  line, re.I):
+        raise PaperError(f"{where}: the question itself is missing")
     text, f = _fields(body)
+    for v in (text, *f.values()):
+        m = EMBED_RE.search(v)
+        if m:
+            raise PaperError(f"{where} runs into the next question (at “{v[max(0, m.start() - 15):m.end() + 15].strip()}”). "
+                             "Say a full stop and then the next question's kind, e.g. “… Answer: blue. Short, 2 marks: …”")
     if not text:
         raise PaperError(f"{where}: the question itself is missing")
     if re.search(rf"(?<![{TA_W}])(?:{MARK_WORD})(?![{TA_W}])", text.split(":")[0][:40], re.I) and marks is None:
@@ -190,11 +215,16 @@ def _question(line: str, lang: str, n: int) -> dict:
     if kind == "blank":
         if "options" in f:
             raise PaperError(f"{where}: options belong to a “Choose” question; this one is a blank")
+        if len(BLANK_WORD_RE.findall(text)) > 1:
+            raise PaperError(f"{where}: one blank per question, please; make the second blank its own question")
         if BLANK_WORD_RE.search(text):
             text = BLANK_WORD_RE.sub(BLANK, text, count=1)
         else:
             text = text.rstrip() + " " + BLANK
         accept = _split_list(f.get("answer", ""), or_words=True)
+        if any(len(seg.split()) >= 3 for a in accept for seg in re.split(r"[.?!।]\s+", a)[1:]):  # not "Dr. B. R. Ambedkar"
+            raise PaperError(f"{where}: the answer for a blank should be only the word(s), e.g. “Answer: oxygen” "
+                             f"(heard “{f.get('answer', '')[:60]}”)")
         if not accept:
             hint = " (say a colon after “Answer”)" if missing_colon("answer|விடை") else ""
             raise PaperError(f"{where}: say the answer for the blank, e.g. “Answer: oxygen”{hint}")
@@ -235,6 +265,9 @@ def _lines(text: str) -> list:
         # "2. Choose: …" is not cut after "2.")
         for line in NEXT_Q_RE.split(QNUM_RE.sub("", raw.strip())):
             line = QNUM_RE.sub("", line.strip()).strip()
+            line = re.sub(rf"^{CONNECT}(?=(?:{KIND_NC}))", "", line, flags=re.I)
+            if re.fullmatch(rf"(?:{QNUM_HEAD})\s*[.):,\-–]?|\d{{1,2}}\s*[.)]?", line, re.I):
+                continue  # "… blue 2. Blank, 1 mark: …" leaves the number "2." alone
             if not line:
                 continue
             if len(line) > MAX_LINE:

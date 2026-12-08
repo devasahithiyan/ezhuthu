@@ -775,3 +775,31 @@ def test_marks_hidden_from_the_student_until_submitted(tmp_path, monkeypatch):
     assert "✓" not in sheet and "Objective questions" not in sheet
     assert c.get(f"/api/session/{ses['id']}/file/answer_sheet.txt", params={"k": k}).status_code in (403, 404)
     assert "Objective" in c.get(f"/sheet/{ses['id']}", headers={"Cookie": "ezpin=246810"}).text  # the teacher sees them
+
+
+def test_practice_is_not_an_answer_oracle(tmp_path, monkeypatch):
+    # round 31: anyone can start a practice session; a forged "finished" sheet must not show marks
+    c, m = _locked_client(tmp_path, monkeypatch)
+    c.post("/api/teacher/pin", json={"pin": "246810"})
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en", "mode": "practice"}).json()
+    k = ses["token"]
+    body = {"id": ses["id"], "paper_id": "class10_science", "answers": [["Oxygen."], ["acid"], [], []],
+            "events": [], "q": 0, "finished": True}
+    c.post("/api/session", json=body, headers={"X-Session-Token": k})
+    sheet = c.get(f"/sheet/{ses['id']}", params={"k": k}).text
+    assert "✓" not in sheet and "Objective questions" not in sheet
+    assert c.get(f"/api/session/{ses['id']}/file/answer_sheet.txt", params={"k": k}).status_code == 403
+    assert not m.marks_visible(ses["id"], None)
+
+
+def test_blank_reply_never_depends_on_the_right_answer_with_ai(client, monkeypatch):
+    c, m = client
+    monkeypatch.setattr(m.engines, "groq_enabled", lambda: True)
+    monkeypatch.setattr(m.engines, "groq_understand", lambda *a, **k: {"kind": "chatter"})
+    ses = c.post("/api/setup", json={"paper_id": "class10_science", "lang": "en"}).json()
+    out = []
+    for guess in ("oxygen", "nitrogen"):
+        r = c.post("/api/intent", json={"text": guess, "state": "answer", "qtype": "blank",
+                                        "session_id": ses["id"], "qi": 0}).json()
+        out.append(r)
+    assert out[0] == out[1] and out[0]["near_command"] is None
