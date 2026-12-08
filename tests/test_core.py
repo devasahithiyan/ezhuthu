@@ -1293,3 +1293,40 @@ def test_round33_paste_inline_answers_numbering_and_limit():
     # a continuation line that starts with a number is not a question
     r = import_pasted("1. Explain the water cycle\n2 marks are for the diagram", "en")
     assert len(r["questions"]) == 1
+
+
+def test_unnumbered_paste_skips_its_heading():
+    from app.papers import import_pasted
+    r = import_pasted("I. Choose the correct answer. 2 x 1 = 2\nWhat is H2O?\nWhy is the sky blue?", "en")
+    assert [q["text"] for q in r["questions"]] == ["What is H2O?", "Why is the sky blue?"]
+
+
+# ---- round 34: the student side of teacher-made papers
+def test_sixth_option_has_a_letter():
+    from app.scribe_core import resolve_choice, option_letter
+    opts = ["a1", "b1", "c1", "d1", "e1", "Steam engine"]
+    assert option_letter(5, "en") == "F" and option_letter(5, "ta") == "ஊ"
+    assert resolve_choice("F", opts) == 5 and resolve_choice("option F", opts) == 5 and resolve_choice("ஊ", opts) == 5
+
+
+def test_yes_no_option_then_a_command_keeps_the_answer():
+    from app.scribe_core import split_trailing_command
+    assert split_trailing_command("Yes, next question.", ["yes", "no"])[0] == "Yes"
+    assert split_trailing_command("no. next", ["yes", "no"])[0].startswith("no")
+    assert split_trailing_command("ஆம். அடுத்த கேள்வி", ["ஆம்", "இல்லை"])[0].startswith("ஆம்")
+    assert split_trailing_command("Yes, next question.")[0] == ""  # without such an option: just go on
+
+
+def test_blank_whose_only_answer_is_a_command_is_refused():
+    from app.papers import build_paper_from_form, PaperError
+    with pytest.raises(PaperError, match="voice command"):
+        build_paper_from_form("T", None, [{"type": "blank", "text": "x ____", "accept": ["next"]}], "en")
+    build_paper_from_form("T", None, [{"type": "blank", "text": "x ____", "accept": ["next", "following"]}], "en")
+
+
+def test_match_instruction_is_heard_once():
+    from app.papers import build_paper_from_form
+    p = build_paper_from_form("T", None, [{"type": "match", "text": "Match the scientists with inventions",
+                                           "left": ["Edison", "Bell"], "right": ["bulb", "phone"], "correct": [0, 1]}], "en")
+    assert p["questions"][0]["text_en"].startswith("Match the scientists with inventions. ")
+    assert "scientists" not in p["questions"][1]["text_en"]

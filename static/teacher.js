@@ -593,6 +593,27 @@ $("cls-save").addEventListener("click", saveClass);
 $("cls-del").addEventListener("click", deleteClass);
 $("cls-start").addEventListener("click", startClass);
 $("cls-print").addEventListener("click", printCodes);
+$("marks-csv").addEventListener("click", async (ev) => {  // with the PIN, and a spoken reason if it fails
+  ev.preventDefault();
+  const m = $("ml-msg");
+  m.textContent = "Preparing the mark list…";
+  try {
+    const r = await fetch($("marks-csv").href, { headers: pin ? { "X-Teacher-Pin": pin } : {} });
+    if (r.status === 401 && !ev.retried) {  // asks for the PIN once, then tries again
+      await api("/api/sessions");
+      const again = new MouseEvent("click", { cancelable: true }); again.retried = true;
+      return $("marks-csv").dispatchEvent(again);
+    }
+    if (r.status === 401) throw new Error("the teacher PIN is needed.");
+    if (!r.ok) throw new Error(`error ${r.status}`);
+    const name = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(r.headers.get("Content-Disposition") || "");
+    const a = el("a", { href: URL.createObjectURL(await r.blob()), download: name ? decodeURIComponent(name[1]) : "marks.csv" });
+    document.body.append(a); a.click(); a.remove();
+    m.textContent = "Mark list downloaded (in your Downloads folder).";
+  } catch (e) {
+    m.textContent = "Could not download the mark list: " + (e.message === "Failed to fetch" ? "no connection to the server." : e.message);
+  }
+});
 $("mlpaper").addEventListener("change", () => {
   $("marks-csv").href = "/api/marks.csv" + ($("mlpaper").value ? "?paper_id=" + encodeURIComponent($("mlpaper").value) : "");
 });

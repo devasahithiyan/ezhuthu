@@ -239,8 +239,11 @@ def require_teacher(pin: str | None):
     who, now = CLIENT.get(), time.time()
     fails = [t for t in PIN_FAILS.get(who, []) if now - t < PIN_LOCK_S]
     PIN_ALL_FAILS[:] = [t for t in PIN_ALL_FAILS if now - t < PIN_LOCK_S]
-    if len(fails) >= PIN_MAX_FAILS or len(PIN_ALL_FAILS) >= PIN_MAX_ALL:
-        raise HTTPException(429, "too many wrong PINs; try again in 5 minutes")
+    # the lock for everyone never stops the teacher sitting at the computer that runs Ezhuthu, so a
+    # classmate on the Wi-Fi cannot lock the teacher out (that computer still has its own 5 tries)
+    local = who in ("127.0.0.1", "::1", "localhost")
+    if len(fails) >= PIN_MAX_FAILS or (len(PIN_ALL_FAILS) >= PIN_MAX_ALL and not local):
+        raise HTTPException(429, "too many wrong PINs; try again in 5 minutes, or restart Ezhuthu on the teacher's computer")
     if teacher_ok(pin):
         return
     if pin and pin_configured():
@@ -949,7 +952,7 @@ class TextIn(BaseModel):
     text: str = Field(..., max_length=5000)
     n_sentences: int = 0
     state: str = "answer"
-    question: str = Field("", max_length=400)  # the exam question, as context for the model
+    question: str = Field("", max_length=4000)  # the exam question, as context for the model (cut to 400 below)
     pending: str = Field("", max_length=300)  # the yes/no question being answered, if any
     action: str = Field("", max_length=20)  # what a pending yes/no question is about
     lang: Literal["ta", "en"] = "ta"  # exam language
@@ -1072,7 +1075,7 @@ def intent(body: TextIn):
         it = None  # "flag" / "the flag" on a blank is the answer; "flag this" / "flag question 2" still flag
     if body.state == "answer":
         # checked first: "Four. Next question." must write "Four." (not go to question 4)
-        split = split_trailing_command(body.text)
+        split = split_trailing_command(body.text, body.options if body.qtype == "choose" else ())
         if split:  # "Ohm. Next question.": write "Ohm." first, then go on ("" = nothing to write)
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": None, "lead": split[0]}
@@ -1124,7 +1127,7 @@ def intent(body: TextIn):
     if body.state == "answer" and it is None and edit is None and short and engines.groq_enabled():
         # Any short phrase: let the model understand it, however it is worded
         # ("இன்னொரு கேள்விக்கு போகலாமா" = next question).
-        g = engines.groq_understand(body.text, "answer", body.question, lang=body.lang, qtype=body.qtype,
+        g = engines.groq_understand(body.text, "answer", body.question[:400], lang=body.lang, qtype=body.qtype,
                                     options=body.options)
         if g:
             source = "groq"
@@ -1167,7 +1170,7 @@ def intent(body: TextIn):
                 else:
                     near = "edit"
     if reply and reply["reply"] == "unclear" and body.action not in ("finish", "") and engines.groq_enabled():
-        g = engines.groq_understand(body.text, "confirm", body.question, body.pending, lang=body.lang)
+        g = engines.groq_understand(body.text, "confirm", body.question[:400], body.pending, lang=body.lang)
         if g and g["kind"] == "reply" and g["reply"] in ("yes", "no"):
             reply, source = {"reply": g["reply"], "rest": ""}, "groq"
     if body.state == "answer" and it is None and edit is None and near is None and body.qtype != "choose" \
@@ -1181,7 +1184,7 @@ def command(body: TextIn):
     cmd = parse_command(body.text)
     source = "rules"
     if cmd is None and engines.groq_enabled():
-        g = engines.groq_understand(body.text, "edit", body.question, lang=body.lang)
+        g = engines.groq_understand(body.text, "edit", body.question[:400], lang=body.lang)
         if g and g["kind"] == "edit":
             target = g.get("target")
             if g["op"] == "undo":
@@ -1619,11 +1622,22 @@ Empty = keep the provisional mark.</span></div>
       inp.focus();
       return;
     }
-    const r = await fetch("/api/session/__SID__/grades", {method: "POST", credentials: "same-origin",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({marks: {[inp.dataset.q]: v === "" ? null : Number(v)}})});
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { msg.textContent = "Not saved: " + (d.detail || r.status); return; }
+    let r, d;
+    try {
+      r = await fetch("/api/session/__SID__/grades", {method: "POST", credentials: "same-origin",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({marks: {[inp.dataset.q]: v === "" ? null : Number(v)}})});
+      d = await r.json().catch(() => ({}));
+    } catch (_) {
+      msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: no connection to the teacher computer. The mark is still in the box; change it again to retry.`;
+      return;
+    }
+    if (!r.ok) {
+      msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: ` + (r.status === 401
+        ? "the teacher PIN is needed. Open the teacher page, type the PIN, then open this sheet again."
+        : (typeof d.detail === "string" ? d.detail : `error ${r.status}`));
+      return;
+    }
     document.getElementById("give-total").textContent = `${d.total} / ${d.out_of}`;
     document.getElementById("give-left").textContent = d.to_mark ? `(${d.to_mark} answers still to mark)` : "(all marked)";
     msg.textContent = `Saved question ${Number(inp.dataset.q) + 1}. Total ${d.total} / ${d.out_of}` +

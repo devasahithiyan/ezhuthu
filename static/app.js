@@ -335,7 +335,7 @@ function renderFinished() {
 // the blanks, the chosen option circled, sentences on ruled lines. Read by sighted invigilators;
 // the student hears everything.
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const LET = (k) => (S.lang === "en" ? ["A", "B", "C", "D", "E"] : ["அ", "ஆ", "இ", "ஈ", "உ"])[k];
+const LET = (k) => (S.lang === "en" ? ["A", "B", "C", "D", "E", "F"] : ["அ", "ஆ", "இ", "ஈ", "உ", "ஊ"])[k] ?? String(k + 1);
 
 function renderPaper() {
   const box = $("paper-view");

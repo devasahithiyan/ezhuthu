@@ -449,6 +449,10 @@ def form_question(item: dict, lang: str, n: int) -> dict:
         accept = _clean_list(item.get("accept"), 20, where, "the accepted answers")
         if not accept:
             raise PaperError(f"{where}: give the answer for the blank (more than one: separate them with commas)")
+        from .scribe_core import parse_intent  # (late import: papers stays usable on its own)
+        if all(parse_intent(a, "answer") for a in accept):
+            raise PaperError(f"{where}: a student cannot say “{accept[0]}” as the answer, because it is also a voice "
+                             "command; use another word, add another accepted answer, or make it a choose question")
         q.update(accept=accept, key_terms=accept[:30])
     elif kind == "choose":
         raw = item.get("options") or []
@@ -515,8 +519,11 @@ def form_match(item: dict, lang: str, n: int) -> list:
     instr = item.get("text") if isinstance(item.get("text"), str) else ""
     instr = re.sub(r"\s+", " ", instr).strip()[:300]
     out = []
+    plain = re.fullmatch(r"(?:match(?:\s+the\s+following)?|பொருத்துக)\s*[:.]?", instr, re.I)
     for i, l in enumerate(left):
         text = MATCH_ASK.get(lang, MATCH_ASK["en"]).format(left=l)
+        if i == 0 and instr and not plain:  # the teacher's instruction is heard once, with the first pair
+            text = f"{instr.rstrip(' .:')}. {text}"
         q = {"type": "choose", "marks": marks, "options": [{lang: o} for o in right], "correct": corr[i],
              "key_terms": [], "match": {"group": n, "left": l, "text": instr}}
         q["text_ta"], q["text_en"] = (text, "") if lang == "ta" else ("", text)
@@ -771,7 +778,7 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
             hint = {"kind": k, "marks": int(e.group(2)) if e else None,
                     "any": re.search(r"\bany\s+\w+|ஏதேனும்", line, re.I)}
             if hint["any"]:
-                notes.append(f"the heading “{line[:60]}” lets students choose questions; every question will be "
+                notes.append(f"the heading “{line[:140]}” lets students choose questions; every question will be "
                              "asked, so tell students which ones to answer")
         elif cur is not None and cur["kind"] == "match" and _pair(m.group(2) if m else line):
             cur["pairs"].append(_pair(m.group(2) if m else line))  # "1. நூல் - அ. கம்பர்"
@@ -787,7 +794,7 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
     finish()
     if not qs:  # no numbers at all: one question per line
         for line in (text or "").splitlines():
-            if line.strip():
+            if line.strip() and not (P_HEAD.match(line) and (P_EACH.search(line) or _p_kind(line))):  # a heading
                 cur = {"lines": [line.strip()], "opts": [], "pairs": [], "kind": None, "marks": None, "answer": "",
                        "number": None}
                 finish()

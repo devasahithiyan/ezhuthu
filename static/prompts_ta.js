@@ -3,8 +3,8 @@
 
 const bare = (s) => s.replace(/[.?!।]+$/, "");
 const endMark = (t) => { t = (t || "").trim(); return /[.?!।:]$/.test(t) ? t : t + "."; };
-export const LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ"];
-export const LETTERS_EN = ["A", "B", "C", "D", "E"];
+export const LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ", "ஊ"];
+export const LETTERS_EN = ["A", "B", "C", "D", "E", "F"];
 const numbered = (sents, from = 1) =>
   sents.map((s, i) => `வாக்கியம் ${from + i}: ${s}`).join(" ");
 const numberedEn = (sents, from = 1) =>

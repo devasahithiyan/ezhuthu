@@ -726,11 +726,11 @@ def parse_command(text: str):
 
 
 # ---------------------------------------------------------------- choose-the-answer questions
-LETTERS_EN = ["a", "b", "c", "d", "e"]
-LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ"]  # the letters Tamil Nadu papers use for options
+LETTERS_EN = ["a", "b", "c", "d", "e", "f"]  # papers built here allow 6 options (a match with 6 pairs)
+LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ", "ஊ"]  # the letters Tamil Nadu papers use for options
 LETTER_SOUNDS = {"ay": 0, "eh": 0, "bee": 1, "be": 1, "bi": 1, "see": 2, "sea": 2, "cee": 2, "si": 2, "she": 2,
-                 "dee": 3, "di": 3, "ee": 4,
-                 "ஏ": 0, "பி": 1, "சி": 2, "டி": 3}
+                 "dee": 3, "di": 3, "ee": 4, "ef": 5, "eff": 5,
+                 "ஏ": 0, "பி": 1, "சி": 2, "டி": 3, "எஃப்": 5}
 CHOICE_FILLERS = {"option", "options", "answer", "is", "the", "my", "it", "its", "it's", "choice", "letter",
                   "i", "choose", "pick", "select", "think", "one", "விடை", "என்", "பதில்", "ஆப்ஷன்",
                   "தேர்வு", "சரியான", "எழுத்து", "சொல்கிறேன்", "is", "number", "எண்", "correct", "that",
@@ -898,12 +898,16 @@ def _answer_head(head: str) -> bool:
     return has_content_words(head) or letter or number
 
 
-def split_trailing_command(text: str):
+def split_trailing_command(text: str, options=()):
     """"Ohm. Next question." / "Four. Next question." / "பசுங்கணிகம் அடுத்த கேள்வி": an answer
     followed by a command. Returns (answer_words, intent) or None; the answer is written first.
     A one-word command counts only after a full stop ("Ohm. Next."), never after a comma
     ("It is repeated, again." is an answer)."""
     t = (text or "").strip()
+    opt_words = {tuple(words(o)) for o in options or () if words(o)}
+
+    def head_ok(head):  # an option that is itself "yes" / "no" / "stop" is still an answer
+        return _answer_head(head) or tuple(words(head)) in opt_words
     parts = re.split(r"(?<=[.,!?;।])\s+", t)
     for cut in range(len(parts) - 1, 0, -1):
         head, tail = " ".join(parts[:cut]).strip(), " ".join(parts[cut:]).strip()
@@ -913,7 +917,7 @@ def split_trailing_command(text: str):
             continue
         if len(words(tail)) < 2 and (not head.endswith((".", "!", "?", "।")) or words(tail)[0] not in ONE_WORD_SPLIT):
             continue
-        if _answer_head(head):
+        if head_ok(head):
             return head.rstrip(","), it
         if is_chatter(head) and len(words(tail)) >= 2:
             return "", it  # "I don't know. Next question.": nothing to write, just go on
@@ -931,13 +935,13 @@ def split_trailing_command(text: str):
         it = parse_intent(tail, "answer") if named else None
         if it and it["intent"] != "goto" and it.get("n") is not None:
             continue  # "நான்கு அடுத்த கேள்வி": the number is the answer, not part of "next"
-        if it and it["intent"] not in SPLIT_EXCLUDE and _answer_head(head):
+        if it and it["intent"] not in SPLIT_EXCLUDE and head_ok(head):
             return head, it
     return None
 
 
 def option_letter(i: int, lang: str = "ta") -> str:
-    return (LETTERS_EN[i].upper() if lang == "en" else LETTERS_TA[i]) if i < 5 else str(i + 1)
+    return (LETTERS_EN[i].upper() if lang == "en" else LETTERS_TA[i]) if i < 6 else str(i + 1)
 
 
 def resolve_choice(text: str, options: list):

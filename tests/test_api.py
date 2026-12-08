@@ -709,6 +709,14 @@ def test_lockout_counts_every_address(tmp_path, monkeypatch):
     with pytest.raises(m.HTTPException) as e:
         m.require_teacher("246810")
     assert e.value.status_code == 429
+    m.CLIENT.set("127.0.0.1")  # the teacher at the computer running Ezhuthu is not locked out by others
+    m.require_teacher("246810")
+    for _ in range(m.PIN_MAX_FAILS):
+        with pytest.raises(m.HTTPException):
+            m.require_teacher("000000")
+    with pytest.raises(m.HTTPException) as e:  # but has its own 5 tries
+        m.require_teacher("246810")
+    assert e.value.status_code == 429
 
 
 def test_build_preview_save_edit_delete(client):
@@ -999,3 +1007,10 @@ def test_round33_key_words_never_reach_the_student(client):
                                       "key_terms": ["a"]}]}
     out = public_paper(p)
     assert all("key_terms" not in q and "correct" not in q for q in out["questions"])
+
+
+def test_round34_long_question_text_is_accepted_by_intent(client):
+    c, m = client
+    r = c.post("/api/intent", json={"text": "next question", "question": "word " * 300, "qtype": "short",
+                                    "lang": "en", "state": "answer"})
+    assert r.status_code == 200 and r.json()["intent"]["intent"] == "next"
