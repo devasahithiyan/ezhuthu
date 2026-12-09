@@ -38,3 +38,9 @@ def test_real_call(client):
     j = c.get("/api/storage").json()
     assert isinstance(j["free_mb"], int) and j["free_mb"] >= 0
     assert j["level"] in ("ok", "low", "very_low")
+
+
+def test_storage_unknown_on_vercel(client, monkeypatch):
+    c, _m = client
+    monkeypatch.setenv("VERCEL", "1")
+    assert c.get("/api/storage").json() == {"free_mb": None, "level": "unknown"}

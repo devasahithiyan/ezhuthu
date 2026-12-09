@@ -288,6 +288,8 @@ DISK_VERY_LOW_MB = 500
 @app.get("/api/storage")
 def storage():
     """Free space where the answer papers and recordings are kept. Read-only."""
+    if os.environ.get("VERCEL"):
+        return {"free_mb": None, "level": "unknown"}  # a small temporary disk per request worker: not the school's laptop
     try:
         free_mb = int(shutil.disk_usage(SESSIONS).free // (1024 * 1024))
     except OSError:
