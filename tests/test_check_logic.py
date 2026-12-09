@@ -58,6 +58,23 @@ def test_microphone_every_branch():
     assert mic(rms=0.001)["code"] == "M_SILENT"
     assert mic(seconds=0.6, rms=0.002)["code"] == "M_OK"  # the exam's own boundary
     assert mic(error="AbortError")["code"] == "M_SILENT"
+    na = mic(error="NoAnswer")
+    assert (na["code"], na["level"]) == ("M_NO_ANSWER", "warn")
+    assert "not answered in time" in na["text"] and "blocked" not in na["text"]
+
+
+@pytest.mark.parametrize("mic_code,code,level", [
+    ("M_INSECURE", "F_SKIPPED_NO_VOICE", "fix"),
+    ("M_DENIED", "F_SKIPPED_NO_VOICE", "fix"),
+    ("M_NO_DEVICE", "F_SKIPPED_NO_VOICE", "fix"),
+    ("M_NO_ANSWER", "F_SKIPPED_NO_VOICE", "fix"),
+    ("M_OK", "F_SKIPPED", "warn"),
+    ("M_SILENT", "F_SKIPPED", "warn"),
+])
+def test_skipped_flow_needs_a_microphone(mic_code, code, level):
+    r = call("flowVerdict", {"skipped": True, "micCode": mic_code})
+    assert (r["code"], r["level"]) == (code, level)
+    assert call("summary", [r])["text"].startswith("Fix" if level == "fix" else "Ready")
 
 
 def voice(**kw):
@@ -96,7 +113,7 @@ def test_flow_verdict():
     assert call("flowVerdict", {"text": "வணக்கம்"})["level"] == "ok"
     none = call("flowVerdict", {"text": "", "seconds": 30})
     assert none["level"] == "fix" and "Nothing was typed in 30 seconds" in none["text"]
-    assert call("flowVerdict", {"skipped": True})["level"] == "warn"
+    assert call("flowVerdict", {"skipped": True, "micCode": "M_OK"})["level"] == "warn"
 
 
 def test_summary_three_cases():

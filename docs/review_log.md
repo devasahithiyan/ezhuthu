@@ -639,3 +639,12 @@ The owner asked for improvements to the current features and fixes only.
 - **Found (documented, not changed):** class laptops opened over the Wi-Fi keep no recordings (Chrome allows the microphone only on localhost or https). The check page says so, with the fix.
 - **Load test (round 48 code, scratch clone):** 30 students for 5 minutes, 5,128 requests, 0 failed, slowest endpoint p95 0.49 s, server memory at most 69 MB; long exam: every edited answer exact, 125 of 125 recordings on disk.
 - **Regression probes of round 48:** pass.
+
+## Round 50 — hostile review of round 49 (Opus reviewer, two implementers)
+- **Fixed (major, server):** a 578-byte .docx with a huge roman-numeral list start kept a CPU core busy for hours inside the exam server. List starts are clamped and huge numbers are written as digits; the file now reads in about 1 ms.
+- **Fixed (major, honesty):** "Test this computer" said "Ready for the exam" when Wispr Flow was skipped and the microphone was blocked or unavailable (no voice input at all). It now says Fix and why.
+- **Fixed (major, honesty):** copy-protected PDFs (AES, no password needed to open) were called "locked with a password". They now get their own message; no new dependency.
+- **Fixed (major, import, also paste):** options labelled (i)/(ii), 1)/2) or a./b. two to a line lost options, put marks into the question text, or added a question not on the paper. Old against new parsing over 3,114 test strings in both languages: 0 changes outside the new layout cases.
+- **Fixed (minor):** a damaged or zip-encrypted .docx gave HTTP 500; a tracked move in Word duplicated a question; a microphone permission granted after the 20-second wait stayed on and the page called it "blocked".
+- **Checked fine:** the PDF subprocess timeout and caps, zip and XML bombs, XXE, the 16 MB body cap, the check page never creating a session.
+- Every reviewer reproduction was re-run against the fixed code.

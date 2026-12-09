@@ -11,6 +11,7 @@ import sys
 import threading
 import unicodedata
 import zipfile
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -37,6 +38,8 @@ DAMAGED = ("This file could not be opened: it may be damaged, or not really a {}
            "save it again, or paste the questions.")
 ZIP_BIG = ("This Word file holds far more text than a question paper, so it was not opened. Save the paper on its own "
            "and upload that, or paste the questions.")
+PROTECTED = ("This PDF is protected against copying, so Ezhuthu cannot read its text. Open it and save or print it "
+             "as a new PDF (or upload the Word file it was made from), or paste the questions. Nothing was imported.")
 LOCKED = "This PDF is locked with a password. Save an unlocked copy, or paste the questions."
 PDF_SLOW = "Reading this PDF took too long, so it was stopped. Paste the questions instead."
 NO_PYPDF = ("PDF reading is not installed on this computer (run: pip install -r requirements.txt). Upload the Word "
@@ -127,12 +130,16 @@ def _xml(raw: bytes):
 
 def _fmt(n: int, kind: str) -> str:
     if kind in ("lowerLetter", "upperLetter"):
+        if n <= 0:
+            return str(n)
         s, k = "", n
         while k > 0:
             k, r = divmod(k - 1, 26)
             s = chr(97 + r) + s
         return s.upper() if kind == "upperLetter" else s
     if kind in ("lowerRoman", "upperRoman"):
+        if not 0 < n < 4000:
+            return str(n)
         out = ""
         for v, sym in ((1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"),
                        (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
@@ -154,6 +161,11 @@ def _int(s, default=0):
         return default
 
 
+def _count(s, default=1):
+    """A list start value: kept inside 0..10000, so a hostile file cannot ask for a huge number."""
+    return max(0, min(10000, _int(s, default)))
+
+
 class _Numbering:
     """Word keeps "1." and "(a)" as numbering, not as text: count them again here."""
 
@@ -165,14 +177,14 @@ class _Numbering:
                 for l in a.findall(_w("lvl")):
                     lv[_int(l.get(_w("ilvl")))] = (_val(l.find(_w("numFmt"))) or "decimal",
                                                    _val(l.find(_w("lvlText"))) or "",
-                                                   _int(_val(l.find(_w("start"))), 1))
+                                                   _count(_val(l.find(_w("start"))), 1))
                 self.abstract[a.get(_w("abstractNumId"))] = lv
             for n in root.findall(_w("num")):
                 over = {}
                 for o in n.findall(_w("lvlOverride")):
                     s = o.find(_w("startOverride"))
                     if s is not None:
-                        over[_int(o.get(_w("ilvl")))] = _int(_val(s), 1)
+                        over[_int(o.get(_w("ilvl")))] = _count(_val(s), 1)
                 self.nums[n.get(_w("numId"))] = (_val(n.find(_w("abstractNumId"))), over)
         self.count, self.used = {}, set()
 
@@ -239,7 +251,8 @@ class _Docx:
                 out.append("\t")
             elif t in (_w("br"), _w("cr")):
                 out.append("\n")
-            elif t in (f"{{{MC}}}Fallback", _w("delText"), _w("instrText"), _w("del")):
+            elif t in (f"{{{MC}}}Fallback", _w("delText"), _w("instrText"), _w("del"),
+                     _w("moveFrom")):
                 continue
             else:
                 out.append(self.run_text(c))
@@ -320,7 +333,8 @@ def _read_docx(data: bytes):
         return "\n".join(lines), sorted(d.fonts), d.pictures
     except PaperError:
         raise
-    except (zipfile.BadZipFile, ET.ParseError, KeyError, RecursionError, ValueError, OSError, NotImplementedError):
+    except (zipfile.BadZipFile, ET.ParseError, KeyError, RecursionError, ValueError, OSError, NotImplementedError,
+            zlib.error, RuntimeError, EOFError):
         raise PaperError(DAMAGED.format("Word"))
 
 
@@ -344,6 +358,8 @@ def _read_pdf(data: bytes) -> dict:
         raise PaperError(DAMAGED.format("PDF"))
     if r.get("error") == "no_pypdf":
         raise PaperError(NO_PYPDF)
+    if r.get("error") == "protected":
+        raise PaperError(PROTECTED)
     if r.get("error") == "encrypted":
         raise PaperError(LOCKED)
     if r.get("error"):

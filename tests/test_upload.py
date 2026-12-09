@@ -196,3 +196,64 @@ def test_one_option_per_line_is_unchanged():
     r = import_pasted("1. Pick one\n(a) x\n(b) y (2)\n2. Next q", "en")
     assert len(r["questions"]) == 2
     assert r["questions"][0]["options"] == ["x", "y (2)"]
+
+
+# ---------------------------------------------------------------- round 50
+@pytest.mark.parametrize("data", [F.docx_start(10 ** 12), F.docx_start(10 ** 12, "lowerRoman"),
+                                  F.docx_start(10 ** 12, "upperLetter"), F.docx_start(10 ** 30, "lowerLetter"),
+                                  F.docx_start(10 ** 12, kind="override"),
+                                  F.docx_start(10 ** 12, "lowerRoman", kind="override")])
+def test_huge_list_start_returns_at_once(data):
+    t = time.time()
+    r = read(data, "a.docx")
+    assert time.time() - t < 1
+    assert len(r["questions"]) == 1
+
+
+def test_roman_and_letter_formats_are_bounded():
+    assert extract._fmt(4, "lowerRoman") == "iv" and extract._fmt(1994, "upperRoman") == "MCMXCIV"
+    assert extract._fmt(4000, "upperRoman") == "4000" and extract._fmt(0, "lowerRoman") == "0"
+    assert extract._fmt(27, "lowerLetter") == "aa" and extract._fmt(10 ** 40, "lowerLetter")
+    assert extract._count("99999999999999") == 10000 and extract._count("-5") == 0 and extract._count("x") == 1
+
+
+def test_aes_pdf_with_empty_password_is_protected_not_locked():
+    pytest.importorskip("pypdf")
+    try:
+        import cryptography  # noqa: F401
+        pytest.skip("cryptography is installed here, so the file can be read")
+    except ImportError:
+        pass
+    refused(F.pdf_aes_copy_protected(), extract.PROTECTED)
+    refused(F.PDF_LOCKED, extract.LOCKED)  # a real user password is still "locked"
+
+
+def test_dependency_error_maps_to_protected(monkeypatch):
+    from app import pdf_text
+    from pypdf.errors import DependencyError
+
+    class R:
+        is_encrypted = True
+
+        def decrypt(self, pw):
+            raise DependencyError("cryptography is required")
+
+    monkeypatch.setattr("pypdf.PdfReader", lambda *a, **k: R())
+    assert pdf_text.read(b"x")["error"] == "protected"
+    monkeypatch.setattr(extract, "_read_pdf", lambda d: (_ for _ in ()).throw(PaperError(extract.PROTECTED)))
+    refused(b"%PDF-1.4", extract.PROTECTED)
+    assert "protected against copying" in extract.PROTECTED and "Nothing was imported." in extract.PROTECTED
+
+
+def test_damaged_zip_members_are_damaged_not_a_crash(client):  # noqa: F811
+    refused(F.docx_corrupt_deflate(), extract.DAMAGED.format("Word"), name="a.docx")
+    refused(F.docx_encrypted_flag(), extract.DAMAGED.format("Word"), name="a.docx")
+    c, _ = client
+    for data in (F.docx_corrupt_deflate(), F.docx_encrypted_flag()):
+        r = c.post("/api/papers/upload?lang=en&name=a.docx", content=data, headers=OCTET)
+        assert r.status_code == 400 and "could not be opened" in r.text
+
+
+def test_moved_text_is_not_read_twice():
+    r = read(F.docx_moved(), "a.docx")
+    assert [q["text"] for q in r["questions"]].count("Name a river.") == 1

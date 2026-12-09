@@ -47,10 +47,21 @@ export function voiceVerdict({ lang, server, fetched, played, heard, browserTami
   return v("V_NOT_HEARD", "fix", T, "Nothing was heard. Turn the volume up, check that the headphones are plugged in and chosen as this laptop's sound output, then press Play again.");
 }
 
+// With Flow skipped, only a working microphone gives the student any voice input.
+export function skippedFlowLeavesNoVoice(micCode) {
+  return micCode !== "M_OK" && micCode !== "M_SILENT";
+}
+
 // What Wispr Flow did: typed something, nothing (timeout) or was skipped.
-export function flowVerdict({ text, skipped, seconds }) {
+// micCode: the microphone verdict's code. Skipping Flow leaves Chrome speech (hold Esc), which needs the microphone.
+export function flowVerdict({ text, skipped, seconds, micCode }) {
   const T = "Wispr Flow";
-  if (skipped) return v("F_SKIPPED", "warn", T, "Not tested: you chose to skip Wispr Flow. Without it the student holds Esc to use Chrome's own speech.");
+  if (skipped) {
+    if (skippedFlowLeavesNoVoice(micCode)) {
+      return v("F_SKIPPED_NO_VOICE", "fix", T, "No voice input on this laptop: without Wispr Flow the student uses Chrome's own speech (hold Esc), which needs the microphone, and the microphone is not available here (see Microphone recordings below). Install and sign in to Wispr Flow, or fix the microphone, then press Test again.");
+    }
+    return v("F_SKIPPED", "warn", T, "Not tested: you chose to skip Wispr Flow. Without it the student holds Esc to use Chrome's own speech, which needs the microphone.");
+  }
   if ((text || "").trim()) return v("F_OK", "ok", T, `Wispr Flow typed “${text.trim()}” into Ezhuthu.`);
   return v("F_NONE", "fix", T, `Nothing was typed in ${seconds} seconds. Check that Wispr Flow is open and signed in on this laptop, and hold its key the whole time you speak (fn on a Mac; Ctrl and the Windows key on Windows). Then press Try again.`);
 }
@@ -79,6 +90,9 @@ export function micVerdict({ secure, origin, error, seconds, rms }) {
   }
   if (error === "NotAllowedError" || error === "SecurityError") {
     return v("M_DENIED", "warn", T, "Microphone access is blocked for Ezhuthu in Chrome. The exam works, but no recordings are kept. Click the icon to the left of the address, set Microphone to Allow, then press Test again.");
+  }
+  if (error === "NoAnswer") {
+    return v("M_NO_ANSWER", "warn", T, "Chrome's microphone question was not answered in time. Press Test again and choose Allow when Chrome asks.");
   }
   if (error === "NotFoundError" || error === "OverconstrainedError") {
     return v("M_NO_DEVICE", "warn", T, "No microphone was found on this laptop. The exam works, but no recordings are kept. Plug in the headset, then press Test again.");

@@ -270,3 +270,61 @@ def __getattr__(name):  # the two big or pypdf-dependent ones are built only whe
         value = globals()[name] = _LAZY[name]()
         return value
     raise AttributeError(name)
+
+
+# ---------------------------------------------------------------- hostile and odd files (round 50)
+def docx_start(value, fmt="upperRoman", kind="start"):
+    """A one-question Word file whose list starts at `value` (a hostile one asks for 1e12)."""
+    over = f'<w:lvlOverride w:ilvl="0"><w:startOverride w:val="{value}"/></w:lvlOverride>' if kind == "override" else ""
+    st = f'<w:start w:val="{value}"/>' if kind == "start" else ""
+    num = (f'<w:numbering xmlns:w="{W_NS}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">{st}'
+           f'<w:numFmt w:val="{fmt}"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>'
+           f'<w:num w:numId="1"><w:abstractNumId w:val="0"/>{over}</w:num></w:numbering>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml", f'<w:document xmlns:w="{W_NS}"><w:body>'
+                   f'<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'
+                   f'<w:r><w:t>What is it? (1)</w:t></w:r></w:p></w:body></w:document>')
+        z.writestr("word/numbering.xml", num)
+    return buf.getvalue()
+
+
+def docx_moved():
+    """A paragraph moved in Word: moveFrom holds the old place, moveTo the new one."""
+    body = (para("1. What is the capital of India? (1)")
+            + f'<w:p><w:moveFrom w:id="1" w:author="T" w:date="2026-01-01T00:00:00Z"><w:r><w:t>2. Name a river.</w:t></w:r></w:moveFrom></w:p>'
+            + para("3. Name a planet. (2)")
+            + f'<w:p><w:moveTo w:id="2" w:author="T" w:date="2026-01-01T00:00:00Z"><w:r><w:t>2. Name a river.</w:t></w:r></w:moveTo></w:p>')
+    return docx(body, numbering=False)
+
+
+def docx_corrupt_deflate():
+    d = bytearray(docx(para("1. What is 2+2? (1)"), numbering=False))
+    i = bytes(d).find(b"word/document.xml") + len("word/document.xml")
+    for k in range(i + 5, i + 25):
+        d[k] ^= 0xFF
+    return bytes(d)
+
+
+def docx_encrypted_flag():
+    d = bytearray(docx(para("1. What is 2+2? (1)"), numbering=False))
+    for sig, off in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):  # the "encrypted" bit of every entry
+        i = bytes(d).find(sig)
+        while i >= 0:
+            d[i + off] |= 1
+            i = bytes(d).find(sig, i + 4)
+    return bytes(d)
+
+
+def pdf_aes_copy_protected():
+    """An AES-128 PDF that opens with an empty password (copy protection only). Built from an RC4 one
+    written by pypdf (which needs no extra package) by changing the crypt dictionary."""
+    from pypdf import PdfReader, PdfWriter
+    base = pdf([["1. What is the capital of India? (2)"]])
+    w = PdfWriter(clone_from=PdfReader(io.BytesIO(base)))
+    w.encrypt(user_password="", owner_password="owner", algorithm="RC4-128")
+    buf = io.BytesIO()
+    w.write(buf)
+    return buf.getvalue().replace(
+        b"/V 2", b"/V 4 /CF << /StdCF << /CFM /AESV2 /Length 16 /AuthEvent /DocOpen >> >> /StmF /StdCF /StrF /StdCF",
+        1).replace(b"/R 3", b"/R 4", 1)

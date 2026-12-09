@@ -624,19 +624,25 @@ def _split_options(text: str):
     return text, []
 
 
+P_OPT_DOT = re.compile(r"(?:^|\s)\(?([a-fA-F]|[அஆஇஈஉஊ])\s*[.)]\s+")
+
+
 def _more_options(line: str, have: int) -> list:
     """Options on a line of their own that go on from the ones already found ("(c) salt (d) water" after
-    "(a) acid (b) base"), else []. Only when the labels carry on in order, so nothing else is split."""
-    if have < 1:
-        return []
-    parts = P_OPT.split(" " + line)
-    if len(parts) < 5 or parts[0].strip():
-        return []
-    labels = parts[1::2]
-    n = len(labels)
-    if [x.lower() for x in labels] != list("abcdef")[have:have + n] and "".join(labels) != TA_LETTERS[have:have + n]:
-        return []
-    return [p.strip(" ;,") for p in parts[2::2]]
+    "(a) acid (b) base"; "(iii) .. (iv) .."; "3) 5 4) 6"; "c. salt d. water"), else []. Only when at least
+    two labels carry on in order from the `have` options found so far, so nothing else is split."""
+    for pat in (P_OPT, P_OPT_DOT):
+        parts = pat.split(" " + line)
+        if len(parts) < 5 or parts[0].strip():
+            continue
+        labels = parts[1::2]
+        n = len(labels)
+        low = [x.lower() for x in labels]
+        if (low == list("abcdef")[have:have + n] or "".join(labels) == TA_LETTERS[have:have + n]
+                or (pat is P_OPT and (low == ROMAN_L[have:have + n]
+                                      or low == [str(k) for k in range(have + 1, have + n + 1)]))):
+            return [p.strip(" ;,") for p in parts[2::2]]
+    return []
 
 
 class _QM:  # P_QSTART's two forms, as (number, rest)
@@ -782,10 +788,15 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         m = _qstart(line)
         if a and cur is not None:
             cur["answer"] = a.group(1).strip()
+        elif cur is not None and cur["opts"] and _more_options(line, len(cur["opts"])):
+            cur["opts"] += _more_options(line, len(cur["opts"]))  # "(iii) NaCl (iv) H2O" / "3) 5 4) 6" go on from the options before
+        elif cur is not None and not cur["opts"] and _more_options(line, 0):
+            cur["opts"] += _more_options(line, 0)  # "a. HCl b. NaOH" / "அ. … ஆ. …"
         elif cur is not None and not cur["opts"] and _split_options(line)[1] and not _split_options(line)[0]:
             cur["opts"] += _split_options(line)[1]  # "1) 3 2) 4 3) 5" / "(i) one (ii) two": options, not a question
         elif cur is not None and P_OPT_LINE.match(line) and not P_HEAD.match(line):
-            cur["opts"] += _more_options(line, len(cur["opts"])) or [P_OPT_LINE.sub("", line).strip()]
+            have = len(cur["opts"]) or len(_split_options(" ".join(cur["lines"]))[1])  # options may be in the question line
+            cur["opts"] += _more_options(line, have) or [P_OPT_LINE.sub("", line).strip()]
         elif P_HEAD.match(line) and not m or (cur is None and not m):
             finish()
             k = _p_kind(line)

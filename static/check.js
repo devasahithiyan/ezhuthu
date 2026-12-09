@@ -79,15 +79,20 @@ function micStart() {
   const secure = !!window.isSecureContext && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   if (!secure) return { secure: false, ready: Promise.resolve({}) };
   const recorder = new WavRecorder();
+  const state = { settled: false };
+  const rolling = recorder.startRolling().then(
+    () => { state.settled = true; return {}; },
+    (e) => { state.settled = true; return { error: (e && e.name) || "Error" }; },
+  );
   const ready = Promise.race([
-    recorder.startRolling().then(() => ({}), (e) => ({ error: (e && e.name) || "Error" })),
-    new Promise((r) => setTimeout(() => r({ error: "NotAllowedError" }), MIC_WAIT_MS)),
+    rolling,
+    new Promise((r) => setTimeout(() => r({ error: "NoAnswer" }), MIC_WAIT_MS)),
   ]);
-  return { secure: true, recorder, ready };
+  return { secure: true, recorder, ready, rolling, state };
 }
 
 async function micEnd() {
-  const { secure, recorder } = mic;
+  const { secure, recorder, rolling, state } = mic;
   const got = await mic.ready;
   let seconds = 0;
   let rms = 0;
@@ -99,6 +104,17 @@ async function micEnd() {
     if (recorder && recorder.stream) recorder.stream.getTracks().forEach((t) => t.stop());
     if (recorder && recorder.ctx) recorder.ctx.close();
   } catch (_) { /* already closed */ }
+  if (rolling && !state.settled) {
+    // permission may still be granted later: switch the microphone off the moment it is
+    rolling.then((r) => {
+      if (r.error) return;
+      try {
+        if (recorder.node) recorder.node.onaudioprocess = null;
+        if (recorder.stream) recorder.stream.getTracks().forEach((t) => t.stop());
+        if (recorder.ctx) recorder.ctx.close();
+      } catch (_) { /* already closed */ }
+    });
+  }
   return micVerdict({ secure, origin: location.origin, error: got.error, seconds, rms });
 }
 
@@ -221,10 +237,10 @@ function wireFlowBox() {
 // ---------------------------------------------------------------- the run
 async function finish(r) {
   step = "finishing";
-  const flow = flowVerdict({ text: r.text, skipped: r.skipped, seconds: WAIT_S });
-  setRow("flow", flow);
+  const micRow = await micEnd();
+  setRow("flow", flowVerdict({ text: r.text, skipped: r.skipped, seconds: WAIT_S, micCode: micRow.code }));
   setRow("lang", langVerdict(r.text, lang));
-  setRow("mic", await micEnd());
+  setRow("mic", micRow);
   $("check-box").hidden = true;
   $("flow-label").hidden = true;
   $("flow-skip").hidden = true;

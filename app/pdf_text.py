@@ -37,7 +37,10 @@ def read(data: bytes, max_pages: int = 40, max_chars: int = 60000) -> dict:
             try:
                 ok = rd.decrypt("")
             except DependencyError:
-                ok = 0
+                # AES needs the optional "cryptography" package, which is not installed. We cannot tell a
+                # copy-protected file from a password-locked one, and most are copy-protected only.
+                out["error"] = "protected"
+                return out
             if not ok:
                 out["error"] = "encrypted"
                 return out
@@ -53,7 +56,7 @@ def read(data: bytes, max_pages: int = 40, max_chars: int = 60000) -> dict:
                 if n not in out["fonts"]:
                     out["fonts"].append(n)
     except DependencyError:
-        out["error"] = "encrypted"
+        out = {"pages": [], "total": 0, "fonts": [], "error": "protected"}
     except Exception:  # noqa: BLE001  (anything pypdf cannot parse is a damaged file)
         out = {"pages": [], "total": 0, "fonts": [], "error": "damaged"}
     return out
