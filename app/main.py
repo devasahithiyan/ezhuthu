@@ -1513,6 +1513,34 @@ def addresses_app(text: str) -> bool:
     return bool(set(ws) & APP_CUES) or any(w.startswith(("பதில", "கேள்வி")) for w in ws)
 
 
+# a word said before "next question" that is only acknowledgement, never an answer on a blank
+_COMMAND_ONLY_HEAD = {"sari", "சரி", "ok", "okay", "yes", "yeah", "yep", "no", "nope", "hmm", "um", "uh", "hello", "hi", "hey",
+                      "ஆம்", "ஆமாம்", "ஆமா", "வணக்கம்", "ம்", "ம்ம்"}
+
+
+from .scribe_core import LINK_WORDS, DETERMINERS  # noqa: E402
+
+
+def _blank_chatter_lead(text: str, cmd: dict) -> str:
+    """split_trailing_command drops a chatter head ("Right. Next question."). On a blank that head can be
+    the student's one-word answer, so give it back; "" keeps nothing to write ("OK. Next question.")."""
+    from .scribe_core import BLANK_LEAD, BLANK_NOISE, FILLER_TOKENS, LEAD_TALK
+    t = text.strip()
+    parts = re.split(r"(?<=[.,!?;।])\s+", t)
+    for cut in range(len(parts) - 1, 0, -1):
+        head, tail = " ".join(parts[:cut]).strip(), " ".join(parts[cut:]).strip()
+        if parse_intent(tail, "answer") != cmd:
+            continue
+        ws = words(head)
+        # talk to the app, hedges and acknowledgements stay command-only; "Right", "Well", "Time", "Good" can be the answer
+        quiet = (BLANK_NOISE - {"right", "correct", "wrong", "time", "second", "minute", "moment", "one"}) \
+            | (LEAD_TALK - {"well"}) | BLANK_LEAD | _COMMAND_ONLY_HEAD | FILLER_TOKENS
+        if not ws or all(w in quiet for w in ws):
+            return ""
+        return head.rstrip(".!?।,; ").strip()
+    return ""
+
+
 @app.post("/api/intent")
 def intent(body: TextIn):
     """Rules first (instant, tested). Only when they are unsure does a Groq-hosted model help:
@@ -1528,8 +1556,11 @@ def intent(body: TextIn):
         # checked first: "Four. Next question." must write "Four." (not go to question 4)
         split = split_trailing_command(body.text, body.options if body.qtype == "choose" else ())
         if split:  # "Ohm. Next question.": write "Ohm." first, then go on ("" = nothing to write)
+            lead = split[0]
+            if not lead and body.qtype == "blank":
+                lead = _blank_chatter_lead(body.text, split[1])  # "Right. Next question.": "Right" is an answer
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
-                    "choice": None, "lead": split[0]}
+                    "choice": None, "lead": lead}
     if it is None and body.state == "answer" and body.qtype == "blank":
         toks = body.text.split()
         for k in range(len(toks) - 1, 0, -1):  # "ஓம் அடுத்தது", "hundred finish exam": answer, then the command
@@ -1539,11 +1570,23 @@ def intent(body: TextIn):
                 continue  # "volt no ohm next": the correction belongs to the answer
             if ti and ti["intent"] != "goto" and ti.get("n") is not None:
                 continue  # a number belongs to the answer, not to "next"
+            if ti and len(words(head)) > 1 and words(head)[-1] in (LINK_WORDS | DETERMINERS) \
+                    and any(w.startswith(("question", "கேள்வி")) for w in words(tail)):
+                continue  # "Same as the previous question", "...in the next question": part of the answer
+            if ti and ti["intent"] == "repeat" and len(words(tail)) == 1 and words(tail)[0].startswith(("question", "கேள்வி")) \
+                    and (lambda t2: bool(t2) and t2["intent"] != "repeat")(parse_intent(" ".join(toks[k - 1:]), "answer")):
+                continue  # "காலை அடுத்த கேள்வி": a bare "question" is the end of "next question", not a repeat
             # any short head (not only the expected word): the reply must never reveal whether a
             # guess is right
             if ti and ti["intent"] not in ("yes", "no", "clear", "undo") and 0 < len(head.split()) <= 4:
+                lead = head.rstrip(",")
+                if ti["intent"] == "goto":  # "காலை கேள்வி 3-க்கு போங்க", "Right go to question 3": the lead is only "காலை" / "Right"
+                    hw = lead.split()
+                    while hw and (words(hw[-1]) or [""])[0] in ("go", "to", "question", "number", "no", "கேள்வி", "கேள்வியை", "கேள்விக்கு"):
+                        hw.pop()
+                    lead = " ".join(hw)
                 return {"intent": ti, "edit": None, "reply": None, "near_command": None, "source": "rules",
-                        "choice": None, "lead": head.rstrip(",")}
+                        "choice": None, "lead": lead}
     if it is None and body.state == "answer" and body.qtype == "choose" and body.options:
         parts = re.split(r"(?<=[.,!?;।])\s+", body.text.strip())
         cuts = range(len(parts) - 1, 0, -1)

@@ -648,3 +648,12 @@ The owner asked for improvements to the current features and fixes only.
 - **Fixed (minor):** a damaged or zip-encrypted .docx gave HTTP 500; a tracked move in Word duplicated a question; a microphone permission granted after the 20-second wait stayed on and the page called it "blocked".
 - **Checked fine:** the PDF subprocess timeout and caps, zip and XML bombs, XXE, the 16 MB body cap, the check page never creating a session.
 - Every reviewer reproduction was re-run against the fixed code.
+
+## Round 51 — hostile review of round 50 and the exam path (Opus reviewer, two implementers)
+- **Fixed (major, loses an answer):** on a blank question, "Right next question" or "காலை அடுத்த கேள்வி" wrote "Right next" and repeated the question; it now writes "Right" and moves on. "காலை கேள்வி 3-க்கு போங்க" writes "காலை", not "காலை கேள்வி".
+- **Fixed (major, loses an answer):** on a blank question, "Right. Next question." (also Good, Fine, காலை, நன்றி) moved on without writing the answer. "சரி", "OK", "yes", "I don't know" before a command stay command-only.
+- **Fixed (major, loses an answer):** English answers ending "…in the previous question", "Same as the previous question." were cut and the app navigated away. "Go to the previous question" and "Oxygen. Previous question." still navigate.
+- **Fixed (major, round 50 regression):** a numbered maths question after (a)/(b) options ("3) Evaluate 2 × (1 + 4)") was swallowed into the options.
+- **Fixed (major, honesty):** on "Test this computer", a microphone that could not start (another app using it) counted as working.
+- **Fixed (minor, import):** marks at the end of an option line ("(d) pascal (1)") are the question's marks; a line that only looks like an option ("A. P. J. Abdul Kalam…") is kept in the question text instead of being dropped.
+- **Guards:** /api/intent over 3,053 strings (every test literal, every quoted run-sheet and video-script line) × 4 question types × 2 languages: only the 3 bug inputs changed. import_pasted over every test literal: only the bug cases changed.

@@ -1080,6 +1080,10 @@ ONE_WORD_SPLIT = {"next", "previous", "help", "status", "time", "அடுத்
                   "முடிஞ்சது", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "முடித்துவிட்டேன்", "done", "finished"}
 
 
+DETERMINERS = {"the", "a", "an", "this", "that", "my", "your", "our", "its", "his", "her", "their"}
+LINK_WORDS = {"in", "as", "from", "to", "of", "at", "on", "with", "like", "than", "about", "for", "into", "by"}
+
+
 def _answer_head(head: str) -> bool:
     """Words that can stand as an answer before a command: content, a number ("Four."), a letter."""
     if not head or parse_intent(head, "answer") is not None or is_chatter(head):
@@ -1143,6 +1147,8 @@ def split_trailing_command(text: str, options=()):
             continue  # "நான்கு அடுத்த கேள்வி": the number is the answer, not part of "next"
         if it and it["intent"] not in SPLIT_EXCLUDE and lead_talk(head):
             return "", it
+        if it and len(words(head)) > 1 and words(head)[-1] in LINK_WORDS | DETERMINERS:
+            continue  # "Same as the previous question": the question is part of the answer
         if it and it["intent"] not in SPLIT_EXCLUDE and head_ok(head):
             return head, it
     return None

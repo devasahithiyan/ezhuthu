@@ -195,7 +195,9 @@ def test_two_column_options_in_a_paste():
 def test_one_option_per_line_is_unchanged():
     r = import_pasted("1. Pick one\n(a) x\n(b) y (2)\n2. Next q", "en")
     assert len(r["questions"]) == 2
-    assert r["questions"][0]["options"] == ["x", "y (2)"]
+    # Round 51: marks at the end of the last option line are the question's marks.
+    assert r["questions"][0]["options"] == ["x", "y"]
+    assert r["questions"][0]["marks"] == 2
 
 
 # ---------------------------------------------------------------- round 50

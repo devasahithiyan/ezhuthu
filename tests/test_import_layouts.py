@@ -53,3 +53,29 @@ def test_single_label_and_sentences_do_not_split():
     # labels must start at the next one in order
     q = one("1. Which? (1)\n(a) HCl (b) NaOH\nb. NaCl c. H2O")
     assert q["options"][:2] == ["HCl", "NaOH"]
+
+
+# ---- round 51 ----
+@pytest.mark.parametrize("text,opts,texts", [
+    ("1) Is 7 a prime number?\n(a) Yes (b) No\n3) Evaluate 2 × (1 + 4)", ["Yes", "No"], ["Is 7 a prime number?", "Evaluate 2 × (1 + 4)"]),
+    ("1) Which is prime?\n(a) 4 (b) 6 (c) 7 (d) 9\n5) Find the value of 2(4 + 6)", ["4", "6", "7", "9"],
+     ["Which is prime?", "Find the value of 2(4 + 6)"]),
+])
+def test_a_maths_question_is_not_swallowed_into_the_options_before(text, opts, texts):
+    r = import_pasted(text, "en")
+    assert [q["text"] for q in r["questions"]] == texts
+    assert r["questions"][0]["options"] == opts and r["questions"][1]["options"] == []
+
+
+def test_marks_after_the_last_option_are_the_questions_marks():
+    q = one("1. The unit of force is\n(a) newton (b) joule (c) watt (d) pascal (1)")
+    assert q["options"] == ["newton", "joule", "watt", "pascal"] and q["marks"] == 1
+    q = one("1. ஒளிச்சேர்க்கை எது?\nஅ. ஒளிச்சேர்க்கை ஆ. சுவாசம் (5)", "ta")
+    assert q["options"] == ["ஒளிச்சேர்க்கை", "சுவாசம்"] and q["marks"] == 5
+
+
+def test_a_lone_option_like_line_goes_back_into_the_question():
+    q = one("1. Read the following.\nA. P. J. Abdul Kalam was born in Rameswaram.")
+    assert q["type"] != "choose" and "A. P. J. Abdul Kalam was born in Rameswaram." in q["text"]
+    q = one("1. Write the answer.\na. m. and p. m. are used for time.")
+    assert "a. m. and p. m. are used for time." in q["text"]

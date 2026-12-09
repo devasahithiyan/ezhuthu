@@ -627,10 +627,15 @@ def _split_options(text: str):
 P_OPT_DOT = re.compile(r"(?:^|\s)\(?([a-fA-F]|[அஆஇஈஉஊ])\s*[.)]\s+")
 
 
-def _more_options(line: str, have: int) -> list:
+_OPT_BAD_END = tuple("(+-−–—×÷*/=^<>")
+
+
+def _more_options(line: str, have: int, digit: bool = False) -> list:
     """Options on a line of their own that go on from the ones already found ("(c) salt (d) water" after
     "(a) acid (b) base"; "(iii) .. (iv) .."; "3) 5 4) 6"; "c. salt d. water"), else []. Only when at least
-    two labels carry on in order from the `have` options found so far, so nothing else is split."""
+    two labels carry on in order from the `have` options found so far, so nothing else is split. Digit labels
+    ("3) 5 4) 6") only go on from options that are themselves digit-labelled (`digit`), or start a list
+    (`have` 0), and a part that is empty or ends in "(" or an operator is a sum, not an option."""
     for pat in (P_OPT, P_OPT_DOT):
         parts = pat.split(" " + line)
         if len(parts) < 5 or parts[0].strip():
@@ -638,10 +643,13 @@ def _more_options(line: str, have: int) -> list:
         labels = parts[1::2]
         n = len(labels)
         low = [x.lower() for x in labels]
+        digits = low == [str(k) for k in range(have + 1, have + n + 1)]
         if (low == list("abcdef")[have:have + n] or "".join(labels) == TA_LETTERS[have:have + n]
-                or (pat is P_OPT and (low == ROMAN_L[have:have + n]
-                                      or low == [str(k) for k in range(have + 1, have + n + 1)]))):
-            return [p.strip(" ;,") for p in parts[2::2]]
+                or (pat is P_OPT and (low == ROMAN_L[have:have + n] or (digits and (digit or have == 0))))):
+            opts = [p.strip(" ;,") for p in parts[2::2]]
+            if any(not o or o.endswith(_OPT_BAD_END) for o in opts):
+                continue
+            return opts
     return []
 
 
@@ -688,14 +696,29 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         nonlocal cur
         if cur is None:
             return
+        back = ""
+        if (cur["opts"] and cur["kind"] != "choose" and cur["kind"] != "match"
+                and len(_split_options(" ".join(cur["lines"]))[1]) + len(cur["opts"]) < 2):
+            back = " ".join(cur["optlines"])  # a lone "A. P. J. Abdul Kalam…" line is text, not an option
+            cur["opts"] = []
         body = re.sub(r"[ \t]+", " ", " ".join(cur["lines"])).strip()
         m = P_MARKS.search(body)
         marks = None
         if m and m.start() > 0:
             marks = int(m.group(1) or m.group(2))
             body = body[:m.start()].strip()
+        if back:
+            body = re.sub(r"[ \t]+", " ", body + " " + back).strip()
+            m = P_MARKS.search(body)
+            if marks is None and m and m.start() > 0:
+                marks, body = int(m.group(1) or m.group(2)), body[:m.start()].strip()
         body, opts = _split_options(body)
         opts += cur["opts"]
+        if marks is None and opts:  # "(a) newton (b) joule … (d) pascal (1)": the marks are not part of the last option
+            mo = P_MARKS.search(opts[-1])
+            if mo and mo.start() > 0:
+                marks = int(mo.group(1) or mo.group(2))
+                opts[-1] = opts[-1][:mo.start()].strip()
         kind = cur["kind"]
         if kind == "match" and len(cur["pairs"]) >= 2:
             pairs = cur["pairs"][:6]
@@ -788,15 +811,23 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         m = _qstart(line)
         if a and cur is not None:
             cur["answer"] = a.group(1).strip()
-        elif cur is not None and cur["opts"] and _more_options(line, len(cur["opts"])):
-            cur["opts"] += _more_options(line, len(cur["opts"]))  # "(iii) NaCl (iv) H2O" / "3) 5 4) 6" go on from the options before
+        elif cur is not None and cur["opts"] and _more_options(line, len(cur["opts"]), cur["digit"]):
+            cur["opts"] += _more_options(line, len(cur["opts"]), cur["digit"])  # "(iii) NaCl (iv) H2O" / "3) 5 4) 6" go on from the options before
         elif cur is not None and not cur["opts"] and _more_options(line, 0):
             cur["opts"] += _more_options(line, 0)  # "a. HCl b. NaOH" / "அ. … ஆ. …"
+            cur["digit"] = bool(re.match(r"\s*\(?\d", line))
+            cur["optlines"].append(line)
         elif cur is not None and not cur["opts"] and _split_options(line)[1] and not _split_options(line)[0]:
             cur["opts"] += _split_options(line)[1]  # "1) 3 2) 4 3) 5" / "(i) one (ii) two": options, not a question
+            cur["digit"] = bool(re.match(r"\s*\(?\d", line))
+            cur["optlines"].append(line)
         elif cur is not None and P_OPT_LINE.match(line) and not P_HEAD.match(line):
             have = len(cur["opts"]) or len(_split_options(" ".join(cur["lines"]))[1])  # options may be in the question line
-            cur["opts"] += _more_options(line, have) or [P_OPT_LINE.sub("", line).strip()]
+            qdig = bool(re.search(r"(?:^|\s)\(?1\s*\)", " ".join(cur["lines"])))
+            cur["opts"] += _more_options(line, have, cur["digit"] or (not cur["opts"] and qdig)) or [P_OPT_LINE.sub("", line).strip()]
+            cur["optlines"].append(line)
+        elif cur is not None and not m and re.match(r"\s*(?:iv|vi|v|i{1,3})\s*\)\s*\S", line):
+            cur["lines"].append(line)  # "i) is used here…": a lower-case roman item is text, not a heading (headings are "I." / "II)")
         elif P_HEAD.match(line) and not m or (cur is None and not m):
             finish()
             k = _p_kind(line)
@@ -811,7 +842,7 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         elif m:
             finish()
             k = _p_kind(m.group(2))
-            cur = {"lines": [m.group(2)], "opts": [], "pairs": [], "answer": "", "number": m.group(1),
+            cur = {"lines": [m.group(2)], "opts": [], "optlines": [], "digit": False, "pairs": [], "answer": "", "number": m.group(1),
                    "kind": "match" if k == "match" and len(m.group(2)) < 80 else hint["kind"], "marks": hint["marks"]}
         else:
             cur["lines"].append(line)
@@ -821,7 +852,7 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
     if not qs:  # no numbers at all: one question per line
         for line in (text or "").splitlines():
             if line.strip() and not (P_HEAD.match(line) and (P_EACH.search(line) or _p_kind(line))):  # a heading
-                cur = {"lines": [line.strip()], "opts": [], "pairs": [], "kind": None, "marks": None, "answer": "",
+                cur = {"lines": [line.strip()], "opts": [], "optlines": [], "digit": False, "pairs": [], "kind": None, "marks": None, "answer": "",
                        "number": None}
                 finish()
     if not qs:

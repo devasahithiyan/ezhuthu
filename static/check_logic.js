@@ -49,7 +49,7 @@ export function voiceVerdict({ lang, server, fetched, played, heard, browserTami
 
 // With Flow skipped, only a working microphone gives the student any voice input.
 export function skippedFlowLeavesNoVoice(micCode) {
-  return micCode !== "M_OK" && micCode !== "M_SILENT";
+  return micCode !== "M_OK" && micCode !== "M_SILENT"; // M_ERROR: the microphone never started, so no voice
 }
 
 // What Wispr Flow did: typed something, nothing (timeout) or was skipped.
@@ -97,7 +97,10 @@ export function micVerdict({ secure, origin, error, seconds, rms }) {
   if (error === "NotFoundError" || error === "OverconstrainedError") {
     return v("M_NO_DEVICE", "warn", T, "No microphone was found on this laptop. The exam works, but no recordings are kept. Plug in the headset, then press Test again.");
   }
-  if (error || !(seconds >= REC_MIN_SECONDS) || !(rms >= REC_MIN_RMS)) {
+  if (error) {
+    return v("M_ERROR", "warn", T, "The microphone could not be started (another app may be using it). The exam works, but no recordings are kept. Close other apps that use the microphone, then press Test again.");
+  }
+  if (!(seconds >= REC_MIN_SECONDS) || !(rms >= REC_MIN_RMS)) {
     return v("M_SILENT", "warn", T, "The microphone is on, but it recorded only silence while you spoke. The exam works, but recordings may be empty. Check that Chrome uses the headset microphone (Chrome › Settings › Privacy and security › Site settings › Microphone), then press Test again.");
   }
   const s = Math.round(seconds * 10) / 10;

@@ -57,7 +57,7 @@ def test_microphone_every_branch():
     assert mic(seconds=0.5)["code"] == "M_SILENT"
     assert mic(rms=0.001)["code"] == "M_SILENT"
     assert mic(seconds=0.6, rms=0.002)["code"] == "M_OK"  # the exam's own boundary
-    assert mic(error="AbortError")["code"] == "M_SILENT"
+    assert mic(error="AbortError")["code"] == "M_ERROR"  # round 51: it never started, so it is not "silent"
     na = mic(error="NoAnswer")
     assert (na["code"], na["level"]) == ("M_NO_ANSWER", "warn")
     assert "not answered in time" in na["text"] and "blocked" not in na["text"]
@@ -156,3 +156,20 @@ def test_the_test_line_is_the_exams_own_so_it_is_already_made():
 def test_the_join_page_links_to_the_check():
     html = (STATIC / "join.html").read_text(encoding="utf-8")
     assert 'href="/static/check.html"' in html and 'id="check-link"' in html
+
+
+@pytest.mark.parametrize("error", ["NotReadableError", "AbortError", "Error", "TypeError"])
+def test_a_microphone_that_could_not_start_is_not_a_working_one(error):
+    m = mic(error=error, seconds=0, rms=0)
+    assert (m["code"], m["level"]) == ("M_ERROR", "warn")
+    assert "could not be started" in m["text"] and "no recordings are kept" in m["text"]
+    assert "The microphone is on" not in m["text"]
+
+
+def test_skipped_flow_with_a_microphone_that_could_not_start_has_no_voice():
+    assert call("skippedFlowLeavesNoVoice", "M_ERROR") is True
+    assert call("skippedFlowLeavesNoVoice", "M_SILENT") is False
+    f = call("flowVerdict", {"skipped": True, "micCode": "M_ERROR", "seconds": 30})
+    assert (f["code"], f["level"]) == ("F_SKIPPED_NO_VOICE", "fix")
+    s = call("summary", [mic(error="NotReadableError"), f])
+    assert s["level"] == "fix"
