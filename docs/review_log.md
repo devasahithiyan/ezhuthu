@@ -575,3 +575,10 @@ The planner ran every Tamil line of the finale run-sheet through the parser and 
 - **Added:** a low disk-space warning on the teacher page.
 - **Not changed, by decision:** "வேலை முடிஞ்சுது" still leads to the finish confirm (finishing is always confirmed), and the help lines do not depend on the input mode, because Chrome speech is the fallback only.
 - **Tests:** 1155 unit tests and 38 browser tests, green in three full runs; one load-related failure of an older test during a concurrent browser check passed 5 of 5 on its own.
+
+## Round 44 — final walk through the finale script before the freeze (Opus reviewer)
+Every scripted line and its likely Flow spellings were run through the real endpoints, with and without Groq. There were no code blockers.
+- **Fixed (major):** "delete" typed by Flow as டெலிட் / டிலிட் (short இ) was written into the answer when Groq was slow or unreachable, and "நீக்காதிங்க" was not understood as "don't delete". Both now work with the built-in rules. "ஏசிட்" now matches "acid".
+- **Fixed (minor):** the demo stage told the presenter to press a key after clicking. The click already starts the exam, and the extra key cut the welcome short.
+- **Checked, no change:** the wake guard and the heartbeat cannot act during a 3-minute demo of a 20-minute exam; the demo stage restarts and reloads cleanly.
+- **Setup, not code:** the demo laptop has about 3 GB free, close to the 2 GB low-space banner. The run-sheet now asks for 10 GB free and a check of `/api/storage` on the morning of the finale.

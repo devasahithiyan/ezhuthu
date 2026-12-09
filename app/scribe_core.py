@@ -608,11 +608,11 @@ NO_WORDS = {"இல்லை", "இல்ல", "வேண்டாம்", "வ�
             "கேன்சல்", "நோப்", "ராங்"}
 # Tamil puts negation at the END of a verb: நீக்காதீங்க (don't delete), முடியல / முடிக்கல (not done),
 # சரியில்லை (not right). Any such form in the opening words of a reply means NO.
-NEG_ENDINGS = ("ாதீங்க", "ாதீர்கள்", "ாதே", "ாத", "ாது", "யல", "க்கல", "கல", "வில்லை", "ல்லை", "ல்ல",
+NEG_ENDINGS = ("ாதீங்க", "ாதிங்க", "ாதீர்கள்", "ாதே", "ாத", "ாது", "யல", "க்கல", "கல", "வில்லை", "ல்லை", "ல்ல",
                "க்கலை", "கலை", "யலை", "டாம்")
 # Positive forms of the action a question asks about. "Submit the exam?" needs an explicit yes word.
 ACTION_YES = {
-    "delete": ("நீக்கு", "நீக்கி", "நீக்கலாம்", "நீக்கணும்", "டெலீட்", "அழி", "அழிச்சு"),
+    "delete": ("நீக்கு", "நீக்கி", "நீக்கலாம்", "நீக்கணும்", "டெலீட்", "டெலிட்", "டிலிட்", "அழி", "அழிச்சு"),
     "replace": ("மாற்று", "மாற்றி", "மாற்றலாம்", "மாற்றணும்", "மாத்து", "மாத்தி", "மாத்தலாம்", "மாத்தணும்"),
     "finish": ("முடிஞ்சது", "முடிஞ்சுது", "முடிச்சுட்டேன்", "முடிச்சிட்டேன்", "முடிந்தது", "done", "finished", "submit"),
     "insert": ("சேர்", "சேரு", "சேத்து", "சேர்த்து"),
@@ -760,7 +760,7 @@ def near_command(text: str):
 # Edit commands said straight away in answer mode must be COMMAND-SHAPED: every word is an
 # imperative edit verb, a target (sentence / line / this / that / last / after), a number or a
 # filler. "இந்த சேர்மம் நீரில் கரையும்" or "இரண்டாவது வேறுபாடு காரம் லிட்மஸை மாற்றும்" are answers.
-EDIT_COMMAND_FORMS = {"எடுத்துடு", "எடுத்துடுங்க", "எடு", "அழிச்சிடு", "அழிச்சிடுங்க", "அழிச்சுடு", "நீக்கு", "நீக்கவும்", "நீக்கணும்", "அழி", "அழிக்கவும்", "டெலீட்", "டிலீட்", "மாற்று",
+EDIT_COMMAND_FORMS = {"எடுத்துடு", "எடுத்துடுங்க", "எடு", "அழிச்சிடு", "அழிச்சிடுங்க", "அழிச்சுடு", "நீக்கு", "நீக்கவும்", "நீக்கணும்", "அழி", "அழிக்கவும்", "டெலீட்", "டிலீட்", "டெலிட்", "டிலிட்", "மாற்று",
                       "மாற்றவும்", "மாத்து", "மாத்தணும்", "மாற்றணும்", "ரீப்ளேஸ்", "சேர்", "சேர்க்கவும்",
                       "சேர்க்கணும்", "ஆட்", "delete", "remove", "replace", "change", "add",
                       "நீக்கிடு", "நீக்கிவிடு", "நீக்கிடுங்க", "மாத்திடு", "மாற்றிவிடு", "எடுத்துவிடு", "ரிமூவ்", "சேஞ்ச்"}
@@ -816,7 +816,7 @@ def sentence_number(toks):
     return None
 
 
-DELETE = ("நீக்க", "நீக்கு", "அழி", "அழிக்க", "அழிச்சி", "எடுத்துடு", "டெலீட்", "டிலீட்", "delete", "remove")
+DELETE = ("நீக்க", "நீக்கு", "அழி", "அழிக்க", "அழிச்சி", "எடுத்துடு", "டெலீட்", "டிலீட்", "டெலிட்", "டிலிட்", "delete", "remove")
 REPLACE = ("மாற்ற", "மாற்று", "மாத்து", "மாற்றி", "மாத்த", "ரீப்ளேஸ்", "சேஞ்ச்", "replace", "change")
 APPEND = ("சேர்", "சேர்க்க", "சேர்த்து", "ஆட்", "ஆட்", "add", "append", "insert")
 UNDO = ("பழையபடி", "முன்பு போல", "undo")
@@ -1083,7 +1083,7 @@ def option_letter(i: int, lang: str = "ta") -> str:
 
 
 # English words as Wispr writes them in Tamil script, for options written in English or Tamil
-OPTION_ALIKE = {"ஆசிட்": "acid", "அசிட்": "acid", "ஆஸிட்": "acid", "பேஸ்": "base", "பே": "base",  # strip_clitic turns பேஸ் into பே
+OPTION_ALIKE = {"ஆசிட்": "acid", "ஏசிட்": "acid", "அசிட்": "acid", "ஆஸிட்": "acid", "பேஸ்": "base", "பே": "base",  # strip_clitic turns பேஸ் into பே
                  "சால்ட்": "salt", "வாட்டர்": "water",
                 "ட்ரூ": "true", "ட்ரு": "true", "ஃபால்ஸ்": "false", "ஃபால்": "false", "ஃபால்ஸ": "false",
                 "சரி": "சரி", "டிகிரி": "டிகிரி", "degree": "டிகிரி", "degrees": "டிகிரி", "நூறு": "100", "hundred": "100"}

@@ -75,3 +75,23 @@ def test_q3_sentences():
     # documented: without any punctuation it is one sentence, so say it in two holds
     two = clean_utterance("Current voltage-க்கு நேர் விகிதத்தில் இருக்கும் Resistance அதிகமானால் current குறையும்")
     assert len(two["sentences"]) == 1
+
+
+# round 44: spellings Flow may use on stage
+@pytest.mark.parametrize("said", ["ரெண்டாவது sentence-ஐ டெலிட் பண்ணுங்க.", "ரெண்டாவது சென்டென்ஸ டிலிட் பண்ணுங்க",
+                                  "ரெண்டாவது sentence-ஐ டிலிட் பண்ணுங்க"])
+def test_delete_short_i_spellings(said):
+    assert direct_edit(said) == {"op": "delete", "target": 2}
+
+
+@pytest.mark.parametrize("said", ["நீக்காதிங்க", "நீக்காதிங்க.", "டெலிட் பண்ணாதிங்க"])
+def test_delete_confirm_no_short_i(said):
+    assert confirm_reply(said, "delete")["reply"] == "no"
+
+
+def test_delete_confirm_yes_short_i():
+    assert confirm_reply("டெலிட் பண்ணுங்க", "delete")["reply"] == "yes"
+
+
+def test_acid_with_e():
+    assert resolve_choice_any("ஏசிட் தான்", OPTS, ALT) == 0

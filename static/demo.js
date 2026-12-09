@@ -52,8 +52,8 @@
       // Same key as usePrefsFor("Demo student") in app.js: no practice offer, normal speed, full read-backs.
       try { localStorage.setItem("ezhuthu:prefs:demo student", JSON.stringify({ practiced: true })); } catch (_) { /* private mode */ }
       show({ id: ses.id, token: ses.token, lang });
-      say(lang === "ta" ? "Tamil exam ready. Click the student pane, press any key, then speak."
-        : "English exam ready. Click the student pane, press any key, then speak.");
+      say(lang === "ta" ? "Tamil exam ready. Click the student pane once to begin, then speak."
+        : "English exam ready. Click the student pane once to begin, then speak.");
     } catch (_) {
       say("Could not start an exam. Is the server running?");
     }
