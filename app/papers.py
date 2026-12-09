@@ -647,7 +647,7 @@ def _more_options(line: str, have: int, digit: bool = False) -> list:
         if (low == list("abcdef")[have:have + n] or "".join(labels) == TA_LETTERS[have:have + n]
                 or (pat is P_OPT and (low == ROMAN_L[have:have + n] or (digits and (digit or have == 0))))):
             opts = [p.strip(" ;,") for p in parts[2::2]]
-            if any(not o or o.endswith(_OPT_BAD_END) for o in opts):
+            if any(not o or (digits and o.endswith(_OPT_BAD_END)) for o in opts):  # Na+, AB+, O-, grade B+ are real options
                 continue
             return opts
     return []
@@ -712,11 +712,17 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
             m = P_MARKS.search(body)
             if marks is None and m and m.start() > 0:
                 marks, body = int(m.group(1) or m.group(2)), body[:m.start()].strip()
+        if marks is None and cur.get("m0"):
+            marks = cur["m0"]
         body, opts = _split_options(body)
         opts += cur["opts"]
         if marks is None and opts:  # "(a) newton (b) joule … (d) pascal (1)": the marks are not part of the last option
             mo = P_MARKS.search(opts[-1])
-            if mo and mo.start() > 0:
+            # only a spaced "(1)" ending the line, and only when no option has another "(digit":
+            # "Both (1) and (2)", "f(4)", "2(3)", "Statement (3)" in a list of statements are option text
+            if (mo and mo.start() > 0 and mo.group(0)[:1].isspace()
+                    and (opts[-1][:mo.start()].split() or [""])[-1].lower() not in ("and", "or", "of", "to", "with", "by", "than", "&")
+                    and not any(re.search(r"\(\s*\d", o) for o in opts[:-1] + [opts[-1][:mo.start()]])):
                 marks = int(mo.group(1) or mo.group(2))
                 opts[-1] = opts[-1][:mo.start()].strip()
         kind = cur["kind"]
@@ -826,7 +832,12 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
             qdig = bool(re.search(r"(?:^|\s)\(?1\s*\)", " ".join(cur["lines"])))
             cur["opts"] += _more_options(line, have, cur["digit"] or (not cur["opts"] and qdig)) or [P_OPT_LINE.sub("", line).strip()]
             cur["optlines"].append(line)
-        elif cur is not None and not m and re.match(r"\s*(?:iv|vi|v|i{1,3})\s*\)\s*\S", line):
+        elif (cur is not None and not m and not cur["opts"] and not _p_kind(line)
+              and re.match(r"\s*(?:iv|vi|v|i{1,3})\s*\)\s*\S", line)):
+            mm = P_MARKS.search(cur["lines"][0])  # "1. Answer the following. (5)" then "i) …": the marks stay the question's
+            if mm and mm.start() > 0 and not cur.get("m0"):
+                cur["m0"] = int(mm.group(1) or mm.group(2))
+                cur["lines"][0] = cur["lines"][0][:mm.start()].strip()
             cur["lines"].append(line)  # "i) is used here…": a lower-case roman item is text, not a heading (headings are "I." / "II)")
         elif P_HEAD.match(line) and not m or (cur is None and not m):
             finish()

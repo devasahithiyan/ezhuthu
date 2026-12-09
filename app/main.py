@@ -1521,26 +1521,6 @@ _COMMAND_ONLY_HEAD = {"sari", "சரி", "ok", "okay", "yes", "yeah", "yep", "
 from .scribe_core import LINK_WORDS, DETERMINERS  # noqa: E402
 
 
-def _blank_chatter_lead(text: str, cmd: dict) -> str:
-    """split_trailing_command drops a chatter head ("Right. Next question."). On a blank that head can be
-    the student's one-word answer, so give it back; "" keeps nothing to write ("OK. Next question.")."""
-    from .scribe_core import BLANK_LEAD, BLANK_NOISE, FILLER_TOKENS, LEAD_TALK
-    t = text.strip()
-    parts = re.split(r"(?<=[.,!?;।])\s+", t)
-    for cut in range(len(parts) - 1, 0, -1):
-        head, tail = " ".join(parts[:cut]).strip(), " ".join(parts[cut:]).strip()
-        if parse_intent(tail, "answer") != cmd:
-            continue
-        ws = words(head)
-        # talk to the app, hedges and acknowledgements stay command-only; "Right", "Well", "Time", "Good" can be the answer
-        quiet = (BLANK_NOISE - {"right", "correct", "wrong", "time", "second", "minute", "moment", "one"}) \
-            | (LEAD_TALK - {"well"}) | BLANK_LEAD | _COMMAND_ONLY_HEAD | FILLER_TOKENS
-        if not ws or all(w in quiet for w in ws):
-            return ""
-        return head.rstrip(".!?।,; ").strip()
-    return ""
-
-
 @app.post("/api/intent")
 def intent(body: TextIn):
     """Rules first (instant, tested). Only when they are unsure does a Groq-hosted model help:
@@ -1557,8 +1537,6 @@ def intent(body: TextIn):
         split = split_trailing_command(body.text, body.options if body.qtype == "choose" else ())
         if split:  # "Ohm. Next question.": write "Ohm." first, then go on ("" = nothing to write)
             lead = split[0]
-            if not lead and body.qtype == "blank":
-                lead = _blank_chatter_lead(body.text, split[1])  # "Right. Next question.": "Right" is an answer
             return {"intent": split[1], "edit": None, "reply": None, "near_command": None, "source": "rules",
                     "choice": None, "lead": lead}
     if it is None and body.state == "answer" and body.qtype == "blank":

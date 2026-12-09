@@ -17,23 +17,31 @@ def post(text, qtype="blank", lang="en"):
     return (j["intent"] or {}).get("intent"), (j.get("lead") if j["intent"] else None)
 
 
+# chatter before a command is never written: it could overwrite a filled blank (round 52)
 @pytest.mark.parametrize("text,intent,lead", [
     ("காலை அடுத்த கேள்வி", "next", "காலை"),
     ("Right next question", "next", "Right"),
     ("Good next question", "next", "Good"),
     ("Time. Next question.", "next", "Time."),
     ("காலை கேள்வி 3-க்கு போங்க", "goto", "காலை"),
-    ("Right. Next question.", "next", "Right"),
-    ("Good. Next question.", "next", "Good"),
-    ("Fine. Next question.", "next", "Fine"),
-    ("Ready. Next question.", "next", "Ready"),
-    ("Well. Next question.", "next", "Well"),
-    ("காலை. அடுத்த கேள்வி.", "next", "காலை"),
-    ("நன்றி. அடுத்த கேள்வி.", "next", "நன்றி"),
+    ("Right. Next question.", "next", ""),
+    ("Good. Next question.", "next", ""),
+    ("Fine. Next question.", "next", ""),
+    ("Ready. Next question.", "next", ""),
+    ("Well. Next question.", "next", ""),
+    ("காலை. அடுத்த கேள்வி.", "next", ""),
+    ("நன்றி. அடுத்த கேள்வி.", "next", ""),
     ("Oxygen. Previous question.", "prev", "Oxygen."),
 ])
 def test_blank_word_then_command_keeps_the_word(text, intent, lead):
     assert post(text) == (intent, lead)
+
+
+@pytest.mark.parametrize("text", ["Thank you. Next question.", "ஓகே. அடுத்த கேள்வி.", "சரிங்க. அடுத்த கேள்வி.",
+                                  "Got it. Next question.", "Okay thank you. Next question."])
+def test_chatter_before_command_never_leads(text):
+    intent, lead = post(text)
+    assert intent == "next" and lead == ""
 
 
 @pytest.mark.parametrize("text", ["I don't know. Next question.", "OK. Next question.", "சரி. அடுத்த கேள்வி.",

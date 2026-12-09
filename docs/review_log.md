@@ -651,9 +651,16 @@ The owner asked for improvements to the current features and fixes only.
 
 ## Round 51 — hostile review of round 50 and the exam path (Opus reviewer, two implementers)
 - **Fixed (major, loses an answer):** on a blank question, "Right next question" or "காலை அடுத்த கேள்வி" wrote "Right next" and repeated the question; it now writes "Right" and moves on. "காலை கேள்வி 3-க்கு போங்க" writes "காலை", not "காலை கேள்வி".
-- **Fixed (major, loses an answer):** on a blank question, "Right. Next question." (also Good, Fine, காலை, நன்றி) moved on without writing the answer. "சரி", "OK", "yes", "I don't know" before a command stay command-only.
+- ~~Fixed: on a blank question, "Right. Next question." moved on without writing "Right".~~ Reverted in round 52: it let "Thank you. Next question." overwrite a filled blank.
 - **Fixed (major, loses an answer):** English answers ending "…in the previous question", "Same as the previous question." were cut and the app navigated away. "Go to the previous question" and "Oxygen. Previous question." still navigate.
 - **Fixed (major, round 50 regression):** a numbered maths question after (a)/(b) options ("3) Evaluate 2 × (1 + 4)") was swallowed into the options.
 - **Fixed (major, honesty):** on "Test this computer", a microphone that could not start (another app using it) counted as working.
 - **Fixed (minor, import):** marks at the end of an option line ("(d) pascal (1)") are the question's marks; a line that only looks like an option ("A. P. J. Abdul Kalam…") is kept in the question text instead of being dropped.
 - **Guards:** /api/intent over 3,053 strings (every test literal, every quoted run-sheet and video-script line) × 4 question types × 2 languages: only the 3 bug inputs changed. import_pasted over every test literal: only the bug cases changed.
+
+## Round 52 — regression review of round 51 (Opus reviewer, one implementer)
+- **Reverted (blocker, round 51 regression):** on a blank question, chatter before a command ("Thank you. Next question.", "ஓகே. அடுத்த கேள்வி.", "Got it. Next question.") replaced an answer the student had already given. Chatter before a command is again never written, as in round 50. Trade-off, by decision: "Right. Next question." does not write "Right"; the student says "Right" on its own instead.
+- **Fixed (major, round 51 regression):** options ending in + or − (ions "Na+ … Cl-", blood groups "AB+ … O-", grades) were merged into one option.
+- **Fixed (major, round 51 regression):** marks were cut out of real option text ("(d) Both (1) and (2)", "(d) f(4)").
+- **Fixed (minor):** a question's marks on the first line before "i) … ii) …" items are kept; "i) Fill in the blanks" stays a section heading.
+- **Guards against round 50 (c7b247f):** /api/intent over 28,192 cases: 44 texts differ, all intended round 51 improvements, and no chatter lead remains. import_pasted: every difference is an intended improvement; the ion, blood-group and f(4) cases match round 50 exactly.
