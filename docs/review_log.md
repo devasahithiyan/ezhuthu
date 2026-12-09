@@ -622,3 +622,12 @@ The owner asked for improvements to the current features and fixes only.
 - **Run sheet:** Q&A 4 corrected — the code has an optional hook for Wispr's invite-only API (never used or tested; we have no access); it had said there was none. Scroll step at 2:28, restart with clean data after the practice exam, check how Flow types ordinals.
 - **Teacher seat:** no new bug worth the risk.
 - **Tests:** 1341 unit and 62 browser tests, green three runs in a row. Checked live in the preview: "கேள்வி 3-க்கு போங்க" moves and keeps Q1; "ஆமாம், சப்மிட் பண்ணுங்க." submits on the first reply.
+
+## Round 48 — the English-medium seat, the English fallback, exam-day robustness (Opus reviewer, two implementers)
+- **Fixed (major, loses an answer):** a polite word before a command ("Kindly go to the next question.", "Just…", "Ma'am…", "I'd like to go to the next question.") was written as the answer, replacing a blank's answer with "Kindly.".
+- **Fixed (major UX):** a trailing "thank you" made commands answer text ("Next question. Thank you.", "I'm done. Thank you."), and "Yes, thank you." repeated the finish question.
+- **Fixed (major, a paper could never be submitted):** a dictation over about 3,900 characters, or an unpunctuated Tamil sentence over 3,000, was accepted and read back, but every later save then failed. The save limits now match what one utterance may hold.
+- **Added:** common Indian-English command forms; Flow's line breaks become sentence breaks. Lead's amendment: a bare "Finished."/"Completed." stays an answer.
+- **Fallback A** (the English demo) is now covered by a browser test on the demo stage; the run sheet says to switch Flow to English first.
+- **Corpus diff:** over 2,697 strings (every test literal, the run sheet and the video script), no run-sheet or script line changed.
+- **Tests:** 1427 unit and 67 browser tests, green three runs in a row. Checked live in the preview.

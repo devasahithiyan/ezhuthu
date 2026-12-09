@@ -615,6 +615,12 @@ function wireWisprBox() {
   if (S.input === "wispr-app") box.focus();
 }
 
+// Wispr Flow types a list or "new line" as a line break: that is a sentence break, never a space
+// ("1. Light absorption⏎2. Water splitting" stays two sentences). Text without a line break is unchanged.
+function flowLines(raw) {
+  return String(raw || "").replace(/([^\s.?!।:;,])[ \t]*(?:\r?\n\s*)+/g, "$1. ").replace(/\s+/g, " ").trim();
+}
+
 async function takeUtterance() {
   const box = $("wispr-box");
   // A blind student cannot see "press space to begin": the first thing Wispr types
@@ -626,7 +632,7 @@ async function takeUtterance() {
   }
   settleTimer = null;
   S.turns = (S.turns || 0) + 1; // one per utterance (see hush / "repeat")
-  let text = box.value.replace(/\s+/g, " ").trim();
+  let text = flowLines(box.value);
   diag("utterance", { text, words: text ? text.split(" ").length : 0, state: S.state, q: S.q + 1 });
   box.value = "";
   if (!text) return;

@@ -69,6 +69,9 @@ AUDIO_NAME = re.compile(r"^e[0-9a-z-]{1,40}\.wav$")
 MAX_AUDIO_B64 = 12_000_000  # ~9 MB of WAV, about 4.5 minutes at 16 kHz
 MIN_WAV_BYTES = 44 + 16000  # header + 0.5 s of 16 kHz 16-bit audio
 MAX_BODY = 16_000_000
+TEXT_MAX = 5000  # one utterance, as /api/clean and /api/intent accept it
+SENTENCE_MAX = TEXT_MAX + 1000  # a saved sentence can be a whole utterance: Tamil from Flow often has no full stops
+EVENT_MAX = 4 * TEXT_MAX + 4000  # a "replace" carries the new and the old sentence, both JSON-escaped
 GRACE_S = 120  # network grace after an exam's deadline
 LOCK = threading.Lock()  # one writer at a time (single small server)
 ALIVE = SESSIONS / "_alive.json"  # when the server last knew it was running (to find the time it was off)
@@ -1370,7 +1373,7 @@ def load_utterances(sid: str) -> dict:
 
 
 class TextIn(BaseModel):
-    text: str = Field(..., max_length=5000)
+    text: str = Field(..., max_length=TEXT_MAX)
     n_sentences: int = 0
     state: str = "answer"
     question: str = Field("", max_length=4000)  # the exam question, as context for the model (cut to 400 below)
@@ -1386,7 +1389,7 @@ class TextIn(BaseModel):
 
 
 class CleanIn(BaseModel):
-    text: str = Field(..., max_length=5000)
+    text: str = Field(..., max_length=TEXT_MAX)
     session_id: str | None = None
     audio: str | None = Field(None, max_length=60)
     kind: Literal["text", "blank"] = "text"  # a blank keeps only the corrected word(s)
@@ -1713,9 +1716,9 @@ def save_session(s: SessionIn, x_session_token: str | None = Header(None)):
         paper_ = exam_paper(s.id)
         if len(s.answers) != len(paper_["questions"]):
             raise HTTPException(400, "answer count does not match paper")
-        if any(len(a) > 300 or any(len(t) > 3000 for t in a) for a in s.answers):
+        if any(len(a) > 300 or any(len(t) > SENTENCE_MAX for t in a) for a in s.answers):
             raise HTTPException(400, "answer too long")
-        if any(len(json.dumps(e, ensure_ascii=False)) > 4000 for e in s.events):
+        if any(len(json.dumps(e, ensure_ascii=False)) > EVENT_MAX for e in s.events):
             raise HTTPException(400, "audit event too large")
         d = session_dir(s.id)
         if not cfg.get("started_server") and any(isinstance(e, dict) and e.get("type") == "start" for e in s.events):

@@ -312,6 +312,8 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "i", "i'm", "im", "am", "need", "give", "say", "tell", "speak", "can", "you", "could",
                 "want", "let's", "lets", "move", "on", "out", "aloud", "loud", "up", "do", "we", "are",
                 "remaining", "there", "still", "some", "for", "back",
+                # Indian English: "Kindly read my answer", "Question 3, ma'am" (ma'am arrives as ma + am)
+                "kindly", "just", "ma", "maam", "madam", "sir",
                 # contractions arrive split ("let's" -> let s, "what's" -> what s)
                 "let", "s", "lets", "have", "with", "take", "bring", "so", "far", "m", "re", "ll", "t",
                 "shall", "us", "should", "might", "நாம", "நாமும்", "நாங்க", "நான்", "talking", "speaking", "reading",
@@ -320,9 +322,24 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
 NUM_SUFFIX = re.compile(r"(?<=\d)-(?=[\u0b80-\u0bff])")  # "3-க்கு", "2-வது": Flow joins a Tamil case ending to a digit with "-"
 
 
+Q_NUMBER = re.compile(r"(?<![\w])[Qq]\.?\s?(\d{1,3})(?![\w])")  # "Go to Q3", "Q.3": Flow's short form of "question 3"
+
+
 def join_number_suffix(text: str) -> str:
     """For CLASSIFYING a spoken line only (the stored words are never changed): "கேள்வி 3-க்கு" -> "கேள்வி 3க்கு"."""
-    return NUM_SUFFIX.sub("", text or "")
+    return Q_NUMBER.sub(r"question \1", NUM_SUFFIX.sub("", text or ""))
+
+
+# English politeness after a command: "Next question, thank you.", "I'm done. Thank you, ma'am."
+THANKS_TAIL = re.compile(r"[\s,]*\b(?:thank\s+you|thanks)(?:\s+(?:so|very)\s+much)?"
+                         r"(?:[\s,]+(?:ma['’]?am|madam|sir|teacher))?[\s.!]*$", re.I)
+
+
+def drop_thanks(text: str) -> str:
+    """For CLASSIFYING a spoken line only: "Next question. Thank you." -> "Next question." A line that is
+    only thanks is left as it is (it is chatter, asked about before writing)."""
+    t = THANKS_TAIL.sub("", text or "")
+    return t if norm(t) else (text or "")
 
 
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
@@ -338,7 +355,9 @@ STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட",
                   # English: "how much time is left", "give me a minute", "say that again"
                   "is", "what", "i", "am", "need", "a", "give", "speak", "say", "that", "tell", "can",
                   "you", "where", "to", "go", "out", "aloud", "now", "remaining", "there", "for", "do", "back",
-                  "s", "have", "m", "left", "ஆன்சர்", "ஆன்சரை"}
+                  "s", "have", "m", "left", "ஆன்சர்", "ஆன்சரை",
+                  # Indian English: "Kindly read my answer", "Question 3, ma'am"
+                  "kindly", "just", "ma", "maam", "madam", "sir"}
 SELF_CORRECTION = {"நான்", "சொன்னது", "சொன்னேன்", "சொல்லிட்டேன்", "ஐயோ", "மன்னிக்கவும்", "சாரி", "sorry"}
 WRONG_WORDS = {"தவறு", "தவறா", "தப்பு", "தப்பா"}
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
@@ -405,11 +424,21 @@ PHRASE_INTENTS["status"] += ["நான் எந்த கேள்வியி
 PHRASE_INTENTS["finish"] += ["ஐ ஆம் டன்", "ஐ அம் டன்", "ஐ ம் டன்", "ஐ ஆம் ஃபினிஷ்ட்", "தேர்வை முடிச்சிடலாம்",
                              "தேர்வை முடிக்கலாம்", "தேர்வை முடிச்சுடலாம்", "முடிச்சிடலாம்", "தேர்வை சமர்ப்பி",
                              "சப்மிட் பண்ணு", "சப்மிட் பண்ணிடு"]
+# English said the Indian way, with Flow's contractions ("I've" arrives as i + ve). No bare "finished" or
+# "completed": a one-word blank answer ("The reaction is ____" -> "completed") must stay an answer.
+PHRASE_INTENTS["finish"] += ["i ve finished", "i ve finished the exam", "i have finished the exam", "i ve completed",
+                             "i ve completed the exam", "i have completed", "i have completed the exam", "i completed",
+                             "i completed the exam", "i ve done", "i d like to submit", "i would like to submit"]
+PHRASE_INTENTS["readback"] += ["read what i ve written", "read what i have written", "can you read what i ve written",
+                               "could you read what i ve written", "can you read it back", "could you read it back"]
+PHRASE_INTENTS["slower"] = ["speak slowly", "slow down", "speak a little slower", "speak a bit slower",
+                            "can you speak a bit slower", "can you speak a little slower"]
+PHRASE_INTENTS["faster"] = ["speed up", "speak a little faster", "speak a bit faster"]
 PHRASE_INTENTS["repeat"] += ["ஆப்ஷன்ஸ் மறுபடியும் சொல்லு", "ஆப்ஷன்ஸ் சொல்லு", "ஆப்ஷன்ஸ் திரும்ப சொல்லு",
                              "விடைகளை மறுபடியும் சொல்லு", "தேர்வுகளை சொல்லு", "say the options", "say the options again",
                              "read the options", "options again", "what are the options", "what were the options"]
 PHRASE_LOOKUP = {tuple(p.split()): name for name, ps in PHRASE_INTENTS.items() for p in ps}
-PHRASE_STRIP = {"please", "um", "uh", "hmm", "okay", "ok", "so", "ma'am", "sir", "teacher", "now"}
+PHRASE_STRIP = {"please", "um", "uh", "hmm", "okay", "ok", "so", "ma'am", "sir", "teacher", "now", "kindly", "ma", "maam", "madam"}
 
 # Short remarks that are neither answer content nor a command. Without an AI key the app still
 # asks "shall I write it?" instead of silently writing "hello" into an answer.
@@ -474,6 +503,8 @@ GO_WORDS = {"போ", "போங்க", "போகலாம்", "போலா�
 def number_goto(toks):
     """"எட்டுக்கு போங்க" (go to eight): a number with a go-word."""
     core = [w for w in toks if w not in PHRASE_STRIP and w not in {"please", "go", "to", "the", "number"}]
+    if len(core) == 1 and "go" in toks and re.fullmatch(r"\d{1,3}", core[0]):
+        return int(core[0])  # "Go to 3." / "Go to number 3." (Flow types the number as digits)
     if len(core) == 2:
         a, b = core
         if token_number(a) is not None and (b in GO_WORDS or strip_polite(b) & GO_WORDS):
@@ -524,7 +555,7 @@ def is_unflag(toks) -> bool:
 def parse_intent(text: str, state: str = "answer"):
     """Classify a SHORT utterance as a control command, or None if it is answer text.
     Returns {'intent', 'n'}; n is a number (or -1 for 'last' when spelling)."""
-    text = join_number_suffix(text)
+    text = drop_thanks(join_number_suffix(text))
     toks = merge_numbers([w for w in words(text) if w not in FILLER_TOKENS])  # "ம் ஆமா" is still "yes"
     if state == "answer" and is_unflag(toks):
         return {"intent": "unflag", "n": find_number(" ".join(toks))}
@@ -678,6 +709,7 @@ def confirm_reply(text: str, action: str = ""):
        Submitting needs a plain yes with nothing more.
     4. No yes/no at all: a clean command or real answer text means the student moved on;
        anything else is unclear and the question is asked again."""
+    text = drop_thanks(text)
     if re.search(r"சரி[\s.,!?…]*பார்", text or ""):
         return {"reply": "unclear", "rest": ""}  # "சரி பார்க்கணும்" = I need to check, not "yes"
     raw = [w for w in (text or "").split() if norm(w)]
@@ -751,7 +783,7 @@ def near_command(text: str):
     """A short utterance that contains a command word but was not a clean command, e.g.
     "நேரம் பார்க்கணும்". Returns the command it probably meant (so the app can ask "did you
     mean the time?"), or None."""
-    text = join_number_suffix(text)
+    text = drop_thanks(join_number_suffix(text))
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
     # Only short phrases with at most one unknown word, no number, and not ending like a sentence.
     # "முதல் நிலை ஒளி வினை" or "நீர் மீண்டும் கடலுக்குச் செல்கிறது" are answers: never interrupt them.
@@ -784,7 +816,7 @@ EDIT_COMMAND_FORMS = {"எடுத்துடு", "எடுத்துட�
 EDIT_TARGET_WORDS = {"கடைசி", "கடைசியில்", "கடைசியா", "சொன்னதை", "last", "லாஸ்ட்", "முந்தைய", "முந்தின", "previous",
                      "இப்ப", "இப்போ", "இப்போது", "இப்பொழுது", "just", "now", "அந்த", "இந்த", "அதை", "இதை", "இதுக்கு", "அதுக்கு", "இதற்குப்", "இதற்கு",
                      "அதற்குப்", "அதற்கு", "பிறகு", "அப்புறம்", "after", "this", "that", "the", "a", "ஒரு"}
-EDIT_FILLERS = {"பண்ணு", "பண்ணுங்க", "செய்", "செய்யுங்கள்", "please", "என்", "my",
+EDIT_FILLERS = {"பண்ணு", "பண்ணுங்க", "செய்", "செய்யுங்கள்", "please", "என்", "my", "number",
                 # "sentence-ஐ delete பண்ணிடுங்க": the case ending arrives as its own word, and helper verbs
                 "ஐ", "யை", "ஆ", "அ", "பண்ணிடு", "பண்ணிடுங்க", "பண்ணுங்கள்", "செய்யவும்", "செஞ்சிடு", "செஞ்சிடுங்க", "பண்ணவும்"}
 
@@ -801,7 +833,7 @@ def direct_edit(text: str):
     """An edit command said straight away in answer mode, without "திருத்தம்" first:
     "கடைசி வாக்கியத்தை நீக்கு". Returns parse_command's result, or None if any word is not
     part of a command (then it is answer text, or at most a "did you mean edit?" question)."""
-    text = join_number_suffix(text)
+    text = drop_thanks(join_number_suffix(text))
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
     if not toks or len(toks) > 5:
         return None
@@ -968,7 +1000,7 @@ def blank_answer(raw: str) -> str:
     - Otherwise it is the FIRST part with content ("Ohm. Ohm is the answer." -> "Ohm").
     Words are only dropped from the edges of a part, never changed or added, and the full
     utterance stays in the server's record with its recording."""
-    toks = re.sub(r"\s*[—–]+\s*", " — ", raw or "").split()  # "dioxide—no wait—oxygen": a dash parts words
+    toks = re.sub(r"\s*[—–]+\s*", " — ", drop_thanks(raw)).split()  # "dioxide—no wait—oxygen": a dash parts words
     # a leading hesitation phrase ("அது வந்து", "அதாவது") is not part of the answer
     for ph in LEADING_FILLER_PHRASES:
         if len(toks) > len(ph) and [norm(t) for t in toks[:len(ph)]] == list(ph):
@@ -1029,6 +1061,18 @@ def blank_answer(raw: str) -> str:
 
 
 SPLIT_EXCLUDE = ("yes", "no", "clear", "undo", "start")
+# Words that are never an answer on their own before a command: "Kindly go to the next question",
+# "And read my answer", "Ma'am, repeat the question", "I'd like to go to the next question".
+LEAD_TALK = {"kindly", "just", "and", "then", "actually", "now", "so", "well", "alright", "ok", "okay", "ma", "am",
+             "maam", "madam", "sir", "excuse", "me", "i", "d", "would", "like", "to", "want", "proceed", "please",
+             "um", "uh", "hmm", "oh"}
+
+
+def lead_talk(head: str) -> bool:
+    ws = words(head)
+    return bool(ws) and all(w in LEAD_TALK for w in ws)
+
+
 REJECT_START = {"no", "not", "wrong", "இல்லை", "இல்ல", "இல்லீங்க", "தப்பு", "தவறு", "sorry"}
 # one word after a full stop is a command only if it cannot be the end of an answer ("…starts again. Repeat.")
 ONE_WORD_SPLIT = {"next", "previous", "help", "status", "time", "அடுத்தது", "அடுத்த", "முந்தைய", "உதவி", "நேரம்", "நிலை",
@@ -1054,7 +1098,7 @@ def split_trailing_command(text: str, options=()):
     followed by a command. Returns (answer_words, intent) or None; the answer is written first.
     A one-word command counts only after a full stop ("Ohm. Next."), never after a comma
     ("It is repeated, again." is an answer)."""
-    t = (text or "").strip()
+    t = drop_thanks(text).strip()
     opt_words = {tuple(words(o)) for o in options or () if words(o)}
 
     def head_ok(head):  # an option that is itself "yes" / "no" / "stop" is still an answer
@@ -1077,6 +1121,8 @@ def split_trailing_command(text: str, options=()):
         if len(words(tail)) < 2 and (not head.endswith((".", "!", "?", "।")) or words(tail)[0] not in ONE_WORD_SPLIT) \
                 and not (tuple(words(head)) in opt_words and head.endswith((".", "!", "?", "।"))):
             continue  # ("Yes. Done." on a yes / no question: the option, then the command)
+        if lead_talk(head):
+            return "", it  # nothing to write, just go on
         if head_ok(head):
             return head.rstrip(","), it
         if is_chatter(head) and len(words(tail)) >= 2:
@@ -1095,6 +1141,8 @@ def split_trailing_command(text: str, options=()):
         it = parse_intent(tail, "answer") if named else None
         if it and it["intent"] != "goto" and it.get("n") is not None:
             continue  # "நான்கு அடுத்த கேள்வி": the number is the answer, not part of "next"
+        if it and it["intent"] not in SPLIT_EXCLUDE and lead_talk(head):
+            return "", it
         if it and it["intent"] not in SPLIT_EXCLUDE and head_ok(head):
             return head, it
     return None
