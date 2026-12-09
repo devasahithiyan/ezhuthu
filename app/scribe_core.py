@@ -314,7 +314,17 @@ FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ"
                 "remaining", "there", "still", "some", "for", "back",
                 # contractions arrive split ("let's" -> let s, "what's" -> what s)
                 "let", "s", "lets", "have", "with", "take", "bring", "so", "far", "m", "re", "ll", "t",
-                "shall", "us", "should", "might", "நாம", "நாமும்", "நாங்க", "நான்", "talking", "speaking", "reading"}
+                "shall", "us", "should", "might", "நாம", "நாமும்", "நாங்க", "நான்", "talking", "speaking", "reading",
+                # "question-க்கு": a case ending after an English word arrives as its own word
+                "க்கு", "க்குப்", "தேர்வைத்", "ஆன்சர்", "ஆன்சரை"}
+NUM_SUFFIX = re.compile(r"(?<=\d)-(?=[\u0b80-\u0bff])")  # "3-க்கு", "2-வது": Flow joins a Tamil case ending to a digit with "-"
+
+
+def join_number_suffix(text: str) -> str:
+    """For CLASSIFYING a spoken line only (the stored words are never changed): "கேள்வி 3-க்கு" -> "கேள்வி 3க்கு"."""
+    return NUM_SUFFIX.sub("", text or "")
+
+
 POLITE = ("ங்க", "ங்கள்")  # சரிங்க, இல்லைங்க, படிங்க: the polite ending does not change the meaning
 COMMAND_MAX_WORDS = 5
 # These commands use everyday words that also occur in science answers (நிலை = state, படி = step,
@@ -328,7 +338,7 @@ STRICT_FILLERS = {"என்", "என்னுடைய", "என்னோட",
                   # English: "how much time is left", "give me a minute", "say that again"
                   "is", "what", "i", "am", "need", "a", "give", "speak", "say", "that", "tell", "can",
                   "you", "where", "to", "go", "out", "aloud", "now", "remaining", "there", "for", "do", "back",
-                  "s", "have", "m", "left"}
+                  "s", "have", "m", "left", "ஆன்சர்", "ஆன்சரை"}
 SELF_CORRECTION = {"நான்", "சொன்னது", "சொன்னேன்", "சொல்லிட்டேன்", "ஐயோ", "மன்னிக்கவும்", "சாரி", "sorry"}
 WRONG_WORDS = {"தவறு", "தவறா", "தப்பு", "தப்பா"}
 ANSWER_STATE_EXCLUDED = {"yes", "no"}  # in answer mode a bare "சரி"/"இல்லை" is answer text
@@ -514,6 +524,7 @@ def is_unflag(toks) -> bool:
 def parse_intent(text: str, state: str = "answer"):
     """Classify a SHORT utterance as a control command, or None if it is answer text.
     Returns {'intent', 'n'}; n is a number (or -1 for 'last' when spelling)."""
+    text = join_number_suffix(text)
     toks = merge_numbers([w for w in words(text) if w not in FILLER_TOKENS])  # "ம் ஆமா" is still "yes"
     if state == "answer" and is_unflag(toks):
         return {"intent": "unflag", "n": find_number(" ".join(toks))}
@@ -623,9 +634,11 @@ ACTION_YES = {
 DO_IT = ("பண்ணுங்க", "பண்ணு", "செய்யுங்க", "செய்யுங்கள்", "செய்")
 # verb roots that belong to the reply itself but decide nothing alone ("நீக்க வேண்டாம்", "ஆமா சமர்ப்பிக்கலாம்")
 VERB_ROOTS = ("நீக்க", "நீக்கு", "மாத்த", "மாற்ற", "மாத்து", "மாற்று", "சேர்", "சமர்ப்பி", "முடி", "அழி", "submit", "finish")
+SUBMIT_DO = ("பண்ணுங்க", "பண்ணுங்கள்", "பண்ணு", "பண்ணிடுங்க", "பண்ணிடு", "செய்யுங்க", "செய்யுங்கள்", "செய்")
+SUBMIT_YES = {"சப்மிட்", "சமர்ப்பிக்கவும்", "சமர்ப்பியுங்கள்", "சமர்ப்பியுங்க"}  # exact words only: "சப்மிட்டா?" is a question
 REPLY_FILLERS = {"நான்", "இன்னும்", "இப்ப", "இப்போ", "அது", "அதை", "இதை", "அப்படியே", "இருக்கட்டும்",
                  "இருக்கு", "சரியா", "தான்", "அதுதான்", "please", "கொஞ்சம்", "அய்யோ", "ஐயோ", "sir", "சார்",
-                 "மிஸ்", "டீச்சர்", "that", "is", "it", "fine", "go", "please", "i", "am", "m", "im", "of", "ive", "thats"}
+                 "மிஸ்", "மேடம்", "madam", "maam", "டீச்சர்", "that", "is", "it", "fine", "go", "please", "i", "am", "m", "im", "of", "ive", "thats"}
 
 
 META_WORDS = {"சரி", "சரிதான்", "வாக்கியம்", "வாக்கியமே", "வாக்கியத்தை", "எழுதணும்", "எழுத", "இருக்கட்டும்",
@@ -692,7 +705,9 @@ def confirm_reply(text: str, action: str = ""):
     while i < len(pairs):
         t = pairs[i][1]
         if (is_negative(t) or strip_polite(t) & YES_WORDS or t in REPLY_FILLERS or t.startswith(VERB_ROOTS)
-                or (positive and t.startswith(positive))):
+                or (positive and t.startswith(positive))
+                or (action == "finish" and (t in SUBMIT_YES or (
+                    t in SUBMIT_DO and head and head[-1].startswith(VERB_ROOTS + ("சப்மிட்",)))))):
             head.append(t)
             i += 1
         else:
@@ -702,7 +717,8 @@ def confirm_reply(text: str, action: str = ""):
     # ("இல்ல, மூணாவது வாக்கியத்தை நீக்குங்க")
     dictation_follows = looks_like_dictation(rest) or direct_edit(rest) is not None or (
         bool(rest) and parse_intent(rest, "answer") is not None and action != "finish")
-    is_yes = any(strip_polite(t) & YES_WORDS for t in head) or bool(positive and any(t.startswith(positive) for t in head))
+    is_yes = any(strip_polite(t) & YES_WORDS for t in head) or bool(positive and any(t.startswith(positive) for t in head)) \
+        or (action == "finish" and bool(SUBMIT_YES & set(head)))
     is_no = any(is_negative(t) for t in head) or (
         not dictation_follows and len(pairs) <= 6 and any(is_negative(t) for _, t in pairs))
     if is_no:
@@ -735,6 +751,7 @@ def near_command(text: str):
     """A short utterance that contains a command word but was not a clean command, e.g.
     "நேரம் பார்க்கணும்". Returns the command it probably meant (so the app can ask "did you
     mean the time?"), or None."""
+    text = join_number_suffix(text)
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
     # Only short phrases with at most one unknown word, no number, and not ending like a sentence.
     # "முதல் நிலை ஒளி வினை" or "நீர் மீண்டும் கடலுக்குச் செல்கிறது" are answers: never interrupt them.
@@ -784,6 +801,7 @@ def direct_edit(text: str):
     """An edit command said straight away in answer mode, without "திருத்தம்" first:
     "கடைசி வாக்கியத்தை நீக்கு". Returns parse_command's result, or None if any word is not
     part of a command (then it is answer text, or at most a "did you mean edit?" question)."""
+    text = join_number_suffix(text)
     toks = [w for w in words(text) if w not in FILLER_TOKENS]
     if not toks or len(toks) > 5:
         return None
@@ -827,7 +845,7 @@ def parse_command(text: str):
     op: delete | replace | append | undo.  target: int (1-based), 'last', 'current' or 'end'.
     'current' means the sentence the student last heard or changed.
     The new words for replace/append are collected in a SECOND spoken turn."""
-    t = norm(text)
+    t = norm(join_number_suffix(text))
     if any(k in t for k in UNDO):
         return {"op": "undo", "target": None}
     op = ("delete" if any(k in t for k in DELETE) else "replace" if any(k in t for k in REPLACE)
@@ -950,7 +968,7 @@ def blank_answer(raw: str) -> str:
     - Otherwise it is the FIRST part with content ("Ohm. Ohm is the answer." -> "Ohm").
     Words are only dropped from the edges of a part, never changed or added, and the full
     utterance stays in the server's record with its recording."""
-    toks = (raw or "").split()
+    toks = re.sub(r"\s*[—–]+\s*", " — ", raw or "").split()  # "dioxide—no wait—oxygen": a dash parts words
     # a leading hesitation phrase ("அது வந்து", "அதாவது") is not part of the answer
     for ph in LEADING_FILLER_PHRASES:
         if len(toks) > len(ph) and [norm(t) for t in toks[:len(ph)]] == list(ph):
@@ -985,6 +1003,10 @@ def blank_answer(raw: str) -> str:
                 normed[idx[0]] in ("right", "correct", "final") and len(idx) > 1 and normed[idx[1]] == "answer")):
             idx = idx[1:]  # "the answer is", "I think it's", "the right answer is"
         while len(idx) > 1 and normed[idx[-1]] in BLANK_CLOSING:  # ", that's right", "அதுதான் பதில்"
+            idx = idx[:-1]
+        while idx and toks[idx[0]] == "—":  # a dash at either edge of a part is not part of the answer
+            idx = idx[1:]
+        while idx and toks[idx[-1]] == "—":
             idx = idx[:-1]
         ws = [normed[i] for i in idx if normed[i]]
         if not ws or all(w in BLANK_NOISE | BLANK_CLOSING or strip_polite(w) & BLANK_NOISE for w in ws):

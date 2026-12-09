@@ -613,3 +613,12 @@ The owner asked for improvements to the current features and fixes only.
 - **Fixed (minor, found in the lead's browser check):** the answer paper's header text inherited the student screen's light ink, so "Every other paper in this exam is marked." and the reading status were nearly invisible on the paper background. Now dark.
 - **Tests:** 1282 unit, 59 browser tests, green three runs in a row.
 - **Rejected:** a summary page (duplicates the mark list and cover), live impact counters, a hash "seal" with no outside anchor, a voice-driven teacher page, reading the paper on the student screen after submitting (changes the demo's end).
+
+## Round 47 — whole-product review from three seats (Opus reviewer, two implementers)
+- **Fixed (major, loses an answer):** Flow types ordinals as digits with a joined Tamil ending ("கேள்வி 3-க்கு போங்க", "2-வது sentence-ஐ delete பண்ணுங்க"). Without Groq these were not commands, and on a blank question the line was written over the student's answer. Now classified as commands; stored text is unchanged. Over 1,088 existing test strings, only one output changed (intended).
+- **Fixed (major UX):** a natural Tamil "yes, submit" ("ஆமாம், சப்மிட் பண்ணுங்க", "ஆமாம் மேடம்") made the app repeat the 11-second finish question. Finish-only; question forms still ask again.
+- **Fixed (minor):** dashes around a spoken correction in a blank ("dioxide—no wait—oxygen") ended up in the answer.
+- **Stage:** the sticky marking help on the narrow demo pane is 71 px instead of 107 px.
+- **Run sheet:** Q&A 4 corrected — the code has an optional hook for Wispr's invite-only API (never used or tested; we have no access); it had said there was none. Scroll step at 2:28, restart with clean data after the practice exam, check how Flow types ordinals.
+- **Teacher seat:** no new bug worth the risk.
+- **Tests:** 1341 unit and 62 browser tests, green three runs in a row. Checked live in the preview: "கேள்வி 3-க்கு போங்க" moves and keeps Q1; "ஆமாம், சப்மிட் பண்ணுங்க." submits on the first reply.

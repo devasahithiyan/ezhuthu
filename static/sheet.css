@@ -17,3 +17,8 @@ ul.as-heard { list-style: none; display: grid; gap: 2px; }
 @media print { .read-bar { display: none !important; } }
 /* The page body inherits the student screen's light ink; the header sits on the light paper background. */
 body.sheet .no-print-head { color: #2b2a26; }
+
+/* A narrow pane (the demo stage's teacher side, a small laptop window): the sticky marking help takes less of the paper. */
+@media screen and (max-width: 760px) {
+  body.sheet .give-bar { padding: .3rem .75rem; font-size: .8rem; line-height: 1.35; }
+}
