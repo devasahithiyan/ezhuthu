@@ -556,3 +556,14 @@ A jury of Wispr leadership, AI founders and investors scores voice-first use, In
 - **Fixed (minor):** after submitting a timed exam there was no way back to the teacher page; "about 30%" error claim without a source removed from the README.
 - **Stability:** browser tests now allow a slow page load or server start on a busy laptop; 20 browser tests green three runs in a row.
 - **Left (next round):** time given back when the exam computer was off; "Open again" after a restart; help that fits the question; disk space and clean-up.
+
+## Round 42 — rehearsing the finale demo against the real code (Opus planner, two implementers)
+The planner ran every Tamil line of the finale run-sheet through the parser and timed the pre-recorded prompts.
+- **Fixed (blocker):** "கார்பன் டை ஆக்சைடு, இல்ல இல்ல, ஆக்சிஜன்" ("carbon dioxide, no no, oxygen") kept the rejected word, because "இல்ல இல்ல" was read as "X is not". A clause made only of "no" words is now a correction cue.
+- **Fixed (major):** an English option word typed in Tamil script ("ஆசிட்", "வாட்டர்") was not matched. "sentence-அ" and "முடிஞ்சுது" were written into the answer instead of being obeyed.
+- **Fixed (major):** the practice offer and leftover speed settings carried over between demo runs. Each new demo exam now starts the same.
+- **Fixed (major):** if the exam computer was off or asleep for longer than the time left, the first request after it came back auto-submitted the paper mid-exam. That time is now given back, recorded before any request is served, and the student's tab no longer submits on its own clock when it cannot reach the server.
+- **Added:** "Open again" for an exam whose tab was closed; help that fits the kind of question; the how-to-answer sentence is said once per kind of question; the finish confirm says "say yes to submit, or no to keep writing".
+- **Run-sheet:** corrected timings, the missing "next question" after Q2, Q3 in two separate holds, and Shift to cut a long line short.
+- **Stability:** a race in the demo-stage test helper (the iframe's address was set before the frame had loaded) is fixed. There are 28 browser tests.
+- **Left (next round):** disk space warning; a stronger confirm before deleting a paper still being written.

@@ -61,10 +61,12 @@ pip install -r requirements-dev.txt && python -m pytest
   - கேள்வி 3 go to question 3
   - நேரம் time left
   - மெதுவா / வேகமா slower / faster
-  - உதவி help
+  - உதவி help: the commands for this kind of question (blank, choose, written answer); say it again for every command, in groups
   - குறியிடு / அன்ஃபிளாக் flag / unflag this question, to come back to it
   - சரிபார் review: names unanswered and flagged questions
-  - முடிஞ்சது finish (also names any flagged question before asking yes or no)
+  - முடிஞ்சது / முடிஞ்சுது finish (also names any flagged question before asking yes or no)
+- **Hearing how to answer:** how to answer a kind of question (say the word for the blank, say the letter) is said the first time that kind comes up; "repeat" says it again.
+- **Spoken Tamil as people say it:** "இல்ல இல்ல" ("no, no") in the middle of an answer corrects the word before it; "sentence-அ" works like "sentence-ஐ"; English words written in Tamil script by the voice app ("ஆசிட்") pick the matching option.
 - **Stop the app talking:** press any key, or just start speaking (the microphone first learns how loud the app's own voice is, so it does not stop itself). "repeat" brings back anything cut off.
 - **Practice round:** the first time on a device, the app offers a one-minute practice before the exam: say a sentence and hear it read back, delete it by voice, ask for the question. Nothing in practice is recorded or saved, and the exam clock has not started. "skip" ends it.
 - **Settings remembered on the device:** speaking speed, full or short read-backs, sound cues, and stopping the voice by speaking. Spoken "slower", "faster", "brief", "full" are remembered too.
@@ -140,6 +142,9 @@ pip install -r requirements-dev.txt && python -m pytest
 - **Live view:** on Answer papers, "Live" shows a card per student: the question they are on, how many are answered, when they last spoke ("Spoke just now", "Last spoke 2 min ago") and the time left, with Pause / Resume. It refreshes every 4 seconds while shown. No answer text is shown: the invigilator watches the exam, not the answers.
 - **"As heard" on the answer paper:** wherever Ezhuthu removed fillers or a corrected word, the words exactly as Wispr Flow typed them are printed under the answer ("Heard: “Carbon dioxide, no wait, I mean oxygen”"), on screen and in print, with a one-line key. Nothing on the paper can be added by the app without it showing.
 - **The address for student laptops:** the teacher page shows an address the laptops can open. In Docker (where the container cannot know it) the teacher types this computer's Wi-Fi address once, the page checks that the computer answers there and remembers it; `EZHUTHU_ADDRESS` sets it for everyone. The console prints both addresses at start. `/join?code=…` fills the code in.
+- **Time given back after the exam computer was off:** the server notes that it is alive every 15 seconds. If it was off or asleep for more than a minute (up to 3 hours) while a timed exam was running and not paused, that time is added to the exam. It is recorded at start-up before any request is served, so no paper is auto-submitted while it is still owed time. The student hears how many minutes were given back. The answer paper says when the computer was off and that the time was added; for a gap over 3 hours it says no time was added. This is off on Vercel.
+- **Time up while the exam computer cannot be reached:** the student's tab does not submit on its own clock. It says the time may be over, that the answers are kept on this computer, and that the student should call the teacher. Once the server answers again, it takes over.
+- **Open again:** on Answer papers, an exam that is not finished (and not part of a class exam) has "Open again". After a confirm, it opens the exam on this computer with every answer kept; the old tab stops saving.
 - **Mark list:** "Download marks" gives a CSV (UTF-8 with a byte-order mark, so Excel keeps Tamil): student, date, paper, kind (timed exam or practice), answers verified, total, out of, answers still to mark, and for one chosen paper a column per question. Students of an exam with no submitted paper are listed too, as "not started", "not submitted yet" or "spoke, but nothing was saved" (their words are still in the server's record), so nobody goes missing from the list. Cells that start like a formula are made plain text.
 
 ## How it is built

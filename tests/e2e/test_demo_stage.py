@@ -1,4 +1,6 @@
 """The one-click demo stage (/static/demo.html): a student pane and a teacher pane on one page."""
+import time
+
 import pytest
 
 from .conftest import FAST, begin, new_exam, session_row, settle, speak, unique, wait_boot, wait_heard
@@ -19,7 +21,15 @@ class FramePage:
 
 def student_frame(page):
     page.wait_for_function("() => { const f = document.getElementById('student'); return f && f.src.includes('session='); }")
-    fr = next(f for f in page.frames if "session=" in f.url)
+    # the src is set before the frame has navigated, so wait for the frame itself to reach the exam
+    deadline = time.time() + 15
+    while True:
+        fr = next((f for f in page.frames if "session=" in f.url), None)
+        if fr or time.time() > deadline:
+            break
+        page.wait_for_timeout(100)
+    assert fr, "student frame never reached the exam page"
+    fr.wait_for_load_state("domcontentloaded")
     return FramePage(page, fr)
 
 

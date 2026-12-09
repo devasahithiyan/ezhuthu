@@ -21,6 +21,10 @@ for (const input of ["wispr-app", "voice"]) {
   paper.questions.forEach((q, i) => add(P.question(i + 1, q, input)));
   for (const key of ["mac", "windows", "other"]) { add(P.welcomeGo("exam", input, key)); add(P.welcomeGo("practice", input, key)); }
   add(P.help(input));
+  for (const type of ["blank", "choose", "short", "long"]) add(P.helpFor(type, input));
+  add(P.helpFull(input));
+  // the question said again without the how-to-answer sentence (it was already said for this kind)
+  paper.questions.forEach((q, i) => add(P.question(i + 1, q, input, false)));
 }
 for (const sec of paper.sections) {
   const k = paper.questions.filter((q) => q.section === sec.id);

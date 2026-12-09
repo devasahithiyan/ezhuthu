@@ -839,6 +839,9 @@ async function loadSessions() {
         ? el("button", { type: "button", class: "btn small primary", "aria-label": `Start the clock again for ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, false)) }, "Resume")
         : el("button", { type: "button", class: "btn small", "aria-label": `Pause the exam of ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, true)) }, "Pause"));
     }
+    if (!r.finished && !r.sitting) {
+      acts.append(el("button", { type: "button", class: "btn small", "aria-label": `Open the exam of ${who} again on this computer`, onclick: (e) => busy(e.currentTarget, () => openAgain(r, who)) }, "Open again"));
+    }
     if (!r.finished) acts.append(el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}`, onclick: () => newCode(r, who) }, "New code"));
     acts.append(el("button", { type: "button", class: "link danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
     tb.append(el("tr", {},
@@ -954,6 +957,16 @@ async function newCode(r, who) {
     const c = await api(`/api/session/${r.id}/new-code`, {}, "POST");
     await dialog({ title: `New exam code for ${who}`, body: [el("div", { class: "big-code" }, c.code), `On the student's laptop open ${joinText()} and type this code.`], ok: "Done", cancel: null });
   } catch (e) { toast("No new code. " + e.message, true); }
+}
+async function openAgain(r, who) {
+  if (!await confirmDo(`Open the exam of ${who} again on this computer?`,
+    "Use this when this computer restarted or the exam tab was closed. The answers so far are kept and the exam continues where it stopped. If the exam is still open in another tab or laptop, that one stops saving.",
+    "Open the exam", false)) return;
+  try {
+    const c = await api(`/api/session/${r.id}/new-code`, {}, "POST");
+    const j = await api("/api/join", { code: c.code }, "POST");
+    location.href = `/?session=${encodeURIComponent(j.id)}&k=${encodeURIComponent(j.token)}`;
+  } catch (e) { toast("Not opened. " + e.message, true); }
 }
 async function deleteSession(r, who, d) {
   if (!await confirmDo(`Delete the answer paper of ${who}?`, [`From ${fmt.format(d)}. Its answers and voice recordings are deleted for good.`, "Save a backup copy first if you may need it."], "Delete for good")) return;

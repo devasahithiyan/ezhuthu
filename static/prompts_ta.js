@@ -22,6 +22,17 @@ function leftTa(secs) {
   return `இன்னும் ${Math.round(secs / 60)} நிமிடங்கள் உள்ளன.`;
 }
 
+// Every command named in the help lines, one list per group (same order in both languages):
+// move, hear, fix, come back later, speed, finish. tests/test_help_fit.py checks that each one is understood.
+export const HELP_COMMANDS = {
+  en: [["next question", "previous question", "question 3"], ["repeat", "read my answer", "time left", "where am I"],
+    ["delete the last sentence", "change sentence 2", "undo", "change my answer"], ["flag this", "review"],
+    ["slower", "faster", "brief", "full"], ["I am done"]],
+  ta: [["அடுத்த கேள்வி", "முந்தைய கேள்வி", "கேள்வி மூன்று"], ["மறுபடி", "என் பதிலைப் படி", "நேரம்", "நிலை"],
+    ["கடைசி வாக்கியத்தை நீக்கு", "இரண்டாவது வாக்கியத்தை மாற்று", "பழையபடி", "பதிலை மாத்தணும்"], ["குறியிடு", "சரிபார்"],
+    ["மெதுவா", "வேகமா", "சுருக்கமா", "முழுசா"], ["முடிஞ்சது"]],
+};
+
 export const P = {
   welcome: (mode, input, key) => ({
     ta: "வணக்கம். இது எழுத்து. உங்கள் குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதலாம். " +
@@ -96,7 +107,7 @@ export const P = {
       en: `Sentence ${n}, spelled out. ` + ws.map((w, i) => `Word ${i + 1}: ${w} (${letters(w)})`).join(" "),
     };
   },
-  question: (i, q, input) => {
+  question: (i, q, input, how = true) => {
     const type = q.type || "short";
     const blankTa = (t) => (t || "").replace(/\s*_{3,}\s*/g, " கோடிட்ட இடம் ");
     const blankEn = (t) => (t || "").replace(/\s*_{3,}\s*/g, " blank ");
@@ -116,8 +127,8 @@ export const P = {
     return {
       // (not used any more: see stripLeadingEcho, which keeps any words from the paper itself)
       echo: input === "wispr-app" ? howTa : null,
-      ta: `கேள்வி ${i}. ${endMark(blankTa(q.text_ta))}` + (opts.length ? ` விடைகள்: ${optsTa}` : "") + ` ${marksTa} ${howTa}`,
-      en: `Question ${i}. ${endMark(blankEn(q.text_en))}` + (opts.length ? ` Options: ${optsEn}` : "") + ` ${marksEn} ${howEn}`,
+      ta: `கேள்வி ${i}. ${endMark(blankTa(q.text_ta))}` + (opts.length ? ` விடைகள்: ${optsTa}` : "") + ` ${marksTa}` + (how ? ` ${howTa}` : ""),
+      en: `Question ${i}. ${endMark(blankEn(q.text_en))}` + (opts.length ? ` Options: ${optsEn}` : "") + ` ${marksEn}` + (how ? ` ${howEn}` : ""),
     };
   },
   // marks is null when the questions in the section carry different marks (then the total is said)
@@ -410,6 +421,39 @@ export const P = {
     en: (input === "wispr-app" ? "Hold the Wispr key and speak your answer. " : "Hold space and speak your answer. ") +
       "Commands: repeat, read, status, edit, change my answer, spell 2, brief, full, next question, previous question, question 3, time, slower, faster, flag this, review, done. Press any key while I am talking to stop me.",
   }),
+  // help that fits the question: a short list first, the full list when 'help' is said again
+  helpFor: (type, input) => {
+    const again = { ta: " எல்லாக் கட்டளைகளுக்கும் மீண்டும் 'உதவி' என்று சொல்லுங்கள்.", en: " Say help again for all commands." };
+    const t = type === "blank" ? {
+      ta: "கோடிட்ட இடத்திற்கான சொல்லைச் சொல்லுங்கள்; மாற்ற, புதிய சொல்லைச் சொல்லுங்கள். மற்ற கட்டளைகள்: மறுபடி, அடுத்த கேள்வி, என் பதிலைப் படி, நேரம், முடிஞ்சது.",
+      en: "Say the word for the blank; say a new word to change it. Also: repeat, next question, read my answer, time left, I am done.",
+    } : type === "choose" ? {
+      ta: "விடையின் எழுத்தைச் சொல்லுங்கள், உதாரணம் ஆ, அல்லது விடையின் சொற்களைச் சொல்லுங்கள். மாற்ற வேறு எழுத்தைச் சொல்லுங்கள். மற்ற கட்டளைகள்: விடைகளைக் கேட்க மறுபடி, அடுத்த கேள்வி, நேரம், முடிஞ்சது.",
+      en: "Say the letter, for example B, or the words of the option. Say another letter to change it. Also: repeat to hear the options, next question, time left, I am done.",
+    } : {
+      ta: "உங்கள் பதிலைச் சொல்லுங்கள்; ஒவ்வொரு வாக்கியத்தையும் திரும்பப் படிப்பேன். திருத்த: கடைசி வாக்கியத்தை நீக்கு, இரண்டாவது வாக்கியத்தை மாற்று, பழையபடி. மற்ற கட்டளைகள்: என் பதிலைப் படி, அடுத்த கேள்வி, நேரம், முடிஞ்சது.",
+      en: "Speak your answer; I read each sentence back. To fix it: delete the last sentence, change sentence 2, undo. Also: read my answer, next question, time left, I am done.",
+    };
+    return { ta: t.ta + again.ta, en: t.en + again.en };
+  },
+  helpFull: (input) => ({
+    ta: "எல்லாக் கட்டளைகளும். " +
+      ["நகர", "கேட்க", "திருத்த", "பின்னர் வர", "வேகம்", "முடிக்க"].map((g, k) => `${g}: ${HELP_COMMANDS.ta[k].join(", ")}.`).join(" ") +
+      " நான் பேசும்போது ஏதேனும் விசையை அழுத்தினால் நிறுத்துவேன்.",
+    en: "All commands. " +
+      ["To move", "To hear", "To fix", "To come back later", "Speed", "To finish"].map((g, k) => `${g}: ${HELP_COMMANDS.en[k].join(", ")}.`).join(" ") +
+      " Press any key while I am talking to stop me.",
+  }),
+  timeBack: (mins, secsLeft) => ({
+    important: true,
+    ta: `தேர்வுக் கணினி ${mins} ${mins === 1 ? "நிமிடம்" : "நிமிடங்கள்"} இயங்கவில்லை. அந்த நேரம் உங்களுக்குத் திரும்பத் தரப்பட்டது. ${leftTa(secsLeft)}`,
+    en: `The exam computer was off for ${mins} ${mins === 1 ? "minute" : "minutes"}. That time has been given back to you. ${leftEn(secsLeft)}`,
+  }),
+  timeCheck: {
+    important: true,
+    ta: "உங்கள் நேரம் முடிந்திருக்கலாம், ஆனால் சரிபார்க்கத் தேர்வுக் கணினியை அடைய முடியவில்லை. உங்கள் பதில்கள் இந்தக் கணினியில் பாதுகாப்பாக உள்ளன. ஆசிரியரை அழையுங்கள்.",
+    en: "Your time may be over, but I cannot reach the exam computer to check. Your answers are kept on this computer. Please call your teacher.",
+  },
   status: (q, total, answered, sents, mins) => ({
     ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
       `இந்தப் பதிலில் ${sents} வாக்கியங்கள்.` + (mins !== null ? ` ${leftTa(mins)}` : ""),
@@ -444,7 +488,7 @@ export const P = {
   firstQuestion: { ta: "இதுதான் முதல் கேள்வி.", en: "This is the first question." },
   lastQuestion: {
     ta: "இதுதான் கடைசி கேள்வி. தேர்வை முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்.",
-    en: "This is the last question. Say 'done' to finish the exam.",
+    en: "This is the last question. Say 'I am done' to finish the exam.",
   },
   noSuchQuestion: (n, total) => ({
     ta: `கேள்வி ${n} இல்லை. மொத்தம் ${total} கேள்விகள்.`,
@@ -457,11 +501,11 @@ export const P = {
       ta: `${total} கேள்விகளில் ${answered} கேள்விகளுக்குப் பதில் சொல்லியுள்ளீர்கள். ` +
         (empty.length ? `கேள்வி ${list(empty, "மற்றும்")} க்கு இன்னும் விடை இல்லை. ` : "") +
         (flagged.length ? `கேள்வி ${list(flagged, "மற்றும்")} குறியிடப்பட்டுள்ளது. ` : "") +
-        "தேர்வை முடித்துச் சமர்ப்பிக்கவா?",
+        "தேர்வை முடித்துச் சமர்ப்பிக்கவா? சமர்ப்பிக்க 'ஆமாம்', தொடர்ந்து எழுத 'இல்லை' என்று சொல்லுங்கள்.",
       en: `You have answered ${answered} of ${total} questions. ` +
         (empty.length ? `Question${empty.length > 1 ? "s" : ""} ${list(empty, "and")} ${empty.length > 1 ? "have" : "has"} no answer yet. ` : "") +
         (flagged.length ? `You flagged question${flagged.length > 1 ? "s" : ""} ${list(flagged, "and")} to come back to. ` : "") +
-        "Finish and submit the exam?",
+        "Finish and submit the exam? Say yes to submit, or no to keep writing.",
     };
   },
   flagged: (n) => ({

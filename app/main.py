@@ -71,6 +71,15 @@ MIN_WAV_BYTES = 44 + 16000  # header + 0.5 s of 16 kHz 16-bit audio
 MAX_BODY = 16_000_000
 GRACE_S = 120  # network grace after an exam's deadline
 LOCK = threading.Lock()  # one writer at a time (single small server)
+ALIVE = SESSIONS / "_alive.json"  # when the server last knew it was running (to find the time it was off)
+BEAT_S = 15
+OFFLINE_MIN_S = 60  # a shorter gap is a hiccup, not an outage
+OFFLINE_MAX_S = 3 * 3600  # a longer gap gives no time back; the teacher decides
+HEARTBEAT_ON = False
+LAST_BEAT = 0.0
+BEAT_LOCK = threading.Lock()
+_BEAT_STOP = threading.Event()
+_BEAT_WROTE = 0.0
 SETUPS: dict = {}  # client address -> times of its recent session setups (rate limit)
 
 @asynccontextmanager
@@ -80,7 +89,39 @@ async def lifespan(_app):
         log.info("Ezhuthu: %s", line)
     for line in startup_lines():
         log.info(line)
-    yield
+    global HEARTBEAT_ON, LAST_BEAT
+    beat = None
+    if heartbeat_enabled():
+        # the gap since the last heartbeat is recorded BEFORE the first request is served, so a
+        # paper is never auto-submitted for time the exam computer was off
+        now = time.time()
+        try:
+            t = float((read_json_safe(ALIVE) or {}).get("t") or 0)
+        except (TypeError, ValueError, OSError):
+            t = 0.0
+        try:
+            if t and now - t > OFFLINE_MIN_S:
+                note_offline(t, now)
+        except Exception as e:  # never stop the server from starting
+            log.warning("Ezhuthu: could not record the offline gap: %s", e)
+        LAST_BEAT = now
+        _BEAT_STOP.clear()
+        HEARTBEAT_ON = True
+        _beat(now)
+
+        def loop():
+            while not _BEAT_STOP.wait(BEAT_S):
+                try:
+                    _beat(time.time())
+                except Exception as e:
+                    log.warning("Ezhuthu: heartbeat failed: %s", e)
+        beat = threading.Thread(target=loop, daemon=True, name="ezhuthu-heartbeat")
+        beat.start()
+    try:
+        yield
+    finally:
+        _BEAT_STOP.set()
+        HEARTBEAT_ON = False
 
 
 app = FastAPI(title="Ezhuthu", version="0.4.0", lifespan=lifespan)
@@ -132,6 +173,11 @@ async def no_stale_pages(request, call_next):
     """Pages and scripts are always revalidated (cheap 304s via ETag), so after an update the
     browser never mixes a new app.js with an old cached module, which stopped the exam starting."""
     CLIENT.set(request.client.host if request.client else "?")
+    if HEARTBEAT_ON:
+        try:
+            _beat(time.time())  # a request right after the laptop woke must not beat the heartbeat thread
+        except Exception as e:
+            log.warning("Ezhuthu: heartbeat failed: %s", e)
     response = await call_next(request)
     path = request.url.path
     if path in ("/", "/teacher", "/join") or path.startswith("/static/"):
@@ -487,10 +533,76 @@ def paused_seconds(cfg: dict, now: float | None = None) -> float:
     return total
 
 
+def offline_seconds(cfg: dict) -> float:
+    """Time the exam computer was off while this exam ran, as the union of the recorded gaps
+    (a gap noted twice counts once). Separate from paused_seconds: the teacher did not pause."""
+    spans = sorted((float(a), float(b)) for a, b in cfg.get("offline", []) if b > a)
+    total, end = 0.0, None
+    for a, b in spans:
+        if end is None or a > end:
+            total += b - a
+            end = b
+        elif b > end:
+            total += b - end
+            end = b
+    return total
+
+
 def deadline(cfg: dict):
     if cfg.get("minutes") and cfg.get("started_server"):
-        return cfg["started_server"] + cfg["minutes"] * 60 + paused_seconds(cfg)
+        return cfg["started_server"] + cfg["minutes"] * 60 + paused_seconds(cfg) + offline_seconds(cfg)
     return None
+
+
+def heartbeat_enabled() -> bool:
+    return not os.environ.get("VERCEL") and os.environ.get("EZHUTHU_HEARTBEAT") != "0"
+
+
+def note_offline(since: float, now: float) -> list:
+    """The exam computer was off (or asleep) from since to now. Give that time back to every timed
+    exam that was running: not paused, not submitted, and not already out of time at since.
+    A gap over OFFLINE_MAX_S gives nothing back and is only noted. Returns the ids changed."""
+    changed = []
+    if now - since <= OFFLINE_MIN_S:
+        return changed
+    long_gap = now - since > OFFLINE_MAX_S
+    with LOCK:
+        for d, cfg in list(_setups()):
+            if cfg.get("mode") != "exam" or not cfg.get("minutes") or not cfg.get("started_server"):
+                continue
+            if cfg["started_server"] >= since or cfg.get("paused_at"):
+                continue
+            sp = d / "session.json"
+            if sp.exists() and (read_json_safe(sp) or {}).get("finished"):
+                continue
+            dl_then = (cfg["started_server"] + cfg["minutes"] * 60 + paused_seconds(cfg, since)
+                       + offline_seconds(cfg))
+            if dl_then + GRACE_S <= since:
+                continue
+            if long_gap:
+                cfg["offline_long"] = [since, now]
+            else:
+                cfg.setdefault("offline", []).append([since, now])
+            write_json(d / "setup.json", cfg)
+            changed.append(cfg["id"])
+    return changed
+
+
+def _beat(now: float):
+    """Heartbeat: a gap of over a minute since the last one means the computer was off or asleep."""
+    global LAST_BEAT, _BEAT_WROTE
+    if not HEARTBEAT_ON:
+        return
+    with BEAT_LOCK:
+        if LAST_BEAT and now - LAST_BEAT > OFFLINE_MIN_S:
+            note_offline(LAST_BEAT, now)
+        LAST_BEAT = now
+        if now - _BEAT_WROTE >= BEAT_S:
+            _BEAT_WROTE = now
+            try:
+                write_json(ALIVE, {"t": now})
+            except OSError as e:
+                log.warning("Ezhuthu: could not write the heartbeat: %s", e)
 
 
 def finalize_if_over(cfg: dict):
@@ -884,6 +996,8 @@ def get_session(sid: str, x_session_token: str | None = Header(None)):
     dl = deadline(cfg)
     out["seconds_left"] = max(0, round(dl - time.time())) if dl else None
     out["paused"] = bool(cfg.get("paused_at"))
+    out["offline_s"] = round(offline_seconds(cfg))
+    out["offline_long"] = bool(cfg.get("offline_long"))
     fp = session_dir(sid) / "focus.json"
     if fp.exists():
         out["away"] = read_json_safe(fp) or {"left": 0, "seconds": 0}
@@ -907,6 +1021,7 @@ def session_clock(sid: str, x_session_token: str | None = Header(None)):
     dl = deadline(cfg)
     sp = session_dir(sid) / "session.json"
     return {"paused": bool(cfg.get("paused_at")), "seconds_left": max(0, round(dl - time.time())) if dl else None,
+            "offline_s": round(offline_seconds(cfg)), "offline_long": bool(cfg.get("offline_long")),
             "finished": bool(sp.exists() and (read_json_safe(sp) or {}).get("finished"))}
 
 
@@ -955,6 +1070,16 @@ def exam_record(sid: str) -> list:
         out.append(f"The teacher paused this exam {'once' if n == 1 else ('twice' if n == 2 else f'{n} times')} "
                    f"({_span(paused_seconds(cfg))} in all). The clock was stopped, so no time was lost."
                    + (" It is paused now." if cfg.get("paused_at") else ""))
+    off = offline_seconds(cfg)
+    if off:
+        spans = sorted(cfg.get("offline", []))
+        hm = lambda t: time.strftime("%H:%M", time.localtime(t))
+        out.append(f"The exam computer was off from {hm(spans[0][0])} to {hm(max(b for _a, b in spans))} "
+                   f"({_span(off)}). That time was added to the exam, so no time was lost.")
+    if cfg.get("offline_long"):
+        a, b = cfg["offline_long"]
+        out.append(f"The exam computer was off from {time.strftime('%H:%M', time.localtime(a))} to "
+                   f"{time.strftime('%H:%M', time.localtime(b))} (more than 3 hours). No time was added.")
     fp = session_dir(sid) / "focus.json"
     if cfg.get("mode") == "exam" and fp.exists():  # older papers and tabs that never reported: nothing said
         f = read_json_safe(fp) or {"left": 0, "seconds": 0}

@@ -30,7 +30,7 @@
     clearInterval(poll);
     poll = setInterval(async () => {
       try {
-        const r = await fetch(`/api/sessions?q=${encodeURIComponent("Demo student")}&limit=50`);
+        const r = await fetch(`/api/sessions?q=${encodeURIComponent("Demo student")}&limit=10`);
         const rows = await r.json();
         const row = rows.find((x) => x.id === d.id);
         if (row && row.finished) {
@@ -49,6 +49,8 @@
         body: JSON.stringify({ paper_id: "class10_science", mode: "exam", lang, student: "Demo student" }) });
       if (!r.ok) throw new Error(String(r.status));
       const ses = await r.json();
+      // Same key as usePrefsFor("Demo student") in app.js: no practice offer, normal speed, full read-backs.
+      try { localStorage.setItem("ezhuthu:prefs:demo student", JSON.stringify({ practiced: true })); } catch (_) { /* private mode */ }
       show({ id: ses.id, token: ses.token, lang });
       say(lang === "ta" ? "Tamil exam ready. Click the student pane, press any key, then speak."
         : "English exam ready. Click the student pane, press any key, then speak.");

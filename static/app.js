@@ -901,7 +901,7 @@ async function startExam() {
   await askQuestion();
 }
 
-async function askQuestion() {
+async function askQuestion(forceHow = false) {
   render();
   const i = S.q; // fixed now: the line must name this question even if speaking takes a while
   const q = S.paper.questions[i];
@@ -913,7 +913,12 @@ async function askQuestion() {
     await say(P.section(sec, inSec.length, same ? inSec[0].marks : null, inSec.reduce((t, x) => t + x.marks, 0)));
   }
   S.lastSection = sec ? sec.id : null;
-  await say(P.question(i + 1, q, S.input));
+  // how to answer is said the first time each kind of question comes up, and when asked for ("repeat")
+  const type = qType(q);
+  S.howSaid = S.howSaid || new Set();
+  const how = forceHow || !S.howSaid.has(type);
+  S.howSaid.add(type);
+  await say(P.question(i + 1, q, S.input, how));
 }
 
 async function onAnswer(text, force = false) {
@@ -1021,7 +1026,7 @@ async function command(it) {
     case "repeat":
       // straight after the app was cut off, "repeat" brings back what it was saying
       if (S.cut && S.cutTurn === (S.turns || 0) - 1 && !/question|கேள்வி|கேட்ட/i.test(S.lastText || "")) { const c = S.cut; S.cut = null; diag("replay_cut", { lines: c.length }); for (const l of c) say(l); return sayChain; }
-      return askQuestion();
+      return askQuestion(true);
     case "readback": {
       const q = S.paper.questions[S.q];
       if (qType(q) === "choose") {
@@ -1108,6 +1113,13 @@ async function command(it) {
           [...S.flags].sort((a, b) => a - b)));
     case "start":
       return say(P.alreadyStarted);
+    case "help": {
+      // 'help' again on the same question within 3 turns: the full list; otherwise the short list for this question
+      const turn = S.turns || 0;
+      const again = S.helpAt && S.helpAt.q === S.q && turn - S.helpAt.turn <= 3;
+      S.helpAt = { q: S.q, turn };
+      return say(again ? P.helpFull(S.input) : P.helpFor(qType(S.paper.questions[S.q]), S.input));
+    }
     default:
       return say(P.help(S.input));
   }
@@ -1434,17 +1446,32 @@ function setPaused(on, secondsLeft) {
   if (S.finishPending) { const f = S.finishPending; S.finishPending = null; S.unsaved = false; finish(f.timeUp); return; }
   if (S.unsaved) { S.unsaved = false; save(); }
 }
+// The exam computer was off for a while and the server gave that time back: say so once per gap.
+// A missing offline_s counts as 0 (an older server).
+async function sayTimeBack(offlineS, secsLeft) {
+  const total = Math.max(0, Math.round(Number(offlineS) || 0));
+  const key = `ezhuthu:${S.sid}:offline`;
+  let seen = 0;
+  try { seen = Number(localStorage.getItem(key)) || 0; } catch (_) { /* off */ }
+  if (total <= seen) return;
+  try { localStorage.setItem(key, String(total)); } catch (_) { /* off */ }
+  const mins = Math.max(1, Math.round((total - seen) / 60));
+  await say(P.timeBack(mins, Math.max(0, Math.round(secsLeft || 0))));
+}
 setInterval(async () => {
   if (!S.sid || !S.minutes || S.mode !== "exam" || S.state === "finished" || (S.state === "welcome" && !S.paused)) return;
   try {
     const c = await api(`/api/session/${S.sid}/clock`, undefined, 4000, true);
-    if (c.finished) return;
+    S.clockOk = true;
+    S.timeCheckSaid = false; // a successful check clears the "cannot reach" notice
+    if (c.finished) { if (S.state !== "finished") await showFinished(null); return; }
     if (c.paused) { setPaused(true); return; }
     if (S.paused) setPaused(false, c.seconds_left);
     else if (c.seconds_left !== null && Math.abs(S.deadline - Date.now() - c.seconds_left * 1000) > 3000) {
       S.deadline = Date.now() + c.seconds_left * 1000; // the server's clock is the one that counts
     }
-  } catch (_) { /* a missed check is retried in 5 seconds */ }
+    await sayTimeBack(c.offline_s, c.seconds_left);
+  } catch (_) { S.clockOk = false; /* a missed check is retried in 5 seconds */ }
 }, 5000);
 
 // ---------------------------------------------------------------- timer
@@ -1489,6 +1516,10 @@ async function tick() {
         clearTimeout(settleTimer);
         takeUtterance().finally(() => { S.rescuing = false; });
       }
+      return;
+    }
+    if (S.clockOk === false) { // the exam computer cannot be reached: it may have given time back, so do not submit yet
+      if (!S.timeCheckSaid) { S.timeCheckSaid = true; await say(P.timeCheck); }
       return;
     }
     S.timeUpSaid = true;
@@ -1589,6 +1620,7 @@ async function doBegin() {
     settleTimer = null;
     $("wispr-box").value = "";
     await say(P.welcomeBack);
+    if (S.minutes && S.mode === "exam" && S.bootOffline) await sayTimeBack(S.bootOffline.s, Math.max(0, Math.round((S.deadline - Date.now()) / 1000)));
     if (S.resubmit) { // the student had asked to submit but the server was never reached
       S.resubmit = false;
       while (S.events.length && S.events[S.events.length - 1].type === "finish") S.events.pop();
@@ -1834,6 +1866,7 @@ async function boot() {
     }
   } catch (_) { /* storage off or corrupt: use the server copy */ }
   S.resumed = S.events.some((e) => e.type === "start");
+  S.bootOffline = { s: ses.offline_s || 0 }; // time given back while the exam computer was off (see sayTimeBack)
   if (ses.away) { away.left = ses.away.left; away.seconds = ses.away.seconds; } // carry on counting after a reload
   if (ses.paused) { S.paused = true; document.body.classList.add("paused"); $("paused-note").hidden = false; }
   if (S.resumed) {
@@ -1901,7 +1934,7 @@ async function boot() {
       P.welcome(S.mode, S.input, platformKey()), P.quickHelp(S.input, platformKey()), P.welcomeBack,
       P.connection, P.saveError, P.saveRecovered, P.submitPending, P.submitWaiting, P.openedElsewhere,
       ...S.paper.questions.map((q, i) => P.question(i + 1, q, S.input)),
-      P.help(S.input), P.editPrompt, P.lastQuestion, P.firstQuestion, P.brief, P.full];
+      P.help(S.input), P.helpFor(qType(S.paper.questions[S.q]), S.input), P.editPrompt, P.lastQuestion, P.firstQuestion, P.brief, P.full];
     speaker.prefetch(lines.map(spoken)).then(() => diag("tts_prefetched", { lines: lines.length, ms: Math.round(performance.now() - t) }));
   }
   diag("tts_engine", { server: S.cfg.tts, browser_tamil: !!speaker.voice });
