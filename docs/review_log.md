@@ -605,3 +605,11 @@ The owner asked for improvements to the current features and fixes only.
   - the answer-papers list no longer scrolls sideways on a 1366×768 laptop (measured: 1177 → 1130 px).
 - **Tests:** new browser tests for building, pasting, copying and printing a paper, the backup, leaving a paper, the stale list and a reopened exam. That makes 1175 unit and 53 browser tests, green three runs in a row.
 - **Not changed, by decision:** help lines for the voice input mode, which no screen can start; "வேலை முடிஞ்சுது", which is always confirmed and sits next to the demo lines.
+
+## Round 46 — a blind teacher, and a check anyone can run (Opus planner, two implementers)
+- **Read this paper aloud** on every answer paper: intro, audit status, each question, answer and "Heard" words in the exam's language, optional recordings; Stop, Esc, Next question; never autoplays. Question headings and language tags for screen readers. Print pages unchanged.
+- **`tools/verify_backup.py`:** re-checks a backup ZIP or sessions folder offline (rebuild, stored verdict, no word added, recordings present). A corpus of 67 genuine Tamil and English lines all pass; five kinds of tampering are named in plain words.
+- **`tools/preflight.py`:** the morning-of-exam check (server, folder outside iCloud, prompts on this Mac, free space, voice, Groq key, clean data, speech time).
+- **Fixed (minor, found in the lead's browser check):** the answer paper's header text inherited the student screen's light ink, so "Every other paper in this exam is marked." and the reading status were nearly invisible on the paper background. Now dark.
+- **Tests:** 1282 unit, 59 browser tests, green three runs in a row.
+- **Rejected:** a summary page (duplicates the mark list and cover), live impact counters, a hash "seal" with no outside anchor, a voice-driven teacher page, reading the paper on the student screen after submitting (changes the demo's end).

@@ -9,3 +9,11 @@ ul.as-heard { list-style: none; display: grid; gap: 2px; }
 @media print {
   .as-heard { color: #333; background: #f1f1f1; -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; }
 }
+
+/* "Read this paper aloud": the bar is shown only while reading, and never printed. */
+.no-print-head .tools { flex-wrap: wrap; }
+.read-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0 0; }
+.read-bar[hidden] { display: none; }
+@media print { .read-bar { display: none !important; } }
+/* The page body inherits the student screen's light ink; the header sits on the light paper background. */
+body.sheet .no-print-head { color: #2b2a26; }

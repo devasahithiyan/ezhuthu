@@ -2024,14 +2024,14 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
             elif marking:
                 prov = fm["per"][i]
                 ph = num(prov[0]) if show and prov[1] in ("provisional", "no answer") else ""
-                give = (f'<label class="give">Marks given <input type="number" class="give-in" data-q="{i}" min="0" '
+                give = (f'<label class="give" lang="en">Marks given <input type="number" class="give-in" data-q="{i}" min="0" '
                         f'max="{q["marks"]}" step="0.5" inputmode="decimal" value="{num(given.get(i))}" placeholder="{ph}" '
                         f'aria-label="Marks for question {i + 1}, out of {q["marks"]}'
                         f'{f", provisional {ph}" if ph else ""}"> / {q["marks"]}</label>')
             elif show and i in given:
                 give = f'<span class="tick ok">{"Marks" if lang == "en" else "மதிப்பெண்"}: {num(given[i])}/{q["marks"]}</span>'
-            rows.append(f'<article class="qp-item"><span class="qp-n">{i + 1}.</span><div class="qp-body">{body}'
-                        f'<p class="en">{e(other)}</p>{give}</div><span class="qp-m">({q["marks"]}){tick}</span>'
+            rows.append(f'<article class="qp-item"><span class="qp-n" role="heading" aria-level="2" aria-label="{"Question" if lang == "en" else "கேள்வி"} {i + 1}">{i + 1}.</span><div class="qp-body">{body}'
+                        f'<p class="en" lang="{"en" if lang == "ta" else "ta"}">{e(other)}</p>{give}</div><span class="qp-m">({q["marks"]}){tick}</span>'
                         + ("" if printing else f'<div class="qp-audio">{plays}</div>') + '</article>')
     if recorded == 0:  # no recordings at all: the summary says so once; no chip on every answer
         rows = [r.replace('<span class="norec">no recording</span>', "") for r in rows]
@@ -2075,11 +2075,11 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
             "under the answer. Nothing was added." if lang == "en" else
             "நிரப்புச் சொற்கள் அல்லது திருத்தப்பட்ட சொல் நீக்கப்பட்ட இடங்களில், Wispr Flow தட்டச்சு செய்தபடியே உள்ள "
             "சொற்கள் விடையின் கீழ் காட்டப்படுகின்றன. எதுவும் சேர்க்கப்படவில்லை.") + '</p>')
-    audit = f"""<section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}">{status}</p>{key}{f'<ul>{probs}</ul>' if probs else ''}
-{''.join(f'<p class="exam-record">{e(x)}</p>' for x in exam_record(sid))}
+    audit = f"""<section class="sheet-audit"><p class="badge {'ok' if ok else 'bad'}" lang="en">{status}</p>{key}{f'<ul>{probs}</ul>' if probs else ''}
+{''.join(f'<p class="exam-record" lang="en">{e(x)}</p>' for x in exam_record(sid))}
 """
     if not printing:
-        audit += f"""<p>{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
+        audit += f"""<p lang="en">{'Press ▶ next to a sentence to hear the microphone audio recorded when it was spoken. A sentence marked "no recording" was received without audio: check it with the student.' if has_audio else
     'No voice recordings were kept for this exam (the microphone was off or not allowed), so please confirm with the student that these are their words.'}</p>
 <details class="no-print"><summary>Records (only if an exam official asks for them)</summary><p>{e(detail)}</p>
 <p><a href="/api/session/{e(sid)}/file/answer_sheet.txt{e(qs)}">Answer paper as text</a> ·
@@ -2088,6 +2088,78 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
     else:
         audit += "</section>"
     return {"s": s, "title": title, "marking": marking, "head": head, "audit": audit, "rows": rows}
+
+
+def _read_data(sid: str, qs: str) -> dict:
+    """What "Read this paper aloud" says, in the exam's language, and the recordings behind each answer.
+    Item 0 is the start of the paper, then one item per question in paper order, then the end line.
+    Built apart from _sheet_parts on purpose: the paper's own rendering is not touched."""
+    s = load_saved(sid)
+    paper_ = exam_paper(sid)
+    utts = load_utterances(sid)
+    lang = load_setup(sid).get("lang", "ta")
+    en = lang == "en"
+    qn = len(paper_["questions"])
+    try:
+        _, sources, uids = replay(s["events"], qn, utts, with_uids=True)
+    except ReplayError:
+        sources, uids = {}, {}
+    adir = session_dir(sid) / "audio"
+    title = (paper_.get("title_en") or paper_["title"]) if en else paper_["title"]
+    answered = sum(1 for a in s["answers"] if a)
+    name = " ".join(str(s.get("student") or "").split())
+    intro = ["Answer paper." if en else "விடைத்தாள்."]
+    if name:
+        intro.append(f"Student: {name}." if en else f"மாணவர்: {name}.")
+    intro.append(f"{title.rstrip('.')}.")
+    intro.append(f"{answered} of {qn} questions answered." if en else f"{qn} கேள்விகளில் {answered} கேள்விகளுக்கு விடை உள்ளது.")
+    if s["integrity"]["ok"]:
+        intro.append("Answers verified: everything on this paper came through the student's voice input during the exam." if en else
+                     "விடைகள் சரிபார்க்கப்பட்டன: இந்தத் தாளில் உள்ள அனைத்தும் தேர்வின்போது மாணவரின் குரல் வழியாக வந்தவை.")
+    else:
+        intro.append("Please check this paper: it does not match what Ezhuthu recorded during the exam." if en else
+                     "இந்தத் தாளைச் சரிபாருங்கள்: தேர்வின்போது பதிவானதுடன் இது பொருந்தவில்லை.")
+    items = [{"say": intro, "audio": []}]
+    for i, q in enumerate(paper_["questions"]):
+        ans = s["answers"][i]
+        kind = q.get("type", "short")
+        qtext = q_text(q, lang)
+        say = [(f"Question {i + 1}." if en else f"கேள்வி {i + 1}."),
+               " ".join(re.sub(r"_{3,}", " blank " if en else " கோடிட்ட இடம் ", qtext).split())]
+        lead = "Answer:" if en else "விடை:"
+        if not ans:
+            say.append("No answer." if en else "விடை இல்லை.")
+        elif kind == "blank":
+            say.append(f"{lead} {blank_fill_text(' '.join(ans), qtext)}.")
+        elif kind == "choose":
+            opts, alt = option_texts(q, lang)
+            k = resolve_choice_any(" ".join(ans), opts, alt)
+            if k is not None:
+                say.append(f"Answer: option {option_letter(k, 'en')}, {opts[k]}." if en else f"விடை: {option_letter(k, 'ta')}, {opts[k]}.")
+            else:
+                say.append(f"{lead} {' '.join(ans)}")
+        else:
+            for j, sent in enumerate(ans, 1):
+                say.append(f"Sentence {j}: {sent}" if en else f"வாக்கியம் {j}: {sent}")
+        if kind != "choose":
+            seen = []
+            for uid in uids.get(i, []):
+                if uid in seen:
+                    continue
+                seen.append(uid)
+                u = utts.get(uid) or {}
+                raw = " ".join(str(u.get("raw") or "").split())
+                if raw and _plain(raw) != _plain(" ".join(u.get("sentences") or [])):
+                    say.append(f"Heard: {raw}" if en else f"கேட்டது: {raw}")
+        urls = []
+        for src in sources.get(i, []):
+            if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists():
+                url = f"/api/session/{sid}/audio/{src}{qs}"
+                if url not in urls:
+                    urls.append(url)
+        items.append({"say": say, "audio": urls})
+    items.append({"say": ["End of the answer paper." if en else "விடைத்தாள் முடிந்தது."], "audio": []})
+    return {"lang": lang, "tts": tts.engine() or "browser", "items": items}
 
 
 SHEET_HEAD = """<meta charset="utf-8">
@@ -2164,14 +2236,28 @@ def sheet(sid: str, k: str | None = Query(None)):
             if sit:
                 nextline += f' <a href="/print/marks?sitting={e(sit)}">Print the mark list</a>'
             nextline += "</p>"
+    data = _read_data(sid, qs)
+    blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    has_rec = any(it["audio"] for it in data["items"])
+    voice_l = ('<label id="read-voice-l"><input type="checkbox" id="read-voice"> Play the student\'s recordings too</label>'
+               if has_rec else "")
+    rv = hashlib.sha1((STATIC / "sheet_read.js").read_bytes()).hexdigest()[:10]
     return f"""<!doctype html><html lang="{e(lang)}"><head>{SHEET_HEAD.format(title="Answer paper · " + e(s.get('student') or sid))}</head><body class="sheet">
-<header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
-<a href="/teacher#results">← Back to answer papers</a></p>{nextline}</header>
+<header class="no-print-head" lang="en"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
+<button type="button" id="read-aloud">Read this paper aloud</button>
+<a href="/teacher#results">← Back to answer papers</a></p>
+<div id="read-bar" class="read-bar" hidden>
+<button type="button" id="read-next">Next question</button>
+{voice_l}
+<span id="read-at"></span>
+</div>{nextline}</header>
 <main class="qpaper sheet-paper">
 {parts["head"]}
 {parts["audit"]}
 {''.join(parts["rows"])}</main>
-{MARKING_JS.replace("__SID__", e(sid)) if marking else ""}</body></html>"""
+{MARKING_JS.replace("__SID__", e(sid)) if marking else ""}
+<script type="application/json" id="read-data">{blob}</script>
+<script type="module" src="/static/sheet_read.js?v={rv}"></script></body></html>"""
 
 
 def _print_page(title: str, body: str, back: str = "/teacher#results", back_text: str = "← Back to answer papers") -> str:
