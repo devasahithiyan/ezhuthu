@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test this computer · இந்தக் கணினியைச் சோதிக்க</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/check.css">
+</head>
+<body class="check">
+  <main class="check-box">
+    <h1>Test this computer · <span lang="ta">இந்தக் கணினியைச் சோதிக்க</span></h1>
+    <p class="hint">For the teacher or invigilator: run this on the laptop the student will use, before the exam. It takes about a minute. Nothing is saved, and no exam is started.</p>
+    <fieldset class="lang-pick">
+      <legend>Language of the exam</legend>
+      <label><input type="radio" name="clang" id="clang-ta" value="ta" checked> Tamil · <span lang="ta">தமிழ்</span></label>
+      <label><input type="radio" name="clang" id="clang-en" value="en"> English</label>
+    </fieldset>
+    <p><button class="primary" type="button" id="check-start">Start the test</button></p>
+
+    <section id="voice-step" hidden aria-live="polite">
+      <p id="voice-q"></p>
+      <p class="buttons">
+        <button type="button" id="heard-yes">Yes, I heard it</button>
+        <button type="button" id="heard-no">No</button>
+        <button type="button" id="heard-again">Play again</button>
+        <button type="button" id="voice-skip" hidden>Continue without the sound test</button>
+      </p>
+    </section>
+
+    <section id="flow-step" hidden>
+      <label for="check-box" id="flow-label"></label>
+      <textarea id="check-box" rows="2" autocomplete="off" spellcheck="false" autocapitalize="off"></textarea>
+      <p class="buttons">
+        <button type="button" id="flow-skip">This laptop has no Wispr Flow</button>
+        <button type="button" id="flow-again" hidden>Try again</button>
+      </p>
+    </section>
+
+    <ul id="results" aria-label="Results"></ul>
+    <p id="summary" role="status"></p>
+    <p class="buttons" id="after" hidden>
+      <button type="button" id="check-again">Test again</button>
+      <a href="/join">Join an exam</a> · <a href="/teacher">Teacher page</a>
+    </p>
+    <p class="hint">Also in Wispr Flow's settings: turn styles and auto-edits off, so it types exactly what the student says.</p>
+  </main>
+  <script type="module" src="/static/check.js"></script>
+</body>
+</html>

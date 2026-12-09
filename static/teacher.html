@@ -125,6 +125,7 @@
             <li><b>Read the answers.</b> Each paper appears under <em>Answer papers</em>.</li>
           </ol>
           <p class="help">Student laptops need to be on the same Wi-Fi as this computer.</p>
+          <p class="help"><a href="/static/check.html" id="check-open">Test this computer</a> before an exam: the speakers, the Tamil voice, Wispr Flow and the microphone, in about a minute. On a student's laptop, open <b class="join-url">/join</b> and press “Test this laptop first”.</p>
           <p class="help" id="addr-saved" hidden>Using the address you saved. <button type="button" class="link" id="addr-forget">Type it again</button></p>
           <div id="addr-box" class="addr-box" hidden>
             <h3 id="addr-h">This computer's address on the Wi-Fi</h3>
@@ -198,10 +199,11 @@
           <div class="panel-head">
             <div>
               <h2>Already have the paper in Word or a PDF?</h2>
-              <p class="help">Copy the whole paper and paste it here. We pick up the numbered questions, options and marks. Then check each question below and add the answers.</p>
+              <p class="help" id="upload-help">Upload the file (Word .docx, a PDF with text in it, or .txt), or copy the whole paper and paste it. We pick up the numbered questions, options and marks. Then check each question below and add the answers. Nothing is saved until you press Save paper.</p>
             </div>
             <button type="button" class="btn" id="paste-toggle" aria-expanded="false" aria-controls="paste-body">Paste a paper</button>
           </div>
+          <div class="upload-row"><label for="pfile">Upload a file (.docx, .pdf or .txt)</label> <input type="file" id="pfile" accept=".docx,.pdf,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" aria-describedby="upload-help"></div>
           <div id="paste-body" hidden>
             <label for="ppastetext" class="sr-only">Pasted paper</label>
             <textarea id="ppastetext" rows="9" spellcheck="false" placeholder="1. Which gas do plants take in?&#10;(a) oxygen (b) carbon dioxide (c) nitrogen (d) hydrogen&#10;2. The capital of Tamil Nadu is ______ . (1)"></textarea>

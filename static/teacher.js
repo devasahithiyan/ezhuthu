@@ -676,6 +676,38 @@ async function fromPaste() {
     $("pmsg").focus();
   } catch (e) { notice("We could not read that paper. " + e.message, "bad"); }
 }
+const UPLOAD_MAX = 10 * 1024 * 1024;
+async function fromFile() {
+  const input = $("pfile");
+  const f = input.files[0];
+  if (!f) return;
+  try {
+    if (f.size > UPLOAD_MAX) return notice("The file is larger than 10 MB. Upload only the question paper, or paste the questions.", "bad");
+    readForm();
+    if (PQ.some((q) => (q.text || "").trim()) && !await confirmDo("Replace the questions?", "The questions already in the form will be replaced by the questions in the file.", "Replace", false)) return;
+    notice(`Reading “${f.name}”…`);
+    let res;
+    try {
+      res = await fetch(`/api/papers/upload?lang=${radio("plang")}&name=${encodeURIComponent(f.name)}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+    } catch (_) {
+      return notice("Ezhuthu is not answering. Check that it is still running on the teacher's computer.", "bad");
+    }
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) return notice("We could not use that file. " + (typeof r.detail === "string" ? r.detail : "Try the .docx or paste the questions."), "bad");
+    PQ = r.questions;
+    drawForm();
+    clearQuestionErrors();
+    for (const x of r.notes) markQuestion(x);
+    const needs = r.notes.filter((x) => !/^\d+ questions? (was|were) found/.test(x));
+    $("paste-body").hidden = true;
+    $("paste-toggle").setAttribute("aria-expanded", "false");
+    notice(`From “${f.name}”: we found ${PQ.length} question${PQ.length === 1 ? "" : "s"}.` + (needs.length ? " A few still need something from you:" : " Check each one against your paper, then save:"),
+      needs.length ? "warn" : "", r.notes);
+    dirty = true;
+    $("pmsg").focus();
+  } finally { input.value = ""; }
+}
 async function checkPaper() {
   try {
     const r = await api("/api/papers/preview", paperBody());
@@ -1050,6 +1082,7 @@ $("paste-toggle").addEventListener("click", () => {
   if (open) $("ppastetext").focus();
 });
 $("pfrompaste").addEventListener("click", fromPaste);
+$("pfile").addEventListener("change", () => busy($("pfile"), fromFile));
 $("pcheck").addEventListener("click", checkPaper);
 $("psave").addEventListener("click", () => busy($("psave"), savePaper));
 $("pdelete").addEventListener("click", async () => {

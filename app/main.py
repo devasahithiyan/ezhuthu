@@ -31,6 +31,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, StrictFloat, StrictInt
 
 def _load_local_env():
@@ -52,6 +53,7 @@ def _load_local_env():
 _load_local_env()
 
 from . import engines, tts  # noqa: E402  (after the .env is loaded)
+from .extract import UPLOAD_MAX, TOO_BIG, read_upload
 from .papers import (PaperError, slugify, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
                      save_new_paper)
 from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, resolve_choice_any, option_texts, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
@@ -471,6 +473,20 @@ def parse_into_form(body: ParseIn):
         if body.kind == "paste":
             return import_pasted(body.text, body.lang)
         return {"questions": form_questions(build_paper("x", None, body.text, body.lang)), "notes": []}
+    except PaperError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/papers/upload")
+async def upload_paper(request: Request, lang: Literal["ta", "en"] = "ta", name: str = Query("", max_length=200)):
+    """A question paper the teacher already has (.docx, text-based .pdf, .txt), as questions for the
+    form (nothing is saved; the file is never written to disk)."""
+    _builder()
+    data = await request.body()
+    if len(data) > UPLOAD_MAX:
+        raise HTTPException(413, TOO_BIG)
+    try:
+        return await run_in_threadpool(read_upload, data, name, lang)  # calls import_pasted
     except PaperError as e:
         raise HTTPException(400, str(e))
 

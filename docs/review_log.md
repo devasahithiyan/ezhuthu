@@ -631,3 +631,11 @@ The owner asked for improvements to the current features and fixes only.
 - **Fallback A** (the English demo) is now covered by a browser test on the demo stage; the run sheet says to switch Flow to English first.
 - **Corpus diff:** over 2,697 strings (every test literal, the run sheet and the video script), no run-sheet or script line changed.
 - **Tests:** 1427 unit and 67 browser tests, green three runs in a row. Checked live in the preview.
+
+## Round 49 — Test this computer, upload a question paper, stability (Opus planner, two implementers)
+- **Added: Test this computer** (speakers, Wispr Flow and its language, microphone, connection; starts no exam). The lead added a way past "I did not hear it", and replaced a side-stripe accent with a full border.
+- **Added: upload a .docx, text PDF or .txt question paper** into the paper form (pypdf 6.19.0, pure Python, in a subprocess with a time limit). Legacy Tamil fonts, scans and pictures are refused honestly; no OCR and no font converter, by decision.
+- **Fixed (paste and upload):** options written two to a line ("(a) acid (b) base") gave three options with "salt (d) water" as one. Old against new parsing over all 3,035 test strings: only the new two-column cases changed.
+- **Found (documented, not changed):** class laptops opened over the Wi-Fi keep no recordings (Chrome allows the microphone only on localhost or https). The check page says so, with the fix.
+- **Load test (round 48 code, scratch clone):** 30 students for 5 minutes, 5,128 requests, 0 failed, slowest endpoint p95 0.49 s, server memory at most 69 MB; long exam: every edited answer exact, 125 of 125 recordings on disk.
+- **Regression probes of round 48:** pass.

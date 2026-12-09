@@ -338,3 +338,8 @@ html { scrollbar-color: #c9c5ba transparent; }
   .results td.act { white-space: normal; }
   .results td.act > * { margin: 3px 0 3px 6px; }
 }
+
+/* upload a paper (scoped to the paste panel, so nothing else moves) */
+#paste-panel .upload-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+#paste-panel .upload-row label { font-weight: 600; }
+#paste-panel .upload-row input[type="file"] { max-width: 100%; font: inherit; }

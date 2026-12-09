@@ -1,0 +1,26 @@
+body.check { display: block; }
+.check-box { max-width: 44rem; margin: 4vh auto; padding: 1.5rem; }
+.check-box h1 span { font-size: inherit; color: inherit; font-weight: inherit; }
+.check-box .hint { color: var(--muted); }
+.check-box fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 1rem 0; padding: .8rem 1rem; }
+.check-box fieldset label { margin-right: 1.4rem; }
+.check-box button { font: inherit; font-size: 1.05rem; padding: .5rem 1rem; border-radius: 8px;
+  border: 2px solid var(--accent); background: transparent; color: var(--ink); cursor: pointer; margin: 0 .5rem .5rem 0; }
+.check-box button.primary { font-size: 1.3rem; padding: .6rem 1.4rem; background: var(--accent); color: var(--bg); }
+.check-box button:focus-visible, .check-box textarea:focus-visible, .check-box input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.check-box textarea { width: 100%; font: inherit; font-size: 1.3rem; padding: .75rem 1rem; border-radius: 8px;
+  border: 3px solid var(--accent); background: var(--panel); color: var(--ink); }
+.check-box label[for="check-box"] { display: block; font-weight: 700; margin-bottom: .4rem; }
+#results { list-style: none; padding: 0; margin: 1.2rem 0; }
+#results li { display: grid; grid-template-columns: 5rem 1fr; gap: .2rem .8rem; padding: .9rem 1.1rem; margin-bottom: .6rem;
+  background: var(--panel); border: 2px solid var(--line); border-radius: 10px; }
+#results li[data-level="fix"] { border-color: var(--bad); }
+#results .badge { font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+#results li[data-level="ok"] .badge { color: var(--ok); }
+#results li[data-level="warn"] .badge { color: var(--accent); }
+#results li[data-level="fix"] .badge { color: var(--bad); }
+#results .row-title { font-weight: 700; }
+#results .row-text { grid-column: 2; margin: 0; }
+#summary { font-size: 1.3rem; font-weight: 800; }
+#summary[data-level="fix"] { color: var(--bad); }
+#summary[data-level="ok"] { color: var(--ok); }

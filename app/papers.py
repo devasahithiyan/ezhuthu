@@ -624,6 +624,21 @@ def _split_options(text: str):
     return text, []
 
 
+def _more_options(line: str, have: int) -> list:
+    """Options on a line of their own that go on from the ones already found ("(c) salt (d) water" after
+    "(a) acid (b) base"), else []. Only when the labels carry on in order, so nothing else is split."""
+    if have < 1:
+        return []
+    parts = P_OPT.split(" " + line)
+    if len(parts) < 5 or parts[0].strip():
+        return []
+    labels = parts[1::2]
+    n = len(labels)
+    if [x.lower() for x in labels] != list("abcdef")[have:have + n] and "".join(labels) != TA_LETTERS[have:have + n]:
+        return []
+    return [p.strip(" ;,") for p in parts[2::2]]
+
+
 class _QM:  # P_QSTART's two forms, as (number, rest)
     def __init__(self, m):
         self.m = m
@@ -770,7 +785,7 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         elif cur is not None and not cur["opts"] and _split_options(line)[1] and not _split_options(line)[0]:
             cur["opts"] += _split_options(line)[1]  # "1) 3 2) 4 3) 5" / "(i) one (ii) two": options, not a question
         elif cur is not None and P_OPT_LINE.match(line) and not P_HEAD.match(line):
-            cur["opts"].append(P_OPT_LINE.sub("", line).strip())
+            cur["opts"] += _more_options(line, len(cur["opts"])) or [P_OPT_LINE.sub("", line).strip()]
         elif P_HEAD.match(line) and not m or (cur is None and not m):
             finish()
             k = _p_kind(line)
