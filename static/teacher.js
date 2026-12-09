@@ -70,6 +70,7 @@ function dialog({ title, body, ok = "OK", cancel = "Cancel", danger = false }) {
   $("dlg-cancel").hidden = !cancel;
   $("dlg-cancel").textContent = cancel || "";
   d.returnValue = "";
+  $("dlg-ok").disabled = false;
   d.showModal();
   return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "ok"), { once: true }));
 }
@@ -969,7 +970,25 @@ async function openAgain(r, who) {
   } catch (e) { toast("Not opened. " + e.message, true); }
 }
 async function deleteSession(r, who, d) {
-  if (!await confirmDo(`Delete the answer paper of ${who}?`, [`From ${fmt.format(d)}. Its answers and voice recordings are deleted for good.`, "Save a backup copy first if you may need it."], "Delete for good")) return;
+  const writing = !r.damaged && !r.finished && r.integrity !== undefined;
+  if (writing) {
+    const timed = r.mode === "exam" && r.minutes && r.started;
+    const cb = el("input", { type: "checkbox", id: "dlg-confirm" });
+    const p = dialog({
+      title: `${who} is still writing this exam. Delete it anyway?`,
+      body: [
+        "The student's laptop will stop saving at once, and they will hear that the exam was removed. Every answer and voice recording so far is deleted for good.",
+        timed ? "To stop the clock for a while, press Pause instead. To keep a copy, press Cancel and save a backup copy first." : "To keep a copy, press Cancel and save a backup copy first.",
+        el("label", {}, cb, ` I understand that ${who}'s answers so far will be lost.`),
+      ],
+      ok: "Delete while writing", danger: true,
+    });
+    $("dlg-ok").disabled = true;
+    cb.onchange = () => { $("dlg-ok").disabled = !cb.checked; };
+    let ok = false;
+    try { ok = await p; } finally { $("dlg-ok").disabled = false; }
+    if (!ok) return;
+  } else if (!await confirmDo(`Delete the answer paper of ${who}?`, [`From ${fmt.format(d)}. Its answers and voice recordings are deleted for good.`, "Save a backup copy first if you may need it."], "Delete for good")) return;
   try {
     await api(`/api/session/${r.id}`, undefined, "DELETE");
     toast(`Deleted the answer paper of ${who}.`);
@@ -1064,6 +1083,28 @@ $("sit-papers").addEventListener("click", () => window.open("/print/answer-paper
 $("follow-btn").addEventListener("click", () => { if (lastSitting) followSitting(lastSitting).catch((e) => toast(e.message, true)); });
 $("export").addEventListener("click", () => busy($("export"), () => download("/api/export.zip", "ezhuthu-backup.zip", "the backup copy")));
 
+let diskText = "";
+async function checkStorage() {
+  try {
+    const r = await fetch("/api/storage");
+    if (!r.ok) return;
+    const j = await r.json();
+    const w = $("disk-warn");
+    let text = "", cls = "";
+    if (j.level === "low") {
+      cls = "notice warn";
+      text = `Space is running low on this computer: ${(j.free_mb / 1024).toFixed(1)} GB free. Voice recordings use up to about 2 MB for each minute a student writes, so a class of 30 writing for an hour can need about 3.5 GB. Save a backup copy, then delete answer papers you no longer need.`;
+    } else if (j.level === "very_low") {
+      cls = "notice bad";
+      text = `Almost no space is left on this computer: ${j.free_mb} MB free. New answers may stop saving. Free up space now (for example, empty the Trash), then save a backup copy and delete answer papers you no longer need.`;
+    }
+    if (!text) { w.hidden = true; diskText = ""; return; }
+    w.className = cls;
+    if (text !== diskText) { w.textContent = text; diskText = text; }
+    w.hidden = false;
+  } catch (_) { /* no banner */ }
+}
+
 fetch("/api/config").then((r) => r.json()).then(async (c) => {
   cfg = c;
   showJoin();
@@ -1073,6 +1114,7 @@ fetch("/api/config").then((r) => r.json()).then(async (c) => {
   await loadClasses();
   whoChanged();
   loadSessions().catch(() => {});
+  checkStorage();
   let start = (location.hash || "").slice(1);
   if (start === "live") { setViewMode("live", false); start = "results"; }  // opened on #live: the cards, without changing the saved choice
   showTab(TABS.includes(start) ? start : "exam");
@@ -1082,6 +1124,7 @@ fetch("/api/config").then((r) => r.json()).then(async (c) => {
   setInterval(() => {
     if (document.hidden || $("dlg").open) return;
     tick++;
+    if (tick % 15 === 0) checkStorage();
     const watching = viewMode() === "live" && !$("view-results").hidden;
     if (watching || tick % 4 === 0) loadSessions().catch(() => {});
   }, 4000);

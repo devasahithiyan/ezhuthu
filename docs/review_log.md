@@ -567,3 +567,11 @@ The planner ran every Tamil line of the finale run-sheet through the parser and 
 - **Run-sheet:** corrected timings, the missing "next question" after Q2, Q3 in two separate holds, and Shift to cut a long line short.
 - **Stability:** a race in the demo-stage test helper (the iframe's address was set before the frame had loaded) is fixed. There are 28 browser tests.
 - **Left (next round):** disk space warning; a stronger confirm before deleting a paper still being written.
+
+## Round 43 — hostile review of round 42 (Opus reviewer, two implementers)
+- **Fixed (major):** when the server and the student run on one laptop and the lid was closed past the deadline, the tab woke, decided time was up on its own clock and submitted, while the server had just given the time back. The tab now waits for the exam computer's clock after any jump of more than 20 seconds.
+- **Fixed (major):** deleting a paper still being written left the blind student hearing "Connection problem" on every sentence, with saves retried forever. The student now hears once that the exam was removed, and the teacher's confirm is stronger, with a ticked box needed.
+- **Fixed (minor):** an old tab after "Open again" said it could not reach the exam computer; it now says the exam was opened on another computer. The answer paper's "computer was off" line lists each gap when there were several, instead of one long span.
+- **Added:** a low disk-space warning on the teacher page.
+- **Not changed, by decision:** "வேலை முடிஞ்சுது" still leads to the finish confirm (finishing is always confirmed), and the help lines do not depend on the input mode, because Chrome speech is the fallback only.
+- **Tests:** 1155 unit tests and 38 browser tests, green in three full runs; one load-related failure of an older test during a concurrent browser check passed 5 of 5 on its own.

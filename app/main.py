@@ -281,6 +281,21 @@ def startup_lines(port=None) -> list:
             f"Student laptops: http://<this computer's Wi-Fi address>:{port}/join (set EZHUTHU_ADDRESS to print it)"]
 
 
+DISK_LOW_MB = 2048
+DISK_VERY_LOW_MB = 500
+
+
+@app.get("/api/storage")
+def storage():
+    """Free space where the answer papers and recordings are kept. Read-only."""
+    try:
+        free_mb = int(shutil.disk_usage(SESSIONS).free // (1024 * 1024))
+    except OSError:
+        return {"free_mb": None, "level": "unknown"}
+    level = "very_low" if free_mb < DISK_VERY_LOW_MB else ("low" if free_mb < DISK_LOW_MB else "ok")
+    return {"free_mb": free_mb, "level": level}
+
+
 @app.get("/api/config")
 def config(request: Request = None):
     """What is available. The Wispr Flow app needs no key; every key below is optional."""
@@ -1059,6 +1074,17 @@ def _span(secs: float) -> str:
     return _plural(secs, "second", "seconds") if secs < 90 else _plural(round(secs / 60), "minute", "minutes")
 
 
+def _merged_spans(spans) -> list:
+    """The recorded gaps as sorted, non-overlapping (start, end) pairs."""
+    out = []
+    for a, b in sorted((float(a), float(b)) for a, b in spans if b > a):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
 def exam_record(sid: str) -> list:
     """Plain lines for the answer paper: pauses by the teacher, and whether the student stayed on
     the exam screen. Information for the teacher, not an accusation."""
@@ -1072,10 +1098,17 @@ def exam_record(sid: str) -> list:
                    + (" It is paused now." if cfg.get("paused_at") else ""))
     off = offline_seconds(cfg)
     if off:
-        spans = sorted(cfg.get("offline", []))
+        spans = _merged_spans(cfg.get("offline", []))
         hm = lambda t: time.strftime("%H:%M", time.localtime(t))
-        out.append(f"The exam computer was off from {hm(spans[0][0])} to {hm(max(b for _a, b in spans))} "
-                   f"({_span(off)}). That time was added to the exam, so no time was lost.")
+        if len(spans) <= 1:
+            a0, b0 = (spans[0] if spans else (0, 0))
+            out.append(f"The exam computer was off from {hm(a0)} to {hm(b0)} "
+                       f"({_span(off)}). That time was added to the exam, so no time was lost.")
+        else:
+            n = len(spans)
+            ranges = ", ".join(f"{hm(a)} to {hm(b)}" for a, b in spans)
+            out.append(f"The exam computer was off {'twice' if n == 2 else f'{n} times'} "
+                       f"({ranges}; {_span(off)} in all). That time was added to the exam, so no time was lost.")
     if cfg.get("offline_long"):
         a, b = cfg["offline_long"]
         out.append(f"The exam computer was off from {time.strftime('%H:%M', time.localtime(a))} to "

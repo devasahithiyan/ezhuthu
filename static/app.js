@@ -468,6 +468,10 @@ async function saveNow(finished) {
       if (!S.paused) setPaused(true);
       return { paused: true };
     }
+    if (e.status === 404) { // the teacher removed this exam: saving can never work again, so do not retry
+      if (!S.removedSaid) { S.removedSaid = true; cue("error"); await say(P.examRemoved); }
+      return null;
+    }
     if (e.status === 403) { // the exam was re-opened on another computer: this page may not save
       if (!S.lockedOut) { S.lockedOut = true; cue("error"); await say(P.openedElsewhere); }
       return null;
@@ -843,6 +847,7 @@ async function handle(text) {
     console.error(e);
     if (e.status === 423) { setPaused(true); return; }
     if (e.status === 403) { await say(P.openedElsewhere); return; }
+    if (e.status === 404) { await say(P.examRemoved); return; }
     await say(e.status === 409 ? P.closed : P.connection);
   }
 }
@@ -1458,12 +1463,15 @@ async function sayTimeBack(offlineS, secsLeft) {
   const mins = Math.max(1, Math.round((total - seen) / 60));
   await say(P.timeBack(mins, Math.max(0, Math.round(secsLeft || 0))));
 }
-setInterval(async () => {
+async function checkClock() {
+  if (S.mode !== "exam") S.clockStale = 0; // no server clock to ask in practice: never hold time up for it
   if (!S.sid || !S.minutes || S.mode !== "exam" || S.state === "finished" || (S.state === "welcome" && !S.paused)) return;
+  const asked = Date.now();
   try {
     const c = await api(`/api/session/${S.sid}/clock`, undefined, 4000, true);
     S.clockOk = true;
     S.timeCheckSaid = false; // a successful check clears the "cannot reach" notice
+    if (S.clockStale && asked >= S.clockStale) S.clockStale = 0; // asked after the jump, so the answer is fresh
     if (c.finished) { if (S.state !== "finished") await showFinished(null); return; }
     if (c.paused) { setPaused(true); return; }
     if (S.paused) setPaused(false, c.seconds_left);
@@ -1471,8 +1479,16 @@ setInterval(async () => {
       S.deadline = Date.now() + c.seconds_left * 1000; // the server's clock is the one that counts
     }
     await sayTimeBack(c.offline_s, c.seconds_left);
-  } catch (_) { S.clockOk = false; /* a missed check is retried in 5 seconds */ }
-}, 5000);
+  } catch (e) {
+    S.clockOk = false; // a missed check is retried in 5 seconds
+    if (e && e.status === 404) {
+      if (!S.removedSaid) { S.removedSaid = true; cue("error"); await say(P.examRemoved); }
+    } else if (e && e.status === 403) {
+      if (!S.lockedOut) { S.lockedOut = true; cue("error"); await say(P.openedElsewhere); }
+    }
+  }
+}
+setInterval(checkClock, 5000);
 
 // ---------------------------------------------------------------- timer
 // Seconds-left points at which the time is announced: 30, 10 and 5 minutes, keeping only those in
@@ -1487,6 +1503,9 @@ function markPassedWarnings(secondsLeft) {
 }
 async function tick() {
   if (!S.deadline || S.state === "finished" || S.state === "welcome") return;
+  const nowMs = Date.now();
+  if (S.tickAt && nowMs - S.tickAt > 20_000) S.clockStale = nowMs; // this computer slept or the tab was frozen: ask the exam computer first
+  S.tickAt = nowMs;
   if (S.paused) { // the clock stands still: keep the same time showing
     S.deadline = Date.now() + (S.frozenLeft || 0);
     return;
@@ -1497,7 +1516,7 @@ async function tick() {
     : "0:00";
   const quiet = !S.listening && !S.busy && !$("wispr-box").value && Date.now() - (S.lastInput || 0) > 4000;
   const due = warnPoints(S.minutes).filter((p) => left <= p * 1000 && !S.warnedPts.has(p));
-  if (due.length && left > 0 && quiet) {
+  if (due.length && left > 0 && quiet && !S.clockStale) {
     for (const p of due) S.warnedPts.add(p); // spoken only while the student seems quiet (the key may still be held: see cutInnerRun)
     cue("warn");
     const w = P.timeWarn(Math.ceil(left / 1000)); // points that pass together are one line, with the true time left
@@ -1519,9 +1538,10 @@ async function tick() {
       return;
     }
     if (S.clockOk === false) { // the exam computer cannot be reached: it may have given time back, so do not submit yet
-      if (!S.timeCheckSaid) { S.timeCheckSaid = true; await say(P.timeCheck); }
+      if (!S.timeCheckSaid && !S.removedSaid && !S.lockedOut) { S.timeCheckSaid = true; await say(P.timeCheck); }
       return;
     }
+    if (S.clockStale) return; // just woke: wait for the server's clock before deciding time is up
     S.timeUpSaid = true;
     await say(P.timeUp);
     await finish(true);

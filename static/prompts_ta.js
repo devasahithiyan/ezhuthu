@@ -555,6 +555,10 @@ export const P = {
     ta: "இந்தத் தேர்வு வேறு கணினியில் திறக்கப்பட்டுள்ளது, அதனால் இந்தப் பக்கம் இனி சேமிக்காது. ஆசிரியரை அழையுங்கள்.",
     en: "This exam was opened on another computer, so this page can no longer save. Please call your teacher.",
   },
+  examRemoved: {
+    ta: "இந்தத் தேர்வு தேர்வுக் கணினியிலிருந்து நீக்கப்பட்டது, அதனால் இந்தப் பக்கம் இனி சேமிக்காது. ஆசிரியரை அழையுங்கள்.",
+    en: "This exam was removed from the exam computer, so this page can no longer save. Please call your teacher.",
+  },
   sayStart: { ta: "தொடங்க 'தொடங்கு' என்று சொல்லுங்கள்.", en: "Say 'start' to begin." },
 };
 
