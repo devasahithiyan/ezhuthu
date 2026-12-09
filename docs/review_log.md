@@ -582,3 +582,10 @@ Every scripted line and its likely Flow spellings were run through the real endp
 - **Fixed (minor):** the demo stage told the presenter to press a key after clicking. The click already starts the exam, and the extra key cut the welcome short.
 - **Checked, no change:** the wake guard and the heartbeat cannot act during a 3-minute demo of a 20-minute exam; the demo stage restarts and reloads cleanly.
 - **Setup, not code:** the demo laptop has about 3 GB free, close to the 2 GB low-space banner. The run-sheet now asks for 10 GB free and a check of `/api/storage` on the morning of the finale.
+
+## Load and long-exam test (10 Dec, Sonnet engineer)
+`tools/load_test.py` starts a real server and drives it the way the student and teacher pages do (it shows `--help`).
+- **A whole class:** 30 students joined with codes and wrote for 5 minutes in Tamil and English, with recordings, while a teacher page refreshed. There were 5,129 requests, none failed, and every endpoint's p95 was under 100 ms. All 30 papers were verified, with correct answers, sheets and mark list. Disk use was about 1.9 MB per student, almost all of it recordings. The server stayed at about 66 MB of memory.
+- **A long exam:** one student wrote 60 sentences in one answer and 24 in another, with deletes, changes, undo and 125 recordings. The answers came out exactly right, and the audit passed. Response time did not grow with answer length (a save went from 6 to 9 ms).
+- **Found (setup, not code):** the project folder on the iCloud-synced Desktop stalls reads, and with the disk nearly full the pre-recorded prompts had been moved to iCloud. The finale run-sheet now says to run from a clone outside iCloud.
+- **Limits:** loopback only, with no Wi-Fi latency, and on one machine.
