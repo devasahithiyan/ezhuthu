@@ -305,12 +305,12 @@ async function checkAddress() {
 // ---------------------------------------------------------------- 2. question papers: the list
 function paperCard(p) {
   const langs = (p.langs || ["ta"]).map((l) => (l === "en" ? "English" : "Tamil")).join(" and ");
-  const use = el("button", { type: "button", class: "btn small", onclick: () => { fillPaperSelect(p.id); showTab("exam"); $("paper").focus(); } }, "Use for an exam");
+  const use = el("button", { type: "button", class: "btn small", "aria-label": `Use ${p.title} for an exam`, onclick: () => { fillPaperSelect(p.id); showTab("exam"); $("paper").focus(); } }, "Use for an exam");
   const actions = [use];
-  if (p.by_teacher) actions.unshift(el("button", { type: "button", class: "btn small", onclick: () => openEditor(p.id) }, "Edit"));
+  if (p.by_teacher) actions.unshift(el("button", { type: "button", class: "btn small", "aria-label": `Edit ${p.title}`, onclick: () => openEditor(p.id) }, "Edit"));
   if (cfg.paper_builder) actions.push(el("button", { type: "button", class: "btn small", "aria-label": `Make a copy of ${p.title} to change`, onclick: () => openEditor(p.id, true) }, "Make a copy"));
   actions.push(el("button", { type: "button", class: "btn small", "aria-label": `Print ${p.title}`, onclick: () => printPaper(p) }, "Print"));
-  if (p.by_teacher) actions.push(el("button", { type: "button", class: "link danger", onclick: () => deletePaper(p.id, p.title) }, "Delete"));
+  if (p.by_teacher) actions.push(el("button", { type: "button", class: "link danger", "aria-label": `Delete ${p.title}`, onclick: () => deletePaper(p.id, p.title) }, "Delete"));
   return el("article", { class: "paper-card" },
     el("h3", {}, p.title),
     el("div", { class: "facts" }, el("span", {}, `${p.items ?? p.questions} question${(p.items ?? p.questions) === 1 ? "" : "s"}`),
@@ -667,10 +667,11 @@ async function fromPaste() {
     drawForm();
     clearQuestionErrors();
     for (const x of r.notes) markQuestion(x);
+    const needs = r.notes.filter((x) => !/^\d+ questions? (was|were) found/.test(x));
     $("paste-body").hidden = true;
     $("paste-toggle").setAttribute("aria-expanded", "false");
-    notice(`We found ${PQ.length} question${PQ.length === 1 ? "" : "s"}.` + (r.notes.length ? " A few still need something from you:" : " Check each one, then save."),
-      r.notes.length ? "warn" : "", r.notes);
+    notice(`We found ${PQ.length} question${PQ.length === 1 ? "" : "s"}.` + (needs.length ? " A few still need something from you:" : " Check each one against your paper, then save:"),
+      needs.length ? "warn" : "", r.notes);
     dirty = true;
     $("pmsg").focus();
   } catch (e) { notice("We could not read that paper. " + e.message, "bad"); }
@@ -773,6 +774,20 @@ function rowStatus(r) {
   return ["Marked", "done"];
 }
 let loadSeq = 0;
+let lastOkAt = 0, staleSaid = false;
+const STALE_BOXES = () => [$("updated"), $("live"), document.querySelector("#view-results .table-wrap")];
+function listStale(e) {
+  const msg = e && e.message ? e.message : "Ezhuthu is not answering.";
+  $("updated").textContent = lastOkAt ? `Not updated since ${fmtT.format(new Date(lastOkAt))}. ${msg}` : `Not loaded. ${msg}`;
+  for (const x of STALE_BOXES()) x.classList.add("stale");
+  if (!lastOkAt) $("rows").replaceChildren(el("tr", {}, el("td", { colSpan: 6, class: "empty" }, `Could not load the answer papers. ${msg}`)));
+  if (!staleSaid) { staleSaid = true; toast("The answer papers list is not up to date. " + msg, true); }
+}
+function listFresh() {
+  lastOkAt = Date.now();
+  for (const x of STALE_BOXES()) x.classList.remove("stale");
+  if (staleSaid) { staleSaid = false; toast("Ezhuthu is answering again. The list is up to date."); }
+}
 // /teacher?only=<id> (used by the demo stage) lists one answer paper and hides the rest
 const ONLY = (new URLSearchParams(location.search).get("only") || "").replace(/[^a-f0-9]/g, "");
 async function loadSessions() {
@@ -781,8 +796,11 @@ async function loadSessions() {
   await loadSittings();
   const sit = $("sitting").value;
   const mine = ++loadSeq;
-  let rows = await api(`/api/sessions?q=${encodeURIComponent(q)}` + (sit ? `&sitting=${encodeURIComponent(sit)}` : ""));
+  let rows;
+  try { rows = await api(`/api/sessions?q=${encodeURIComponent(q)}` + (sit ? `&sitting=${encodeURIComponent(sit)}` : "")); }
+  catch (e) { if (mine === loadSeq) listStale(e); return; }
   if (mine !== loadSeq) return;  // a newer load started meanwhile: never draw an older answer over it
+  listFresh();
   const total = ONLY ? rows.filter((r) => r.id === ONLY).length : (lastTotal ?? rows.length);
   $("sitting-bar").hidden = !sit;
   if (sit) {

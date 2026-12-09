@@ -804,5 +804,6 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         notes.insert(0, f"the paper has {len(qs)} questions; only the first {MAX_QUESTIONS} were kept (at most "
                         f"{MAX_QUESTIONS} per paper): make a second paper for the rest")
         qs = qs[:MAX_QUESTIONS]
-    notes.insert(0, f"{len(qs)} questions were found: check that your paper has {len(qs)} too")
+    n = len(qs)
+    notes.insert(0, f"{n} question{'' if n == 1 else 's'} {'was' if n == 1 else 'were'} found: check that your paper has {n} too")
     return {"questions": qs, "notes": notes}

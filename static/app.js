@@ -1516,7 +1516,7 @@ async function tick() {
     : "0:00";
   const quiet = !S.listening && !S.busy && !$("wispr-box").value && Date.now() - (S.lastInput || 0) > 4000;
   const due = warnPoints(S.minutes).filter((p) => left <= p * 1000 && !S.warnedPts.has(p));
-  if (due.length && left > 0 && quiet && !S.clockStale) {
+  if (due.length && left > 0 && quiet && !S.clockStale && !S.lockedOut && !S.removedSaid) {
     for (const p of due) S.warnedPts.add(p); // spoken only while the student seems quiet (the key may still be held: see cutInnerRun)
     cue("warn");
     const w = P.timeWarn(Math.ceil(left / 1000)); // points that pass together are one line, with the true time left
@@ -1619,6 +1619,13 @@ async function doBegin() {
   window.removeEventListener("keydown", beginOnKey, true);
   window.removeEventListener("pointerdown", beginOnPointer, true);
   $("intro").hidden = true;
+  if (S.state === "finished") { // reopened after submitting: never "welcome back, continue"
+    await new Promise((r) => setTimeout(r, 400)); // the key or words that woke the page land, then are dropped
+    clearTimeout(settleTimer); settleTimer = null;
+    $("wispr-box").value = "";
+    S.ready = true;
+    return say(P.closed);
+  }
   if (S.input === "wispr-app") {
     // Recordings are a bonus: never let a missed microphone prompt block the exam.
     recorder.startRolling()
@@ -1974,6 +1981,10 @@ async function boot() {
   $("paper-title").textContent = S.lang === "en" ? S.paper.title_en || S.paper.title : S.paper.title;
   $("paper-en").textContent = S.lang === "en" ? "" : S.paper.title_en || "";
   render();
+  // ?debug=1 exposes a hook that feeds text as if it had been spoken (for automated testing).
+  if (new URL(location.href).searchParams.get("debug") === "1") {
+    window.__ezhuthu = { say: (t) => handle(t), state: () => S };
+  }
   if (ses.finished) {
     setState("finished");
     render();
@@ -1981,6 +1992,9 @@ async function boot() {
     $("done").hidden = false;
     $("done-teacher").hidden = false;
     $("intro").hidden = true;
+    // a key, click or Wispr words on a submitted exam get one true sentence (see doBegin)
+    window.addEventListener("keydown", beginOnKey, true);
+    window.addEventListener("pointerdown", beginOnPointer, true);
     return;
   }
   setState(S.resumed ? "answer" : "welcome");
@@ -1991,11 +2005,6 @@ async function boot() {
   window.addEventListener("pointerdown", beginOnPointer, true);
   if ($("wispr-box").value.trim()) settleTimer = setTimeout(takeUtterance, 300); // typed during boot
   if (S.autoBegin) begin();
-
-  // ?debug=1 exposes a hook that feeds text as if it had been spoken (for automated testing).
-  if (new URL(location.href).searchParams.get("debug") === "1") {
-    window.__ezhuthu = { say: (t) => handle(t), state: () => S };
-  }
 }
 
 boot().then(() => {

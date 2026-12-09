@@ -263,7 +263,7 @@
       </div>
 
       <div class="toolbar">
-        <label for="sitting" class="sr-only">Show</label>
+        <label for="sitting" class="sr-only">Show answer papers from</label>
         <select id="sitting"><option value="">Every exam</option></select>
         <label for="find" class="sr-only">Find a student</label>
         <input id="find" type="search" placeholder="Find a student by name or roll number" autocomplete="off">
@@ -301,7 +301,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <dialog id="dlg">
+  <dialog id="dlg" aria-labelledby="dlg-h" aria-describedby="dlg-body">
     <form method="dialog">
       <h2 id="dlg-h"></h2>
       <div id="dlg-body"></div>

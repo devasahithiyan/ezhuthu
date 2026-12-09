@@ -589,3 +589,19 @@ Every scripted line and its likely Flow spellings were run through the real endp
 - **A long exam:** one student wrote 60 sentences in one answer and 24 in another, with deletes, changes, undo and 125 recordings. The answers came out exactly right, and the audit passed. Response time did not grow with answer length (a save went from 6 to 9 ms).
 - **Found (setup, not code):** the project folder on the iCloud-synced Desktop stalls reads, and with the disk nearly full the pre-recorded prompts had been moved to iCloud. The finale run-sheet now says to run from a clone outside iCloud.
 - **Limits:** loopback only, with no Wi-Fi latency, and on one machine.
+
+## Round 45 — refining what exists (Opus reviewer, two implementers)
+The owner asked for improvements to the current features and fixes only.
+- **Fixed (major, data loss):** a mark typed and followed at once by "Back to answer papers" or "Next paper to mark" could be lost when navigation cancelled its save. Closing the tab lost it silently. Marks are now saved before leaving (`keepalive`), a failed save keeps the teacher on the paper, and leaving with an unsaved mark asks first.
+- **Fixed (major):** reopening a submitted exam told the blind student "Welcome back… continue from where you stopped" and read question 1. It now says the exam is already over, and starts no microphone.
+- **Fixed (minor):**
+  - an old tab after "Open again" or a delete no longer says time warnings;
+  - the answer-papers list and live view no longer look current when the server stops answering;
+  - a failed list reload after a delete no longer says "Not deleted".
+- **Usability:**
+  - every confirm dialog is announced with its title and text by screen readers;
+  - paper buttons and recordings on the answer paper name what they belong to;
+  - pasting a perfect paper no longer says that something still needs attention, and "1 questions" now reads "1 question";
+  - the answer-papers list no longer scrolls sideways on a 1366×768 laptop (measured: 1177 → 1130 px).
+- **Tests:** new browser tests for building, pasting, copying and printing a paper, the backup, leaving a paper, the stale list and a reopened exam. That makes 1175 unit and 53 browser tests, green three runs in a row.
+- **Not changed, by decision:** help lines for the voice input mode, which no screen can start; "வேலை முடிஞ்சுது", which is always confirmed and sits next to the demo lines.

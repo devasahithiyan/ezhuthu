@@ -1951,7 +1951,7 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
     letters = (lambda k: option_letter(k, lang))
     secs = paper_.get("sections") or [{"id": None, "title_ta": "", "title_en": ""}]
 
-    def audio_for(i, j):
+    def audio_for(i, j, kind="short"):
         nonlocal total, recorded
         if printing:
             return ""  # a paper has no sound
@@ -1960,7 +1960,8 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
         total += 1
         if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists():
             recorded += 1
-            return f'<audio controls preload="none" src="/api/session/{e(sid)}/audio/{e(src)}{e(qs)}"></audio>'
+            label = f"Recording: question {i + 1}" if kind in ("blank", "choose") else f"Recording: question {i + 1}, sentence {j + 1}"
+            return f'<audio controls preload="none" aria-label="{label}" src="/api/session/{e(sid)}/audio/{e(src)}{e(qs)}"></audio>'
         return '<span class="norec">no recording</span>'
 
     marks_ = mark_objective(paper_, s["answers"], lang)
@@ -1983,7 +1984,7 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
             kind = q.get("type", "short")
             other = q.get("text_en", "") if lang == "ta" else q.get("text_ta", "")
             qtext = e(q_text(q, lang))
-            plays = "".join(audio_for(i, j) for j in range(len(ans)))
+            plays = "".join(audio_for(i, j, kind) for j in range(len(ans)))
             if kind == "blank":
                 word = blank_fill_text(" ".join(ans), q_text(q, lang))
                 fill = f'<span class="hw fill">{e(word)}</span>' if word else '<span class="gap"></span>'
@@ -2297,7 +2298,7 @@ Press Enter to go to the next answer. An empty box keeps the app's mark for blan
     }
     let r, d;
     try {
-      r = await fetch("/api/session/__SID__/grades", {method: "POST", credentials: "same-origin",
+      r = await fetch("/api/session/__SID__/grades", {method: "POST", credentials: "same-origin", keepalive: true,
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({marks: {[inp.dataset.q]: v === "" ? null : Number(v)}})});
       d = await r.json().catch(() => ({}));
@@ -2334,6 +2335,18 @@ Press Enter to go to the next answer. An empty box keeps the app's mark for blan
       const next = boxes[i + 1] || document.querySelector(".next-mark");
       if (next) next.focus();
     });
+  });
+  // leaving at once (Back, Next paper) waits for the save; a mark that did not save keeps the teacher here
+  for (const a of document.querySelectorAll(".no-print-head a")) a.addEventListener("click", async (ev) => {
+    if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    const todo = boxes.filter((b) => b.value.trim() !== saved.get(b) || flight.has(b));
+    if (!todo.length) return;
+    ev.preventDefault();
+    const oks = await Promise.all(todo.map(save));
+    if (oks.every(Boolean)) location.href = a.href;
+  });
+  window.addEventListener("beforeunload", (ev) => {
+    if (boxes.some((b) => b.value.trim() !== saved.get(b) && !flight.has(b))) { ev.preventDefault(); ev.returnValue = ""; }
   });
 })();
 </script>"""
