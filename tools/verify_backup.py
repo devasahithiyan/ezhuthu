@@ -79,7 +79,8 @@ def _json(raw):
 def _utterances(raw):
     """Parsed the way the server reads utterances.jsonl: a damaged line is skipped (and counted)."""
     out, bad = {}, 0
-    for line in (raw or b"").decode("utf-8", "replace").splitlines():
+    for raw_line in (raw or b"").split(b"\n"):  # "\n" only, as the server reads it (U+2028 may sit inside a record)
+        line = raw_line.decode("utf-8", "replace")
         if line.strip():
             try:
                 u = json.loads(line)

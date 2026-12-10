@@ -1097,6 +1097,28 @@ def _answer_head(head: str) -> bool:
     return has_content_words(head) or letter or number
 
 
+A_LEAD_WORDS = {"the", "answer", "is", "option", "my", "choice", "its", "it", "s", "ma", "am", "maam", "madam", "sir", "um", "uh", "hmm", "so", "okay", "ok"}
+
+
+def _letter_a_lead(t: str):
+    """Choose questions only: the option letter A before a command. "a" is also a filler word (the article),
+    so "A, next" would otherwise parse as a bare "next" and lose the answer. Returns (lead, intent) or None."""
+    toks = t.split()
+    for i, tok in enumerate(toks[:-1]):
+        w = words(tok)
+        if w == ["a"]:
+            tail = " ".join(toks[i + 1:])
+            it = parse_intent(tail, "answer")
+            if not it or it["intent"] in SPLIT_EXCLUDE or (it["intent"] != "goto" and it.get("n") is not None):
+                return None
+            if words(tail)[:1] and words(tail)[0] in REJECT_START:
+                return None
+            return " ".join(toks[:i + 1]).rstrip(","), it
+        if not w or not all(y in A_LEAD_WORDS for y in w):
+            return None
+    return None
+
+
 def split_trailing_command(text: str, options=()):
     """"Ohm. Next question." / "Four. Next question." / "பசுங்கணிகம் அடுத்த கேள்வி": an answer
     followed by a command. Returns (answer_words, intent) or None; the answer is written first.
@@ -1107,6 +1129,10 @@ def split_trailing_command(text: str, options=()):
 
     def head_ok(head):  # an option that is itself "yes" / "no" / "stop" is still an answer
         return _answer_head(head) or tuple(words(head)) in opt_words
+    if options:  # a choose question: "a" is the option letter A here, not the article ("A, next", "The answer is A next question")
+        got = _letter_a_lead(t)
+        if got:
+            return got
     # "yes next", "ஆம் அடுத்தது", "No, finish": an option said first, then a command, with or without a stop
     toks = t.split()
     for opt in sorted(opt_words, key=len, reverse=True):

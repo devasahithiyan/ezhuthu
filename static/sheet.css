@@ -22,3 +22,7 @@ body.sheet .no-print-head { color: #2b2a26; }
 @media screen and (max-width: 760px) {
   body.sheet .give-bar { padding: .3rem .75rem; font-size: .8rem; line-height: 1.35; }
 }
+
+/* greys that read on the cream paper (4.5:1 or more); style.css has #777 and #999 */
+body.sheet .en { color: #595959; }
+body.sheet .noans { color: #595959; }

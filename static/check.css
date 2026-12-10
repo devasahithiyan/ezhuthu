@@ -24,3 +24,9 @@ body.check { display: block; }
 #summary { font-size: 1.3rem; font-weight: 800; }
 #summary[data-level="fix"] { color: var(--bad); }
 #summary[data-level="ok"] { color: var(--ok); }
+
+/* the bright green of the dark screen is 2:1 on white: a deeper green for the light scheme */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) #results li[data-level="ok"] .badge,
+  :root:not([data-theme="dark"]) #summary[data-level="ok"] { color: #1d6b3a; }
+}

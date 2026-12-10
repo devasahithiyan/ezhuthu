@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ezhuthu · Teacher's setup guide</title>
+  <link rel="stylesheet" href="/static/guide.css">
+</head>
+<body>
+  <header class="top">
+    <h1><span lang="ta">எழுத்து</span> · Setting up an exam <span class="sub">· <span lang="ta">தேர்வை அமைக்க</span></span></h1>
+    <p class="intro">A guide for teachers and invigilators. Bold names are buttons, tabs and links on the screen. To print it, press Ctrl+P (⌘P on a Mac).
+      <a class="no-print" href="/teacher">Back to the teacher page</a></p>
+  </header>
+
+  <main class="cols">
+    <section>
+      <h2>What you need <span lang="ta">தேவையானவை</span></h2>
+      <ul>
+        <li>One <b>exam computer</b> that runs Ezhuthu. Use <b>Chrome</b> on it and on every student laptop.</li>
+        <li>The <b>Wispr Flow</b> app on each student laptop. The student holds its key (fn on a Mac; Ctrl and the Windows key on Windows), speaks, and lets go.</li>
+        <li>Headphones for each student, if you can. With speakers, Wispr can also hear the app reading the question.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Start Ezhuthu <span lang="ta">தொடங்குதல்</span></h2>
+      <ol>
+        <li>On the exam computer, in the Ezhuthu folder, run <code class="cmd">docker compose up --build</code></li>
+        <li>In Chrome on that computer open <code>http://localhost:3000/teacher</code>. The console also prints a line “Student laptops: …/join”.</li>
+        <li>Exams, recordings and papers you made are kept in the Docker volume <code>ezhuthu-data</code>, so they survive a restart. Without Docker they are in the <code>sessions</code> folder, or in the folder named by <code>DATA_DIR</code>.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Student laptops <span lang="ta">மாணவர் லேப்டாப்புகள்</span></h2>
+      <ul>
+        <li>Every student laptop must be on the same Wi-Fi as the exam computer. It cannot open “localhost”: it opens the exam computer's address.</li>
+        <li>Windows: Settings › Network &amp; internet › Wi-Fi › your network › IPv4 address. Mac: System Settings › Wi-Fi › Details › IP address. It looks like 192.168.1.20.</li>
+        <li>On the <b class="ui">Start an exam</b> tab choose <b class="ui">A whole class</b>. If the page asks for the address, type it and press <b class="ui">Check and save</b>.</li>
+        <li>With Docker you can instead put <code class="cmd">EZHUTHU_ADDRESS=192.168.1.20</code> in a <code>.env</code> file next to <code>docker-compose.yml</code>. Then the console line shows the address to type.</li>
+        <li>On each student laptop open that address followed by <code>/join</code> and type the student's code, for example K7PQ-2MXD.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Wispr Flow settings <span lang="ta">Wispr Flow அமைப்பு</span></h2>
+      <p>In Wispr Flow on every student laptop: language = the exam's language (Tamil for a Tamil exam, English for an English one), auto-detect off, styles and auto-edits off.</p>
+    </section>
+
+    <section>
+      <h2>Test every computer <span lang="ta">சோதனை</span></h2>
+      <ul>
+        <li>Before the exam, on every student laptop, open <code>/join</code> and press <b class="ui">Test this laptop first</b>. On the exam computer use <b class="ui">Test this computer</b> on the <b class="ui">Start an exam</b> tab. It takes about a minute, saves nothing and starts no exam.</li>
+        <li>Choose the exam's language and press <b class="ui">Start the test</b>. It checks the sound, Wispr Flow and the microphone. Fix any item marked Fix, then test again.</li>
+        <li>On the morning of the exam, on the exam computer, <code class="cmd">python tools/preflight.py</code> checks the server, voice, free space and files.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Recordings <span lang="ta">குரல் பதிவுகள்</span></h2>
+      <p>Over Wi-Fi, Chrome allows the microphone only at “localhost” or over https. So on a student laptop the exam works, but <b>no recordings are kept</b>. To keep them, on each student laptop: in Chrome open <code class="flag">chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>, type the exam computer's address (for example <code>http://192.168.1.20:3000</code>) in the box, set it to <b class="ui">Enabled</b>, press <b class="ui">Relaunch</b>, then test again.</p>
+    </section>
+
+    <section>
+      <h2>Question papers <span lang="ta">கேள்வித்தாள்கள்</span></h2>
+      <ul>
+        <li>The <b class="ui">Question papers</b> tab has sample papers. Press <b class="ui">+&nbsp;New question paper</b> to make your own.</li>
+        <li>Type the questions, or press <b class="ui">Paste a paper</b>, paste the whole paper and press <b class="ui">Turn it into questions</b>. You can also upload a Word (.docx) file, a PDF with text in it, or a .txt file.</li>
+        <li>Scanned PDFs (pictures of pages) and old Tamil fonts such as Bamini are refused. Use a Unicode copy, or paste the questions.</li>
+        <li>Add the answers so the app can mark blanks and choices. <b class="ui">Preview</b> shows what students will hear. Nothing is saved until you press <b class="ui">Save paper</b>.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>A class exam <span lang="ta">வகுப்புத் தேர்வு</span></h2>
+      <ol>
+        <li>On <b class="ui">Start an exam</b> choose <b class="ui">A whole class</b>, the paper, the language and timed or practice.</li>
+        <li>Type the class name and the students, one name on each line. Press <b class="ui">Make exam codes</b>, then <b class="ui">Make the codes</b> to confirm.</li>
+        <li>Press <b class="ui">Print the codes</b>. Each code works once, and only for 24 hours. The exam clock starts when the student starts.</li>
+        <li>On each laptop open <code>/join</code> and type the code. The page names the student first, so check it is the right laptop.</li>
+        <li>A laptop broke or a tab was closed: on <b class="ui">Answer papers</b> press <b class="ui">New code</b> on that student's row. The old code stops working and the answers so far are kept. <b class="ui">Show the codes not used yet</b> lists the codes still unused.</li>
+      </ol>
+      <p>For one student on this computer, choose <b class="ui">One student</b> and press <b class="ui">Start the exam on this computer</b>.</p>
+    </section>
+
+    <section>
+      <h2>During the exam <span lang="ta">தேர்வின் போது</span></h2>
+      <ul>
+        <li>On <b class="ui">Answer papers</b> choose <b class="ui">Live</b>. Each student has a card: the question, how many are answered, when they last spoke and the time left. It never shows the answer text.</li>
+        <li>In a timed exam, if a started laptop is not heard from for about 90 seconds, its card says “No contact from this laptop”. Check its Wi-Fi and that the exam page is open.</li>
+        <li><b class="ui">Pause</b> stops that student's clock in a timed exam that has started. Nothing can be written while it is paused. <b class="ui">Resume</b> starts it again.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>After the exam <span lang="ta">தேர்வுக்குப் பிறகு</span></h2>
+      <ul>
+        <li>On <b class="ui">Answer papers</b> open a paper to read the answers and hear the student's recordings. The app marks blanks and choices provisionally. You mark written answers: type the marks in the boxes, and each is saved when you leave the box.</li>
+        <li><b class="ui">Download marks</b>, then <b class="ui">Download for Excel</b>: for every paper, or for one paper or one class exam (that gives a column for each question). Only for one paper or one class exam can you <b class="ui">Print the mark list</b>.</li>
+        <li><b class="ui">Save a backup copy</b> downloads a ZIP. Offline, <code class="cmd">python tools/verify_backup.py backup.zip</code> (use the name of your file) rebuilds every paper from the record kept during the exam and checks that cleanup added no word. It cannot show who was speaking.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>If something goes wrong <span lang="ta">சிக்கல் வந்தால்</span></h2>
+      <ul>
+        <li><b>A student laptop sleeps.</b> When it wakes, the exam page asks the exam computer for the real time left before it acts on the clock. In a timed exam, each time the page was hidden or another window came to the front for 2 seconds or more is counted on the answer paper.</li>
+        <li><b>The exam computer restarts.</b> Start Ezhuthu again. In a timed exam, the time it was off is given back (gaps over a minute, up to 3 hours; a longer gap gives none and is noted on the paper). Student pages try to save again every 5 seconds by themselves.</li>
+        <li><b>A tab was closed.</b> For a student on this computer press <b class="ui">Open again</b>. For a class exam press <b class="ui">New code</b> and type it on the laptop.</li>
+        <li><b>No sound.</b> Run the test (<b class="ui">Test this laptop first</b> on a student laptop) and press <b class="ui">Play again</b>. Turn the volume up, and check the headphones are plugged in and chosen as the sound output.</li>
+        <li><b>Flow types English in a Tamil exam.</b> In Wispr Flow set the language to Tamil and auto-detect off, then press <b class="ui">Try again</b> on the test page.</li>
+      </ul>
+    </section>
+
+    <section class="note">
+      <h2>Please know <span lang="ta">கவனத்திற்கு</span></h2>
+      <ul>
+        <li>The teacher page has <b>no password</b>. Anyone who can reach the exam computer can open it and see papers and answer sheets. Run Ezhuthu on a network only staff and exam laptops use.</li>
+        <li>Ezhuthu is not approved by any exam board. It is a tool for practice and school tests.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

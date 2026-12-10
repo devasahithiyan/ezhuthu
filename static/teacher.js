@@ -43,10 +43,19 @@ async function api(path, body, method) {
 }
 
 // one request per press: a double click must not make two exams or two copies of a paper
+let busyBtn = null;  // the button whose press is being handled: a dialog it opens gives it back its focus on Esc
 async function busy(btn, fn) {
   if (btn.disabled) return;
   btn.disabled = true;
-  try { return await fn(); } finally { btn.disabled = false; }
+  const outer = busyBtn;
+  busyBtn = btn;
+  try { return await fn(); } finally {
+    busyBtn = outer;
+    btn.disabled = false;
+    // a dialog the press opened (Esc or Cancel) hands the focus back to <body> while the button is disabled: put it back
+    const a = document.activeElement;
+    if (btn.isConnected && (!a || a === document.body) && !btn.hidden) btn.focus();
+  }
 }
 
 // ---------------------------------------------------------------- toast and dialogs
@@ -71,8 +80,17 @@ function dialog({ title, body, ok = "OK", cancel = "Cancel", danger = false }) {
   $("dlg-cancel").textContent = cancel || "";
   d.returnValue = "";
   $("dlg-ok").disabled = false;
+  // the modal blocks every press behind it, so the button that opened it can be live (and focused) meanwhile:
+  // the browser then gives it the focus back when the dialog closes. It is locked again once the answer is yes.
+  // buttons only: a file input re-enabled under the dialog would take a second file mid-upload
+  const opener = busyBtn && busyBtn.tagName === "BUTTON" ? busyBtn : null;
+  if (opener && opener.isConnected) { opener.disabled = false; opener.focus(); }
   d.showModal();
-  return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "ok"), { once: true }));
+  return new Promise((res) => d.addEventListener("close", () => {
+    const yes = d.returnValue === "ok";
+    if (opener && yes) opener.disabled = true;
+    res(yes);
+  }, { once: true }));
 }
 const confirmDo = (title, body, ok, danger = true) => dialog({ title, body, ok, danger });
 
@@ -106,6 +124,8 @@ document.querySelector(".tabs").addEventListener("keydown", (e) => {
 });
 
 // ---------------------------------------------------------------- 1. start an exam
+// lang=ta only on text that holds Tamil, so a screen reader picks the right voice
+const taProps = (t, more = {}) => (/[\u0B80-\u0BFF]/.test(t || "") ? { ...more, lang: "ta" } : more);
 const paperTitle = (p, lang) => (lang === "en" && p.title_en) || p.title;
 function fillPaperSelect(keep) {
   const sel = $("paper");
@@ -115,7 +135,7 @@ function fillPaperSelect(keep) {
   for (const [label, list] of [["Your papers", mine], ["Sample papers", samples]]) {
     if (!list.length) continue;
     const g = el("optgroup", { label });
-    for (const p of list) g.append(el("option", { value: p.id }, `${paperTitle(p, radio("lang"))} · ${p.items ?? p.questions} questions` + (p.minutes ? ` · ${p.minutes} min` : "")));
+    for (const p of list) g.append(el("option", taProps(paperTitle(p, radio("lang")), { value: p.id }), `${paperTitle(p, radio("lang"))} · ${p.items ?? p.questions} questions` + (p.minutes ? ` · ${p.minutes} min` : "")));
     sel.append(g);
   }
   if (!papers.length) sel.append(el("option", { value: "" }, "No question papers yet"));
@@ -233,7 +253,7 @@ async function startClass() {
   if (!await dialog({
     title: again ? `Codes for ${name} were already made` : `Make exam codes for ${names.length} students?`,
     body: [again ? `You made codes for this class and paper at ${again}. Making them again gives every student a second answer paper. The first codes keep working.` : null,
-      `Paper: ${paperTitle(p, radio("lang"))}.`,
+      el("p", {}, "Paper: ", el("span", taProps(paperTitle(p, radio("lang"))), paperTitle(p, radio("lang"))), "."),
       same ? `${same} name${same === 1 ? " appears" : "s appear"} twice; the second gets “(2)” after the name.` : null,
       changed ? `You changed the names. The saved list “${existing.name}” stays as it was; these names are used only now.` : null].filter(Boolean),
     ok: again ? "Make new codes anyway" : "Make the codes",
@@ -312,7 +332,7 @@ function paperCard(p) {
   actions.push(el("button", { type: "button", class: "btn small", "aria-label": `Print ${p.title}`, onclick: () => printPaper(p) }, "Print"));
   if (p.by_teacher) actions.push(el("button", { type: "button", class: "link danger", "aria-label": `Delete ${p.title}`, onclick: () => deletePaper(p.id, p.title) }, "Delete"));
   return el("article", { class: "paper-card" },
-    el("h3", {}, p.title),
+    el("h3", taProps(p.title), p.title),
     el("div", { class: "facts" }, el("span", {}, `${p.items ?? p.questions} question${(p.items ?? p.questions) === 1 ? "" : "s"}`),
       el("span", {}, p.minutes ? `${p.minutes} minutes` : "No time limit"), el("span", {}, langs)),
     el("div", { class: "card-actions" }, ...actions));
@@ -333,7 +353,7 @@ function fillMarksSelect() {
   const ml = $("mlpaper");
   const k = ml.value;
   ml.length = 1;
-  for (const p of papers) ml.append(el("option", { value: p.id }, `${p.title} (a column for each question)`));
+  for (const p of papers) ml.append(el("option", taProps(p.title, { value: p.id }), `${p.title} (a column for each question)`));
   if (sittings.length) {
     const g = el("optgroup", { label: "One class exam" });
     for (const s of sittings) g.append(el("option", { value: "s:" + s.id }, sittingLabel(s)));
@@ -470,7 +490,7 @@ function drawForm(focus) {
       el("textarea", { class: "pq-text", id: `pq${i}-text`, rows: 2, value: q.text || "",
         placeholder: q.type === "blank" ? "The gas we breathe in is ____." : q.type === "match" ? "Match the inventors with their inventions." : "" }));
     if (q.type === "blank") {
-      fs.append(el("label", { for: `pq${i}-acc` }, "Correct answer ", el("span", { class: "hint" }, "(more than one? separate with commas, e.g. oxygen, ஆக்சிஜன்)")),
+      fs.append(el("label", { for: `pq${i}-acc` }, "Correct answer ", el("span", { class: "hint" }, "(more than one? separate with commas, e.g. oxygen, ", el("span", { lang: "ta" }, "ஆக்சிஜன்"), ")")),
         el("input", { class: "pq-accept", id: `pq${i}-acc`, value: (q.accept || []).join(", ") }));
     } else if (q.type === "choose") {
       const ol = el("ol", { class: "pq-opts" });
@@ -898,7 +918,7 @@ async function loadSessions() {
     tb.append(el("tr", {},
       el("td", { class: "c-who" }, el("div", { class: "who" }, who),
         r.code ? el("div", { class: "sub code-line" }, `Code ${r.code}`) : null),
-      el("td", { class: "c-paper" }, el("div", {}, p ? paperTitle(p, r.lang) : "A paper that was deleted"),
+      el("td", { class: "c-paper" }, el("div", p ? taProps(paperTitle(p, r.lang)) : {}, p ? paperTitle(p, r.lang) : "A paper that was deleted"),
         el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}` + (r.class_name && !sit ? ` · ${r.class_name}` : ""))),
       el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
       el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),
@@ -952,13 +972,13 @@ function liveCard(r) {
   const who = r.student || "No name";
   if (r.damaged) {
     return el("article", { class: "live-card warn", "aria-label": who === "No name" ? "A damaged answer paper" : who },
-      el("h3", { class: "lname" }, "A damaged answer paper"), el("p", { class: "lq" }, "File damaged"),
+      el("h2", { class: "lname" }, "A damaged answer paper"), el("p", { class: "lq" }, "File damaged"),
       el("p", { class: "lmeta" }, "Save a backup copy, then ask for help."));
   }
   const noContact = !r.finished && r.mode === "exam" && r.minutes && r.started && !r.paused && r.seen_ago >= 90;
   const [spoke, fresh] = spokeText(r);
   const card = el("article", { class: "live-card" + (noContact || r.integrity === false ? " warn" : r.finished ? " done" : ""), "aria-label": who },
-    el("h3", { class: "lname" }, who, r.code ? el("span", { class: "lcode" }, r.code) : null),
+    el("h2", { class: "lname" }, who, r.code ? el("span", { class: "lcode" }, r.code) : null),
     el("p", { class: "lq" }, liveLine(r)),
     r.total ? el("p", { class: "lmeta" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
     el("p", { class: "lmeta" + (fresh ? " fresh" : "") }, spoke),

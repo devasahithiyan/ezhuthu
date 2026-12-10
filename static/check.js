@@ -121,9 +121,15 @@ async function micEnd() {
 // ---------------------------------------------------------------- the voice
 function voiceStep() {
   const line = text("testLine");
-  $("voice-q").textContent = lang === "en"
-    ? "Did you hear “Welcome to Ezhuthu” in a clear voice?"
-    : "Did you hear “எழுத்துக்கு வருக” (Welcome to Ezhuthu) in a clear voice?";
+  const vq = $("voice-q");
+  vq.textContent = "";
+  if (lang === "en") vq.append("Did you hear “Welcome to Ezhuthu” in a clear voice?");
+  else {
+    const w = document.createElement("span");
+    w.lang = "ta";
+    w.textContent = "எழுத்துக்கு வருக";
+    vq.append("Did you hear “", w, "” (Welcome to Ezhuthu) in a clear voice?");
+  }
   $("voice-step").hidden = false;
   step = "voice";
   const vs = { fetched: false, played: false, server: false };

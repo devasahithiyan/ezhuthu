@@ -28,11 +28,12 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, StrictFloat, StrictInt
+from pydantic import BaseModel, Field, StrictFloat, StrictInt, model_validator
 
 def _load_local_env():
     """Read KEY=value lines from ezhuthu/.env when running without Docker (Docker Compose passes
@@ -204,12 +205,35 @@ def write_json(p: Path, d: dict):
 
 
 def read_json_safe(p: Path):
-    """The file's JSON, or None when it cannot be read or is damaged (one bad file must not stop the lists)."""
+    """The file's JSON object, or None when it cannot be read, is damaged or is not an object (one bad file must not stop the lists)."""
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            log.warning("Ezhuthu: %s is not a JSON object", p)
+            return None
+        return d
     except (OSError, ValueError) as e:
         log.warning("Ezhuthu: could not read %s: %s", p, e)
         return None
+
+
+class NoLoneSurrogate(BaseModel):
+    """A request body with a lone surrogate (a JSON \\ud800 escape) in any text is a 422, never a 500 later when it is written."""
+    @model_validator(mode="after")
+    def _encodable(self):
+        try:
+            json.dumps(self.model_dump(), ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("the text has a character that cannot be saved")
+        return self
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_422(_request, exc: RequestValidationError):
+    """FastAPI's usual 422 shape, but without `input`: an echoed lone surrogate cannot be encoded (that was a 500)."""
+    errs = [{k: (v if k != "ctx" else {a: str(b) for a, b in v.items()}) for k, v in e.items() if k != "input"}
+            for e in exc.errors()]
+    return JSONResponse({"detail": errs}, status_code=422)
 
 
 def _mtime(p: Path) -> float:
@@ -400,7 +424,10 @@ def exam_paper(sid: str) -> dict:
     later); older sessions without a copy use the paper by id."""
     p = session_dir(sid) / "paper.json"
     if p.exists():
-        return read_json(p)
+        d = read_json_safe(p)
+        if not isinstance(d, dict) or not isinstance(d.get("questions"), list) or not all(isinstance(q, dict) for q in d["questions"]):
+            raise HTTPException(409, "this answer paper's question file is damaged; ask the teacher")
+        return d
     return load_paper(load_setup(sid)["paper_id"])
 
 
@@ -413,7 +440,12 @@ def papers():
     out = []
     for folder in (BUILTIN_PAPERS, USER_PAPERS) if PAPER_BUILDER else (BUILTIN_PAPERS,):
         for p in sorted(folder.glob("*.json")):
-            d = read_json(p)
+            d = read_json_safe(p)
+            if not (isinstance(d, dict) and isinstance(d.get("title"), str) and isinstance(d.get("questions"), list)
+                    and all(isinstance(q, dict) for q in d["questions"])):
+                out.append({"id": p.stem, "title": p.stem, "title_en": "", "langs": [], "questions": 0, "minutes": None,
+                            "items": 0, "by_teacher": folder == USER_PAPERS, "damaged": True})  # shown as "File damaged"
+                continue
             out.append({"id": p.stem, "title": d["title"], "title_en": d.get("title_en", ""),
                         "langs": paper_langs(d),
                         "questions": len(d["questions"]), "minutes": d.get("minutes"),
@@ -429,7 +461,7 @@ def paper(paper_id: str):
     return public_paper(load_paper(paper_id))
 
 
-class PaperIn(BaseModel):
+class PaperIn(NoLoneSurrogate):
     title: str = Field(..., max_length=200)
     lang: Literal["ta", "en"] = "ta"
     minutes: StrictInt | None = None
@@ -459,7 +491,7 @@ def _build(body: PaperIn) -> dict:
         raise HTTPException(400, str(e))
 
 
-class ParseIn(BaseModel):
+class ParseIn(NoLoneSurrogate):
     text: str = Field(..., max_length=60_000)
     lang: Literal["ta", "en"] = "ta"
     kind: Literal["dictation", "paste"] = "dictation"
@@ -546,7 +578,10 @@ def load_setup(sid: str) -> dict:
     p = session_dir(sid) / "setup.json"
     if not p.exists():
         raise HTTPException(404, "session not found")
-    return read_json(p)
+    cfg = read_json_safe(p)
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("token_hash"), str) or "id" not in cfg:
+        raise HTTPException(404, "this answer paper's setup file is damaged; ask the teacher")
+    return cfg
 
 
 def hash_token(t: str) -> str:
@@ -648,13 +683,16 @@ def finalize_if_over(cfg: dict):
     p = session_dir(cfg["id"]) / "session.json"
     if dl and not cfg.get("paused_at") and time.time() > dl + GRACE_S and p.exists():
         s = read_json_safe(p)
-        if not s or "answers" not in s:
+        if not isinstance(s, dict) or "answers" not in s:
             return  # a damaged file is never overwritten by a guess
         if not s.get("finished"):
+            try:
+                paper_ = exam_paper(cfg["id"])
+            except HTTPException:
+                return  # a damaged paper file: nothing is guessed, the list shows it
             s.update(finished=dl, auto_submitted=True)
             write_json(p, s)
-            write_text_atomic(p.parent / "answer_sheet.txt",
-                              render_text(exam_paper(cfg["id"]), s, load_utterances(cfg["id"])))
+            write_text_atomic(p.parent / "answer_sheet.txt", render_text(paper_, s, load_utterances(cfg["id"])))
 
 
 def start_clock(cfg: dict):
@@ -670,8 +708,11 @@ def ensure_writable(cfg: dict, start: bool = True):
         start_clock(cfg)
     finalize_if_over(cfg)
     d = session_dir(cfg["id"])
-    if (d / "session.json").exists() and (read_json_safe(d / "session.json") or {}).get("finished"):
-        raise HTTPException(409, "exam already submitted")
+    if (d / "session.json").exists():
+        s_ = read_json_safe(d / "session.json")
+        # a damaged file (None) is not read as submitted: the student's next save heals it (lead decision, R53-C3 deferred)
+        if isinstance(s_, dict) and s_.get("finished"):
+            raise HTTPException(409, "exam already submitted")
     if cfg.get("paused_at"):
         raise HTTPException(423, "the exam is paused by the teacher")
     dl = deadline(cfg)
@@ -679,7 +720,7 @@ def ensure_writable(cfg: dict, start: bool = True):
         raise HTTPException(409, "time is over")
 
 
-class SetupIn(BaseModel):
+class SetupIn(NoLoneSurrogate):
     paper_id: str
     mode: Literal["exam", "practice"] = "practice"
     input: Literal["wispr-app", "voice"] = "wispr-app"
@@ -732,7 +773,7 @@ JOIN_TRIES: dict = {}  # client address -> times of recent join attempts
 JOIN_TTL = 24 * 3600
 
 
-class ClassIn(BaseModel):
+class ClassIn(NoLoneSurrogate):
     name: str = Field(..., min_length=1, max_length=80)
     students: list[str] = Field(..., min_length=1, max_length=80)
     replace: bool = False
@@ -757,7 +798,11 @@ def _students(names: list) -> list:
 def list_classes():
     if not CLASSES.exists():
         return []
-    return [{"id": f.stem, **read_json(f)} for f in sorted(CLASSES.glob("*.json"))]
+    out = []
+    for f in sorted(CLASSES.glob("*.json")):
+        d = read_json_safe(f)
+        out.append({"id": f.stem, **d} if isinstance(d, dict) else {"id": f.stem, "name": f.stem, "students": [], "damaged": True})
+    return out
 
 
 @app.post("/api/classes")
@@ -782,7 +827,7 @@ def delete_class(cid: str):
     return {"ok": True}
 
 
-class ClassStartIn(BaseModel):
+class ClassStartIn(NoLoneSurrogate):
     paper_id: str
     mode: Literal["exam", "practice"] = "exam"
     input: Literal["wispr-app", "voice"] = "wispr-app"
@@ -827,7 +872,7 @@ def class_start(body: ClassStartIn):
     return {"sitting": sitting, "sessions": out}
 
 
-class JoinIn(BaseModel):
+class JoinIn(NoLoneSurrogate):
     code: str = Field(..., max_length=40)
 
 
@@ -852,8 +897,10 @@ def join(body: JoinIn, request: Request):
     with LOCK:
         if not p.exists():
             wrong("no exam with that code, or it was used already: ask the teacher for a new one")
-        d = read_json(p)
+        d = read_json_safe(p)
         p.unlink()  # once only
+        if not isinstance(d, dict) or not isinstance(d.get("sid"), str) or not SID.fullmatch(d["sid"]):
+            wrong("that exam code file is damaged: ask the teacher for a new code")
         if now - d.get("created", 0) > JOIN_TTL:
             wrong("that code is more than a day old: ask the teacher for a new one")
         cfg = load_setup(d["sid"])
@@ -1061,7 +1108,7 @@ def session_clock(sid: str, x_session_token: str | None = Header(None)):
             "finished": bool(sp.exists() and (read_json_safe(sp) or {}).get("finished"))}
 
 
-class FocusIn(BaseModel):
+class FocusIn(NoLoneSurrogate):
     left: int = Field(..., ge=0, le=100_000)
     seconds: float = Field(..., ge=0, le=1_000_000)
 
@@ -1162,7 +1209,7 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         if not (d / "setup.json").exists():
             continue
         cfg = read_json_safe(d / "setup.json")
-        if cfg is None or not isinstance(cfg, dict) or "mode" not in cfg:
+        if not isinstance(cfg, dict) or "mode" not in cfg:
             if not needle and not sitting and SID.fullmatch(d.name):  # a damaged setup: shown so the teacher can save a backup or delete it
                 total += 1
                 if len(rows) < limit:
@@ -1195,7 +1242,7 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         row["q"] = None
         row["seconds_left"] = None
         s = read_json_safe(d / "session.json") if (d / "session.json").exists() else None
-        if (d / "session.json").exists() and (s is None or "answers" not in s or "integrity" not in s):
+        if (d / "session.json").exists() and (not isinstance(s, dict) or "answers" not in s or "integrity" not in s):
             row["damaged"] = True
         elif s:
             row.update({"finished": s.get("finished"), "integrity": s["integrity"]["ok"],
@@ -1212,7 +1259,7 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
                     row["marks"] = f'{num(fm["total"])}/{fm["out_of"]}'
                     row["to_mark"] = fm["to_mark"]
             except HTTPException:
-                pass
+                row["damaged"] = True  # its question or marks file is damaged
         dl = deadline(cfg)
         if dl and not row.get("finished"):  # deadline() already pushes out by the pause still running, so this holds still while paused
             row["seconds_left"] = max(0, round(dl - time.time()))
@@ -1242,7 +1289,7 @@ def _mark_rows(paper_id: str = "", sitting: str = ""):
             finalize_if_over(cfg)
         has_file = (d / "session.json").exists()
         s = read_json_safe(d / "session.json") if has_file else None
-        if has_file and (s is None or "answers" not in s or "integrity" not in s):
+        if has_file and (not isinstance(s, dict) or "answers" not in s or "integrity" not in s):
             missing.append((cfg, "the saved file is damaged: check the backup"))
             continue
         if not s or not s.get("finished"):
@@ -1254,6 +1301,10 @@ def _mark_rows(paper_id: str = "", sitting: str = ""):
         try:
             paper_ = exam_paper(cfg["id"])
         except HTTPException:
+            missing.append((cfg, "the question file is damaged: check the backup"))
+            continue
+        if grades_damaged(cfg["id"]):
+            missing.append((cfg, "the marks file is damaged: check the backup"))
             continue
         fm = final_marks(cfg["id"], paper_, s["answers"], cfg.get("lang", "ta"))
         nq = max(nq, len(paper_["questions"]))
@@ -1291,8 +1342,10 @@ def marks_csv(paper_id: str = Query("", max_length=60), sitting: str = Query("",
         name = f"marks_{cls}_{time.strftime('%Y-%m-%d', time.localtime(first.get('created', time.time())))}.csv"
     else:
         name = f"marks_{paper_id or 'all'}.csv"
-    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    from urllib.parse import quote
+    ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name) or "marks.csv"
+    disp = f'attachment; filename="{ascii_name}"' + (f"; filename*=UTF-8''{quote(name, safe='')}" if ascii_name != name else "")
+    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": disp})
 
 
 @app.get("/api/export.zip")
@@ -1378,7 +1431,9 @@ def load_utterances(sid: str) -> dict:
     if not p.exists():
         return {}
     out = {}
-    for line in p.read_text(encoding="utf-8").splitlines():
+    # bytes split on "\n" only (U+2028 / U+0085 may sit inside a record); a record torn inside a letter decodes with U+FFFD
+    for raw_line in p.read_bytes().split(b"\n"):
+        line = raw_line.decode("utf-8", errors="replace")
         if line.strip():
             try:
                 u = json.loads(line)
@@ -1388,7 +1443,7 @@ def load_utterances(sid: str) -> dict:
     return out
 
 
-class TextIn(BaseModel):
+class TextIn(NoLoneSurrogate):
     text: str = Field(..., max_length=TEXT_MAX)
     n_sentences: int = 0
     state: str = "answer"
@@ -1404,7 +1459,7 @@ class TextIn(BaseModel):
     qi: int | None = Field(None, ge=0, le=100)
 
 
-class CleanIn(BaseModel):
+class CleanIn(NoLoneSurrogate):
     text: str = Field(..., max_length=TEXT_MAX)
     session_id: str | None = None
     audio: str | None = Field(None, max_length=60)
@@ -1447,7 +1502,7 @@ def clean(body: CleanIn, x_session_token: str | None = Header(None)):
     return {**c, "uid": rec["uid"]}
 
 
-class TtsIn(BaseModel):
+class TtsIn(NoLoneSurrogate):
     text: str = Field(..., max_length=tts.MAX_CHARS)
     rate: float = 1.0
     lang: Literal["ta", "en"] = "ta"
@@ -1472,7 +1527,7 @@ def speak(body: TtsIn):
     return Response(audio, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
 
 
-class LogIn(BaseModel):
+class LogIn(NoLoneSurrogate):
     session_id: str = Field("none", max_length=40)
     page: str = Field("", max_length=60)
     events: list[dict] = Field(..., max_length=200)
@@ -1688,7 +1743,7 @@ def keep_recording(cfg: dict, event_id: str, audio_b64: str):
     (d / name).write_bytes(raw)
 
 
-class AudioIn(BaseModel):
+class AudioIn(NoLoneSurrogate):
     session_id: str
     event_id: str
     audio: str = Field(..., max_length=MAX_AUDIO_B64)
@@ -1705,7 +1760,7 @@ def audio_upload(body: AudioIn, x_session_token: str | None = Header(None)):
     return {"ok": True}
 
 
-class SttIn(BaseModel):
+class SttIn(NoLoneSurrogate):
     audio: str = Field(..., max_length=MAX_AUDIO_B64, description="base64 16 kHz mono WAV")
     dictionary: list[str] = Field([], max_length=300)
     before_text: str = Field("", max_length=20_000)
@@ -1731,13 +1786,20 @@ def stt(body: SttIn, x_session_token: str | None = Header(None)):
 Sentence = str
 
 
-class SessionIn(BaseModel):
+class SessionIn(NoLoneSurrogate):
     id: str
     paper_id: str
     answers: list[list[Sentence]] = Field(..., max_length=100)
     events: list[dict] = Field(..., max_length=5000)
     q: int = 0
     finished: bool = False
+
+    @model_validator(mode="after")
+    def _uids_are_text(self):
+        for e in self.events:
+            if "u" in e and e["u"] is not None and not isinstance(e["u"], (str, int, float, bool)):
+                raise ValueError("an audit event's id must be a plain value")
+        return self
 
 
 @app.post("/api/session")
@@ -1781,7 +1843,8 @@ def load_saved(sid: str) -> dict:
     if not p.exists():
         raise HTTPException(404, "session not found")
     s = read_json_safe(p)
-    if s is None:
+    if (not isinstance(s, dict) or not isinstance(s.get("answers"), list) or not isinstance(s.get("events"), list)
+            or not isinstance(s.get("integrity"), dict) or "ok" not in s["integrity"]):
         raise HTTPException(404, "the saved file is damaged")
     return s
 
@@ -1843,7 +1906,22 @@ def load_grades(sid: str) -> dict:
     p = session_dir(sid) / "grades.json"
     if not p.exists():
         return {}
-    return {int(k): v for k, v in read_json(p).get("marks", {}).items()}
+    g = read_json_safe(p)
+    out = {}
+    for k, v in ((g or {}).get("marks") if isinstance(g, dict) and isinstance(g.get("marks"), dict) else {}).items():
+        try:
+            out[int(k)] = v if v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)) else None
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def grades_damaged(sid: str) -> bool:
+    p = session_dir(sid) / "grades.json"
+    if not p.exists():
+        return False
+    g = read_json_safe(p)
+    return not (isinstance(g, dict) and isinstance(g.get("marks"), dict))
 
 
 def final_marks(sid: str, paper_: dict, answers: list, lang: str) -> dict:
@@ -1873,7 +1951,7 @@ def num(x) -> str:
     return f"{x:g}" if isinstance(x, (int, float)) else ""
 
 
-class GradesIn(BaseModel):
+class GradesIn(NoLoneSurrogate):
     marks: dict[str, StrictFloat | StrictInt | None] = Field(..., max_length=60)
 
 
@@ -1896,6 +1974,8 @@ def save_grades(sid: str, body: GradesIn):
         if v is not None and not (0 <= v <= top and (v * 2) == int(v * 2)):
             raise HTTPException(400, f"question {i + 1}: marks must be from 0 to {top}, in halves")
         marks[str(i)] = v
+    if grades_damaged(sid):
+        raise HTTPException(409, "this answer paper's marks file is damaged; ask the teacher")  # never written over
     with LOCK:
         old = {str(k): v for k, v in load_grades(sid).items()}
         old.update(marks)
