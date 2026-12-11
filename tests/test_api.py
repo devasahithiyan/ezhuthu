@@ -285,7 +285,11 @@ def test_client_log_is_written(client):
 def test_tts_endpoint(client, monkeypatch):
     c, m = client
     monkeypatch.setattr(m.tts, "engine", lambda: None)
+    # round 55c: with the pre-made audio here, only this line goes to the browser's voice (404); without it, 204 as before
+    assert c.post("/api/tts", json={"text": "வணக்கம்"}).status_code == 404
+    monkeypatch.setenv("TTS_PREBAKED", "0")
     assert c.post("/api/tts", json={"text": "வணக்கம்"}).status_code == 204  # browser fallback
+    monkeypatch.delenv("TTS_PREBAKED")
     monkeypatch.setattr(m.tts, "engine", lambda: "fake")
     langs = []
     monkeypatch.setattr(m.tts, "synth", lambda text, rate, d, lang="ta": langs.append(lang) or b"RIFF....WAVEfake")
@@ -468,8 +472,9 @@ def test_prebaked_natural_voice_for_fixed_lines(client, monkeypatch):
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4" and len(r.content) > 1000
     r = c.post("/api/tts", json={"text": "கேள்வி 1.", "lang": "ta"})
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4"
-    assert c.post("/api/tts", json={"text": "Question 1.", "lang": "en", "rate": 1.2}).status_code == 204  # other speeds: live
-    assert c.post("/api/tts", json={"text": "a sentence nobody pre-made", "lang": "en"}).status_code == 204
+    # other speeds and other lines: that line only goes to the browser's voice (404; round 55c)
+    assert c.post("/api/tts", json={"text": "Question 1.", "lang": "en", "rate": 1.2}).status_code == 404
+    assert c.post("/api/tts", json={"text": "a sentence nobody pre-made", "lang": "en"}).status_code == 404
 
 
 def test_expected_blank_word_is_never_small_talk(client, monkeypatch):

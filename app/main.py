@@ -343,7 +343,7 @@ def config(request: Request = None):
     if tts.engine() is None:
         notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
                      "which in Chrome on macOS may not speak Tamil.")
-    return {"lan_url": lan_url(request.url.port) if request else None, "in_docker": in_docker(), "paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
+    return {"lan_url": lan_url(request.url.port) if request else None, "in_docker": in_docker(), "paper_builder": PAPER_BUILDER, "tts": tts.mode() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
             "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
             **({"talk": True} if talk.enabled() else {}), **({"results": True} if results_enabled() else {})}
 
@@ -1527,10 +1527,13 @@ def speak(body: TtsIn):
     Fixed lines of the bundled paper come from natural-voice audio made ahead of time."""
     if not body.text.strip():
         return Response(status_code=204)
+    # no audio for this line: 204 tells a page without server speech to use the browser's voice from now on;
+    # with pre-made audio only (Vercel), a 404 sends just this line to the browser's voice (static/voice.js)
+    missing = Response(status_code=404 if tts.mode() == "prebaked" else 204)
     said = tts.say_as(body.text)
     if said != body.text:  # a respelled name: the audio made ahead of time has the old sound, so make it now
         if tts.engine() is None:
-            return Response(status_code=204)  # the browser's voice says it, with the same respelling (say_as.js)
+            return missing  # the browser's voice says it, with the same respelling (say_as.js)
         try:
             audio = tts.synth(said, body.rate, SESSIONS / "_tts", body.lang)
         except Exception as e:
@@ -1541,7 +1544,7 @@ def speak(body: TtsIn):
     if ready:
         return Response(ready, media_type="audio/mp4", headers={"Cache-Control": "private, max-age=86400"})
     if tts.engine() is None:
-        return Response(status_code=204)
+        return missing
     try:
         audio = tts.synth(body.text, body.rate, SESSIONS / "_tts", body.lang)
     except Exception as e:  # any engine failure: the browser falls back to its own voice
@@ -1677,11 +1680,13 @@ def intent(body: TextIn, x_session_token: str | None = Header(None)):
     if (it and it["intent"] == "flag" and it["n"] is None and body.state == "answer" and body.qtype == "blank"
             and not re.search(r"\b(this|it|question)\b|இந்த|இதை|இதைக்|கேள்வி", body.text.lower())):
         it = None  # "flag" / "the flag" on a blank is the answer; "flag this" / "flag question 2" still flag
-    if talk.enabled() and (it is None or it["intent"] == "repeat"):
+    if talk.enabled() and (it is None or it["intent"] in ("repeat", "goto")):
         # "is it correct?", "what did I write for 2?"; "எத்தனை கேள்வி மீதி?" reads as "repeat" to the rules,
-        # so the count of questions left wins over that repeat (never over any other command)
+        # so the count of questions left wins over that repeat; "What did I choose for question 2" and
+        # "2-வது கேள்விக்கு நான் என்ன பதில் சொன்னேன்?" read as "go to 2", so a read-back of the student's own
+        # answer wins over that goto (never over any other command)
         said = _talk_reply(body, x_session_token, use_model=False)
-        if said and (it is None or said["talk"]["why"] == "left"):
+        if said and (it is None or (it["intent"], said["talk"]["why"]) in (("repeat", "left"), ("goto", "own_answer"))):
             return said
     if body.state == "answer":
         # checked first: "Four. Next question." must write "Four." (not go to question 4)
@@ -2556,7 +2561,7 @@ def _read_data(sid: str, qs: str) -> dict:
                     urls.append(url)
         items.append({"say": say, "audio": urls})
     items.append({"say": ["End of the answer paper." if en else "விடைத்தாள் முடிந்தது."], "audio": []})
-    return {"lang": lang, "tts": tts.engine() or "browser", "items": items}
+    return {"lang": lang, "tts": tts.mode() or "browser", "items": items}
 
 
 SHEET_HEAD = """<meta charset="utf-8">
@@ -3035,9 +3040,6 @@ def _versioned(page: str) -> str:
     the changed files, even one holding old copies in its cache (a stale prompts_ta.js next to a
     new app.js stopped the exam starting)."""
     html = (STATIC / page).read_text(encoding="utf-8")
-    if page in ("index.html", "results.html"):  # speech-only respellings, before the page's own scripts
-        sv = hashlib.sha1((STATIC / "say_as.js").read_bytes()).hexdigest()[:10]
-        html = html.replace("</head>", f'  <script type="module" src="/static/say_as.js?v={sv}"></script>\n</head>', 1)
     ver = {f.name: hashlib.sha1(f.read_bytes()).hexdigest()[:10]
            for f in STATIC.iterdir() if f.suffix in (".js", ".css")}
     off = ({"talk.js"} if not talk.enabled() else set()) | ({"results.js"} if not results_enabled() else set())
@@ -3045,7 +3047,11 @@ def _versioned(page: str) -> str:
     importmap = f'<script type="importmap">{json.dumps({"imports": imports})}</script>'
     for n, v in ver.items():
         html = html.replace(f'"/static/{n}"', f'"/static/{n}?v={v}"')
-    return html.replace("</head>", f"  {importmap}\n</head>", 1)
+    html = html.replace("</head>", f"  {importmap}\n</head>", 1)
+    if page in ("index.html", "results.html"):  # speech-only respellings: after the import map (which must come before
+        # any module script), before the page's own scripts, which are in the body
+        html = html.replace("</head>", f'  <script type="module" src="/static/say_as.js?v={ver["say_as.js"]}"></script>\n</head>', 1)
+    return html
 
 
 @app.get("/teacher", response_class=HTMLResponse)

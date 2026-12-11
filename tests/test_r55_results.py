@@ -117,7 +117,7 @@ def test_pages(srv):
 
 def test_switch_off(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("EZHUTHU_RESULTS", raising=False)
+    monkeypatch.setenv("EZHUTHU_RESULTS", "0")
     import app.main as m
     importlib.reload(m)
     c = TestClient(m.app, raise_server_exceptions=False)

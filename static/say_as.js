@@ -5,7 +5,7 @@
 //
 // Loaded before the page's own scripts. The exam page (app.js, voice.js) is not changed: this
 // wraps the browser's SpeechSynthesisUtterance, which voice.js looks up each time it speaks.
-export const SAY_AS = [[/\bEzhuthu\b/gi, "Eh-zhoo-thoo"]];
+export const SAY_AS = [[/\bEzhuthu\b/gi, "Eh-loo-thoo"]];
 
 export function sayAs(text) {
   let t = String(text ?? "");

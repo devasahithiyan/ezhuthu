@@ -53,7 +53,7 @@ def test_english_paper_reads_in_order(client):
     html = page(c, sid, h)
     assert 'id="read-aloud"' in html and 'id="read-data"' in html
     d = data(html)
-    assert d["lang"] == "en" and d["tts"] in ("browser", "macos", "espeak")
+    assert d["lang"] == "en" and d["tts"] in ("browser", "macos", "espeak", "prebaked")
     assert any("Answers verified" in x for x in lines(d, 0))
     assert lines(d, 1)[0] == "Question 1."
     assert "Answer: oxygen." in lines(d, 1)

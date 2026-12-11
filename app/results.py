@@ -1,6 +1,6 @@
 """Spoken results: after the teacher has marked a paper and released it, the student hears the marks
-and the teacher's note read aloud, at /results with a short results code. Off unless the server runs
-with EZHUTHU_RESULTS=1.
+and the teacher's note read aloud, at /results with a short results code. On by default since the finale
+build (round 55c); EZHUTHU_RESULTS=0 turns it off.
 
 Every line is built here from the teacher's marks and the student's own words, in Tamil and English,
 so the page only has to speak them. Nothing from the answer key is read out."""
@@ -10,7 +10,7 @@ from .scribe_core import option_letter, option_texts, resolve_choice_any
 
 
 def enabled() -> bool:
-    return os.environ.get("EZHUTHU_RESULTS", "").strip().lower() in ("1", "on", "true", "yes")
+    return os.environ.get("EZHUTHU_RESULTS", "").strip().lower() not in ("0", "off", "false", "no")
 
 
 NOTE_MAX = 1000

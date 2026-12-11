@@ -1,7 +1,7 @@
 """Talk mode: the student asks the app about the exam, in their own words, and hears the reply.
 
-Off unless the server runs with EZHUTHU_TALK=1. With it off, nothing here is used and the student
-page is served exactly as before (see main._versioned and main.intent).
+On by default since the finale build (round 55c); EZHUTHU_TALK=0 turns it off. With it off, nothing here is
+used and the student page is served exactly as before (see main._versioned and main.intent).
 
 What it can answer comes only from this session: the question paper as the student's screen has it
 (never the answer key), the student's own saved answers, the marks, and the time left.
@@ -24,7 +24,7 @@ from .scribe_core import option_letter, option_texts, resolve_choice_any, token_
 
 
 def enabled() -> bool:
-    return os.environ.get("EZHUTHU_TALK", "").strip().lower() in ("1", "on", "true", "yes")
+    return os.environ.get("EZHUTHU_TALK", "").strip().lower() not in ("0", "off", "false", "no")
 
 
 REFUSE_CHECK = {
@@ -70,6 +70,7 @@ READQ_TA = re.compile(r"கேள்வி.*(என்ன|படி|சொல்
 # a request put to the app opens with one of these ("Read question 3.", "Tell me what I wrote."); a question word alone
 # is not enough without a question mark ("What is left is carbon dioxide." is answer text)
 ASK_START = {"read", "tell", "say", "give", "help", "repeat"}
+OWN_START = re.compile(r"\s*(?:please\s+)?what\s+(?:did|have)\s+i\s+(?:write|written|wrote|say|said|answer|answered|put|choose|chose|chosen|pick|picked)\b", re.I)
 TA_ASK = re.compile(r"என்ன|எத்தனை|எவ்வளவு|எந்த|எது|எதை|எங்கே|எப்படி|சொல்லு|சொல்லுங்க|படி|படிங்க|ஆ\s*\?|ா\s*\?\s*$|ஆ$")
 
 
@@ -80,7 +81,15 @@ def shaped(text: str) -> bool:
     if not ws or len(ws) > 14:
         return False
     first = ws[1] if ws[0] == "please" and len(ws) > 1 else ws[0]
-    return t.endswith("?") or first in ASK_START or bool(TA_ASK.search(t))
+    if t.endswith("?") or first in ASK_START or bool(TA_ASK.search(t)):
+        return True
+    # Wispr Flow can drop the question mark: "What did I choose for question 2", "Is it correct". Both are taken as
+    # asked only in these exact shapes, which an answer sentence does not have.
+    if OWN_START.match(t):
+        return True
+    if len(ws) <= 3 and CHECK_TA.search(t) and CHECK_TA.search(ws[-1]):  # "இது சரியா"
+        return True
+    return len(ws) <= 5 and ws[0] in ("is", "am", "did", "was") and ws[-1] in ("correct", "right", "wrong", "incorrect")
 
 
 def asks_app(text: str) -> bool:

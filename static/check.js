@@ -141,8 +141,8 @@ function voiceStep() {
     if (speaker.server) {
       const blobs = await Promise.all(Speaker.pieces(line).map((p) => speaker._audio(p)));
       vs.fetched = blobs.every(Boolean);
-      vs.server = !!speaker.server; // a 204 from the server switches it off
-      if (vs.server) {
+      vs.server = !!speaker.server && vs.fetched; // a 204 switches it off; with pre-made audio only, a line without it
+      if (vs.server) {                            // is said by the browser's voice, as in the exam
         vs.played = vs.fetched ? await speaker._speakServer(line) : false;
         return;
       }

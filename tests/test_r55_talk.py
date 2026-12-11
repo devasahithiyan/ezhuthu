@@ -159,7 +159,7 @@ def _client(tmp_path, monkeypatch, on=True):
     if on:
         monkeypatch.setenv("EZHUTHU_TALK", "1")
     else:
-        monkeypatch.delenv("EZHUTHU_TALK", raising=False)
+        monkeypatch.setenv("EZHUTHU_TALK", "0")
     import app.main as m
     importlib.reload(m)
     return TestClient(m.app, raise_server_exceptions=False), m

@@ -62,13 +62,26 @@ PREBAKED = Path(__file__).resolve().parent.parent / "data" / "tts"
 
 # How the voices should say a few words they get wrong (speech only; the screen keeps the written word).
 # English voices read "Ezhuthu" as something like "Isvadur". Kept the same as static/say_as.js.
-SAY_AS = [(re.compile(r"\bEzhuthu\b", re.I), "Eh-zhoo-thoo")]
+SAY_AS = [(re.compile(r"\bEzhuthu\b", re.I), "Eh-loo-thoo")]
 
 
 def say_as(text: str) -> str:
     for rx, said in SAY_AS:
         text = rx.sub(said, text)
     return text
+
+
+def mode():
+    """What the page is told about speech: the engine's name; "prebaked" when there is no engine but the natural-voice
+    audio made ahead of time is here (a server without macOS `say` or espeak-ng, such as Vercel); else None (the
+    browser's voice only). In "prebaked" mode a line without pre-made audio gets a 404 from /api/tts, so the page
+    says that one line with the browser's voice and keeps the natural voices for the rest."""
+    eng = engine()
+    if eng:
+        return eng
+    if os.environ.get("TTS_ENGINE") == "browser" or os.environ.get("TTS_PREBAKED", "1") == "0":
+        return None
+    return "prebaked" if next((PREBAKED / "ta").glob("*.m4a"), None) else None
 
 
 def prebaked_key(lang: str, text: str) -> str:
