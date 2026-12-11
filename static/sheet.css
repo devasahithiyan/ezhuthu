@@ -26,3 +26,11 @@ body.sheet .no-print-head { color: #2b2a26; }
 /* greys that read on the cream paper (4.5:1 or more); style.css has #777 and #999 */
 body.sheet .en { color: #595959; }
 body.sheet .noans { color: #595959; }
+
+/* "Suggest a mark" (written answers, teacher only): plain text in the page's own colour, never faint */
+.suggest { display: block; margin-top: .35rem; font-size: .9rem; line-height: 1.4; }
+.suggest-btn, .suggest-use { font: inherit; padding: .2rem .6rem; margin-right: .4rem; cursor: pointer; }
+.suggest-out { display: block; }
+.suggest-out:empty { display: none; }
+.suggest-line { display: block; margin-top: .2rem; }
+@media print { .suggest { display: none; } }

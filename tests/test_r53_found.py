@@ -221,10 +221,7 @@ from app import papers as _b_papers  # noqa: E402
 from app import scribe_core as _b_sc  # noqa: E402
 
 
-@_c_pytest.mark.xfail(strict=True, reason="R53-B-1: a filler right after a restart cue hides the word that picks the phrase up again "
-                      "(drop_restart runs before cleanup_rules removes fillers, scribe_core.py:110-146 vs :37-66), so 'no wait, I mean um "
-                      "provided ...' keeps the cue and the first attempt; clean() is then not idempotent. Exam path (cleanup), but it only "
-                      "KEEPS words the student said, never loses one; low. Fix: skip FILLER_TOKENS when looking for `after[0]`.")
+# R53-B-1 fixed in round 54 (cloud session). Mark removed.
 def test_R53_B1_filler_after_restart_cue_keeps_the_first_attempt():
     raw = "Provided the temperature stays the same, no wait, I mean um provided the temperature is constant."
     assert _b_sc.clean_utterance(raw)["clean"] == "Provided the temperature is constant."
@@ -254,28 +251,19 @@ def test_R53_B2_letter_A_before_a_command_is_dropped(b_intent, text):
     assert "a" in lead_words, f"the answer A was dropped: {j}"
 
 
-@_c_pytest.mark.xfail(strict=True, reason="R53-B-3: digit-labelled options one per line under a question numbered 'N.' are read as "
-                      "numbered questions (papers.py import_pasted :684, P_OPT_LINE :593 takes letters only): 1 question + 4 options "
-                      "becomes 5 questions. The count note ('5 questions were found: check that your paper has 5 too') is the only "
-                      "warning. Teacher side, no exam path; low. Fix: treat 1) 2) 3) lines right after a question as options when "
-                      "they number from 1 and the question uses another number style.")
+# R53-B-3 fixed in round 54 (cloud session). Mark removed.
 def test_R53_B3_digit_options_one_per_line_become_questions():
     r = _b_papers.import_pasted("1. Which gas do plants take in?\n1) oxygen\n2) nitrogen\n3) argon\n4) helium", "en")
     assert len(r["questions"]) == 1 and r["questions"][0]["options"] == ["oxygen", "nitrogen", "argon", "helium"]
 
 
-@_c_pytest.mark.xfail(strict=True, reason="R53-B-4: two digit-labelled options to a line, one of them containing '(1)': "
-                      "'3) Both (1) and (2)   4) iron' splits at '(1)' and '(2)' (papers.py _more_options :633, P_OPT :592): the "
-                      "second line becomes a new question with options ['and', '4) iron']. Teacher side; the count note warns; low. "
-                      "Letter labels ('c. Both (1) and (2)   d. iron') are read correctly.")
+# R53-B-4 fixed in round 54 (cloud session). Mark removed.
 def test_R53_B4_digit_options_with_numbers_inside_split_wrongly():
     r = _b_papers.import_pasted("1. Describe\n1) Cl-   2) Na+\n3) Both (1) and (2)   4) iron", "en")
     assert len(r["questions"]) == 1 and r["questions"][0]["options"] == ["Cl-", "Na+", "Both (1) and (2)", "iron"]
 
 
-@_c_pytest.mark.xfail(strict=True, reason="R53-B-5: options inline on the question line are not read when one option contains '(1)': "
-                      "'(c) Both (1) and (2)' breaks the label sequence, so the question stays a 'short' question with the options "
-                      "in its text, and no note says the options were missed (papers.py _split_options :619). Teacher side; low.")
+# R53-B-5 fixed in round 54 (cloud session). Mark removed.
 def test_R53_B5_inline_options_with_numbers_inside_are_not_read():
     r = _b_papers.import_pasted("1. Which? (a) hydrogen (b) neither (c) Both (1) and (2) (d) iron", "en")
     assert r["questions"][0]["type"] == "choose" and len(r["questions"][0]["options"]) == 4

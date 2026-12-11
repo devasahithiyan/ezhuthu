@@ -677,3 +677,12 @@ Owner's request: "make it rigid; all sorts of testing; it shouldn't break."
 - **Fixed:** line separators (U+2028/2029/0085) split a saved record; a lone surrogate gave 500 (now 422); a damaged setup, paper, marks, class-list, made-paper or code file gave 500 or took the lists and mark list down for everyone (now shown as damaged); a non-ASCII paper id broke the marks download; a hostile event id gave 500.
 - **Fixed (teacher side):** focus returns to the button after Esc on a confirm dialog; Tamil text on the teacher page is marked `lang="ta"`; contrast on the check page and answer paper; live-view heading levels; no sideways scroll at 375 px.
 - **Decided, not fixed before the freeze (each kept as a strict xfail test):** two tabs on one exam can overwrite newer answers (a version check could leave a student hearing "could not save" forever); a damaged session.json can be re-saved after submission (kept: self-heal for a student mid-exam matters more); a reload between "I am done" and "yes" forgets the submit (app.js is frozen); accessibility on the student page (frozen demo files); the three separate writes after a kill; a filler after a restart cue; three rare paste layouts.
+
+## Round 54 — AI marking help and four deferred fixes (cloud session)
+Owner's request: "make the AI features better", and deploy the product to Vercel.
+- **Added: Suggest a mark** on the teacher's answer paper for short and long answers: key points found (no AI), and with a Claude or Groq key a suggested mark in halves with a reason. Teacher side only; nothing is saved until the teacher gives the mark. No demo-path file changed.
+- **Fixed R53-B-1 (cleanup):** a filler right after a restart cue ("no wait, I mean um provided …") no longer keeps the first attempt.
+- **Fixed R53-B-3/4/5 (paper import):** digit options one per line under a "1." question; "(1)" or "(2)" inside an option ("Both (1) and (2)"), two to a line or inline; a trailing "(2)" after "and" stays in the option instead of becoming marks. Sub-questions ("1) What is …?") stay questions.
+- **Guard against round 53 (886b2e4):** 30 of 115,500 results changed: 1 cleanup (the B-1 case) and 29 import results, all the bracketed-digit or digit-option layouts above. /api/intent: no change. Demo freeze tests pass.
+- **Tests:** 1722 unit tests pass (3 strict xfails left: C2, C3, C4). The browser tests were not run in this round: the cloud machine cannot download a browser.
+

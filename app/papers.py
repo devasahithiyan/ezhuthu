@@ -616,11 +616,49 @@ def _labels_ok(labels: list) -> bool:
                        or low == [str(k) for k in range(1, n + 1)])
 
 
+P_OPT_SEQ = re.compile(r"(?:^|(?<=\s))\(?([a-fA-F]|[அஆஇஈஉஊ]|(?<=\()(?:iv|vi|v|i{1,3})|[1-6])\s*\)")  # P_OPT, spaces left in place
+_SEQ_FAMILIES = [list("abcdef"), list(TA_LETTERS[:6]), ROMAN_L, [str(k) for k in range(1, 7)]]
+
+
+def _seq_options(line: str, have: int = 0):
+    """(lead, options) for labels that go on in order from `have`, where a "(1)" or "(2)" inside an option's
+    own text ("(c) Both (1) and (2) (d) iron", "3) Both (1) and (2)   4) iron") breaks the plain split; else None.
+    Only a bracketed digit that does not carry the sequence on is kept as option text; any other label out of
+    order gives None, so this only adds to what the plain split already reads."""
+    ms = list(P_OPT_SEQ.finditer(" " + line))
+    if len(ms) < 2:
+        return None
+    first = ms[0].group(1)
+    fam = next((f for f in _SEQ_FAMILIES if have < len(f) and first.lower() == f[have]), None)
+    if fam is None:
+        return None
+    src = " " + line
+    lead, opts, cur, pos, k, glued = src[:ms[0].start()], [], None, ms[0].start(), have, False
+    for mt in ms:
+        lab = mt.group(1).lower()
+        if k < len(fam) and lab == fam[k]:
+            if cur is not None:
+                opts.append(cur + src[pos:mt.start()])
+            cur, pos, k = "", mt.end(), k + 1
+        elif lab.isdigit() and "(" in mt.group(0) and cur is not None:
+            glued = True  # "Both (1) and (2)": the bracketed digit is part of the option
+        else:
+            return None
+    opts.append(cur + src[pos:])
+    opts = [o.strip(" ;,") for o in opts]
+    if not glued or len(opts) < 2 or any(not o for o in opts):
+        return None
+    return lead.strip(), opts
+
+
 def _split_options(text: str):
     """("Which?", ["acid", "base"]) when the text carries labelled options in order, else (text, [])."""
     parts = P_OPT.split(" " + text)
     if len(parts) >= 5 and _labels_ok(parts[1::2]):
         return parts[0].strip(), [p.strip(" ;,") for p in parts[2::2]]
+    seq = _seq_options(text)  # "(c) Both (1) and (2)" inside the options (R53-B-5)
+    if seq:
+        return seq
     return text, []
 
 
@@ -650,6 +688,11 @@ def _more_options(line: str, have: int, digit: bool = False) -> list:
             if any(not o or (digits and o.endswith(_OPT_BAD_END)) for o in opts):  # Na+, AB+, O-, grade B+ are real options
                 continue
             return opts
+    seq = _seq_options(line, have)  # "3) Both (1) and (2)   4) iron" (R53-B-4)
+    if seq and not seq[0]:
+        low0 = P_OPT_SEQ.search(" " + line).group(1).lower()
+        if not low0.isdigit() or digit or have == 0:
+            return seq[1]
     return []
 
 
@@ -681,6 +724,28 @@ def _pair(line: str):
     return left, (lab.group(1) if lab else ""), right
 
 
+P_QPAREN = re.compile(r"^\s*(?:(?:q(?:uestion)?|கேள்வி)\s*\.?\s*(?:no\.?|எண்)?\s*)?\(?\d{1,3}\s*\)", re.I)
+P_DIGIT_OPT = re.compile(r"^\s*\(?([1-6])\s*\)\s*(\S.*)$")
+
+
+def _digit_option(cur, line: str):
+    """The option text of a line "2) nitrogen" that goes on from the options of a question numbered in
+    another style ("1. Which gas …?" then "1) oxygen", "2) nitrogen" …), else None. Only under a question that
+    reads as a choice (a "?", a blank or a choose heading), with no options of another kind, and never when
+    the line is itself a question ("1) What is …?"): sub-questions stay questions."""
+    if cur is None or cur.get("qparen", True) or cur["kind"] == "match" or (cur["opts"] and not cur["digit"]):
+        return None
+    d = P_DIGIT_OPT.match(line)
+    if not d or int(d.group(1)) != len(cur["opts"]) + 1:
+        return None
+    opt = d.group(2).strip()
+    body = " ".join(cur["lines"]).strip()
+    if (opt.endswith("?") or len(opt) > 150 or _split_options(opt)[1] or _split_options(body)[1]
+            or not (cur["kind"] == "choose" or body.endswith("?") or P_BLANK.search(body))):
+        return None
+    return opt
+
+
 def import_pasted(text: str, lang: str = "ta") -> dict:
     """Best effort: questions for the form, and a note for each thing the teacher must still check."""
     if len(text or "") > 60_000:
@@ -703,9 +768,10 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
             cur["opts"] = []
         body = re.sub(r"[ \t]+", " ", " ".join(cur["lines"])).strip()
         m = P_MARKS.search(body)
-        marks = None
+        marks, mtail = None, ""
         if m and m.start() > 0:
             marks = int(m.group(1) or m.group(2))
+            mtail = m.group(0)
             body = body[:m.start()].strip()
         if back:
             body = re.sub(r"[ \t]+", " ", body + " " + back).strip()
@@ -715,6 +781,11 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
         if marks is None and cur.get("m0"):
             marks = cur["m0"]
         body, opts = _split_options(body)
+        if (opts and not cur["opts"] and mtail and re.fullmatch(r"\s*\(\s*\d{1,3}\s*\)\s*", mtail)
+                and re.search(r"\(\s*\d", opts[-1])
+                and (opts[-1].split() or [""])[-1].lower() in ("and", "or", "&", "மற்றும்", "அல்லது")):
+            opts[-1] = opts[-1] + " " + mtail.strip()  # "(d) Both (1) and (2)" at the end: "(2)" is the option's, not marks
+            marks = cur.get("m0")
         opts += cur["opts"]
         if marks is None and opts:  # "(a) newton (b) joule … (d) pascal (1)": the marks are not part of the last option
             mo = P_MARKS.search(opts[-1])
@@ -850,11 +921,16 @@ def import_pasted(text: str, lang: str = "ta") -> dict:
                              "asked, so tell students which ones to answer")
         elif cur is not None and cur["kind"] == "match" and _pair(m.group(2) if m else line):
             cur["pairs"].append(_pair(m.group(2) if m else line))  # "1. நூல் - அ. கம்பர்"
+        elif m and _digit_option(cur, line):
+            cur["opts"].append(_digit_option(cur, line))  # "1. Which gas?" then "1) oxygen" "2) nitrogen" (R53-B-3)
+            cur["digit"] = True
+            cur["optlines"].append(line)
         elif m:
             finish()
             k = _p_kind(m.group(2))
             cur = {"lines": [m.group(2)], "opts": [], "optlines": [], "digit": False, "pairs": [], "answer": "", "number": m.group(1),
-                   "kind": "match" if k == "match" and len(m.group(2)) < 80 else hint["kind"], "marks": hint["marks"]}
+                   "kind": "match" if k == "match" and len(m.group(2)) < 80 else hint["kind"], "marks": hint["marks"],
+                   "qparen": bool(P_QPAREN.match(line))}
         else:
             cur["lines"].append(line)
         if inline and cur is not None and not a:

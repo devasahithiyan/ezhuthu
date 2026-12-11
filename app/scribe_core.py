@@ -127,7 +127,7 @@ def drop_restart(raw: str) -> str:
         if not hit:
             break
         start, end = hit
-        after = [k for k in range(end, len(key)) if key[k]]
+        after = [k for k in range(end, len(key)) if key[k] and key[k] not in FILLER_TOKENS]  # "no wait, I mean um provided": skip the filler
         if not after or start == 0:
             break
         first = key[after[0]]

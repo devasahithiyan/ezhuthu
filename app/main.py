@@ -1985,6 +1985,65 @@ def save_grades(sid: str, body: GradesIn):
     return {"total": fm["total"], "out_of": fm["out_of"], "to_mark": fm["to_mark"]}
 
 
+class SuggestIn(NoLoneSurrogate):
+    q: StrictInt = Field(..., ge=0, le=59)
+
+
+_SUGGEST_CACHE: dict = {}
+_SUGGEST_TIMES: list = []
+SUGGEST_PER_MINUTE = 30  # a public demo must not spend the key without limit
+
+
+@app.post("/api/session/{sid}/suggest-mark")
+def suggest_mark(sid: str, body: SuggestIn):
+    """For the teacher, on a submitted paper: which of the question's key points the written answer gives
+    (no AI, always), and with a Claude or Groq key a suggested mark and the reason. Nothing is saved: the
+    teacher types or accepts the mark, and the student's words are never changed."""
+    load_setup(sid)
+    if not (session_dir(sid) / "session.json").exists():
+        raise HTTPException(409, "this exam has not been started; there is nothing to mark")
+    s = load_saved(sid)
+    if not s.get("finished"):
+        raise HTTPException(409, "the exam is still being written; mark it after it is submitted")
+    if not marks_visible(sid):
+        raise HTTPException(409, "check this paper with the student first: it does not match what Ezhuthu recorded")
+    paper_ = exam_paper(sid)
+    if body.q >= len(paper_["questions"]):
+        raise HTTPException(400, f"no question {body.q}")
+    q = paper_["questions"][body.q]
+    if q.get("type") not in ("short", "long"):
+        raise HTTPException(400, "blanks and choices are marked by the app")
+    lang = load_setup(sid).get("lang", "ta")
+    answer = " ".join(s["answers"][body.q] if body.q < len(s["answers"]) else []).strip()
+    top = q.get("marks", 0)
+    out = {"q": body.q, "marks_out_of": top, "answered": bool(answer), "suggestion": None, "ai": engines.claude_enabled() or engines.groq_enabled()}
+    if not answer:
+        return out
+    out.update(engines.key_points_check(answer, q.get("key_terms")))
+    out["key_points"] = bool(q.get("key_terms"))
+    if not out["ai"]:
+        return out
+    ck = hashlib.sha1(json.dumps([sid, body.q, answer, q_text(q, lang), top, q.get("key_terms"), q.get("model_answer")],
+                                 ensure_ascii=False).encode()).hexdigest()
+    if ck in _SUGGEST_CACHE:
+        out["suggestion"] = _SUGGEST_CACHE[ck]
+        return out
+    now = time.time()
+    with LOCK:
+        _SUGGEST_TIMES[:] = [t for t in _SUGGEST_TIMES if now - t < 60]
+        if len(_SUGGEST_TIMES) >= SUGGEST_PER_MINUTE:
+            out["busy"] = True
+            return out
+        _SUGGEST_TIMES.append(now)
+    sug = engines.suggest_mark(q_text(q, lang), answer, top, q.get("key_terms"), q.get("model_answer", ""), lang)
+    if sug:
+        if len(_SUGGEST_CACHE) > 500:
+            _SUGGEST_CACHE.pop(next(iter(_SUGGEST_CACHE)))
+        _SUGGEST_CACHE[ck] = sug
+    out["suggestion"] = sug
+    return out
+
+
 def access_qs(k: str | None, pin: str | None) -> str:
     from urllib.parse import urlencode
     q = {x: y for x, y in (("k", k), ("pin", pin)) if y}
@@ -2148,6 +2207,10 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
                         f'max="{q["marks"]}" step="0.5" inputmode="decimal" value="{num(given.get(i))}" placeholder="{ph}" '
                         f'aria-label="Marks for question {i + 1}, out of {q["marks"]}'
                         f'{f", provisional {ph}" if ph else ""}"> / {q["marks"]}</label>')
+                if show and kind in ("short", "long") and ans:  # a suggested mark, for the teacher to check
+                    give += (f'<span class="suggest no-print" lang="en"><button type="button" class="suggest-btn" data-q="{i}" '
+                             f'aria-label="Suggest a mark for question {i + 1}">Suggest a mark</button>'
+                             f'<span class="suggest-out" id="suggest-{i}" role="status"></span></span>')
             elif show and i in given:
                 give = f'<span class="tick ok">{"Marks" if lang == "en" else "மதிப்பெண்"}: {num(given[i])}/{q["marks"]}</span>'
             rows.append(f'<article class="qp-item"><span class="qp-n" role="heading" aria-level="2" aria-label="{"Question" if lang == "en" else "கேள்வி"} {i + 1}">{i + 1}.</span><div class="qp-body">{body}'
@@ -2550,6 +2613,47 @@ Press Enter to go to the next answer. An empty box keeps the app's mark for blan
     ev.preventDefault();
     const oks = await Promise.all(todo.map(save));
     if (oks.every(Boolean)) location.href = a.href;
+  });
+  // "Suggest a mark": key points found (no AI), and with a key a model's mark and reason; never saved by itself
+  for (const btn of document.querySelectorAll(".suggest-btn")) btn.addEventListener("click", async () => {
+    const q = btn.dataset.q, out = document.getElementById("suggest-" + q);
+    const inp = boxes.find((b) => b.dataset.q === q);
+    btn.disabled = true;
+    out.textContent = "Reading the answer…";
+    let d;
+    try {
+      const r = await fetch("/api/session/__SID__/suggest-mark", {method: "POST", credentials: "same-origin",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({q: Number(q)})});
+      d = await r.json().catch(() => ({}));
+      if (!r.ok) { out.textContent = typeof d.detail === "string" ? d.detail : `No suggestion (error ${r.status}).`; btn.disabled = false; return; }
+    } catch (_) {
+      out.textContent = "No suggestion: no connection to the teacher computer.";
+      btn.disabled = false;
+      return;
+    }
+    out.textContent = "";
+    const line = (t) => { const p = document.createElement("span"); p.className = "suggest-line"; p.textContent = t; out.append(p); };
+    const s = d.suggestion;
+    if (s) {
+      line(`Suggested: ${s.marks} / ${d.marks_out_of}. ${s.reason}`);
+      if (s.missing && s.missing.length) line(`Not in the answer: ${s.missing.join(", ")}.`);
+      if (inp) {
+        const use = document.createElement("button");
+        use.type = "button";
+        use.className = "suggest-use";
+        use.textContent = `Give ${s.marks}`;
+        use.setAttribute("aria-label", `Give ${s.marks} marks for question ${Number(q) + 1}`);
+        use.addEventListener("click", async () => { inp.value = String(s.marks); await save(inp); inp.focus(); });
+        out.append(use);
+      }
+      line(`A suggestion from AI (${s.engine === "claude" ? "Claude" : "Groq"}): read the answer and decide; nothing is saved until you give the mark.`);
+    } else {
+      if (d.key_points) line(`Key points found: ${d.found.length ? d.found.join(", ") : "none"}.` + (d.missing.length ? ` Not found: ${d.missing.join(", ")}.` : ""));
+      line(d.busy ? "Too many suggestions this minute: try again shortly." :
+           d.ai ? "The AI could not suggest a mark just now; please mark it yourself." :
+           (d.key_points ? "" : "This question has no key points. ") + "No AI key is set on this computer, so no mark is suggested.");
+    }
+    btn.disabled = false;
   });
   window.addEventListener("beforeunload", (ev) => {
     if (boxes.some((b) => b.value.trim() !== saved.get(b) && !flight.has(b))) { ev.preventDefault(); ev.returnValue = ""; }
