@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your exams · உங்கள் தேர்வுகள்</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/check.css">
+  <link rel="stylesheet" href="/static/exams.css">
+</head>
+<body class="check exams" data-state="loading">
+  <main class="check-box">
+    <h1><span lang="ta">எழுத்து</span> · Ezhuthu</h1>
+    <p class="wake" id="wake">Press any key to hear your exams. · <span lang="ta">உங்கள் தேர்வுகளைக் கேட்க ஏதேனும் ஒரு விசையை அழுத்துங்கள்.</span></p>
+    <p class="step" id="step" hidden></p>
+    <p class="now" id="now"></p>
+    <ol class="exam-list" id="list" aria-label="Exams you can take"></ol>
+    <p class="none" id="none" hidden>No exam is open right now. Ask your teacher. · <span lang="ta">இப்போது தேர்வு எதுவும் இல்லை.</span>
+      <a href="/?practice=1" id="practice">Practise on your own (P)</a></p>
+    <div class="say-row" id="say-row">
+      <label for="said">What you say appears here · <span lang="ta">நீங்கள் சொல்வது இங்கே வரும்</span></label>
+      <textarea id="said" rows="2" spellcheck="false" autocomplete="off" autofocus></textarea>
+      <p class="hint" id="how">Hold your Wispr Flow key (fn on a Mac), speak, and let go. Or hold Esc to use Chrome's speech.</p>
+      <p class="heard" id="heard"></p>
+    </div>
+  </main>
+  <script type="module" src="/static/exams.js"></script>
+</body>
+</html>

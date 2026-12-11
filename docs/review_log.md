@@ -705,3 +705,18 @@ Owner's request: "a few impressive features which properly integrate with the en
 - Talk: "What did I choose for question 2" without the "?" went to question 2, and "2-வது கேள்விக்கு நான் என்ன பதில் சொன்னேன்?" did too; both now read back the student's own answer and stay on the question. "Is it correct" and "இது சரியா" without the "?" are refused like the asked forms (only in short, exact shapes that answer text does not have).
 - Live bugs from Deva: (1) the name still sounded like "Yesvadhur"; (2) choosing Tamil still read in English. Cause of (2): Vercel has no speech engine, so the page was told "browser" and never used the 298 pre-made natural Tamil lines; with no Tamil browser voice, every line fell back to its English gloss. Fix: `tts.mode()` reports "prebaked" there, so the fixed lines play the natural voices; a line without pre-made audio gets a 404 (that line only goes to the browser) instead of a 204 (which switches the server's audio off for good, in frozen voice.js). For (1): the spelling is now "Eh-loo-thoo", plain English syllables a browser voice cannot misread, and `say_as.js` now loads after the import map (a module script before the import map can make Chrome ignore the map).
 - `tests/test_r55_finale.py`: every frozen demo line gets the same reply in a started exam with talk on as with talk off (both languages, all four question types); the new lines are answered with and without "?".
+
+## Round 56 — the exam list and a proper start (cloud session)
+Owner's requests: "A teacher should be creating an exam, and whatever is created, it should show for the student";
+"the starting of the examination is very blunt"; "test them thoroughly, back and forth, iteratively".
+- **Added:** teacher exam list (`/api/exams`, *Exam list* choice and panel on the teacher page), student `/exams`,
+  five-step start (pick, check in, sound check, instructions, start), lobby stages on the answer-papers list.
+- **Frozen demo files untouched:** `freeze_demo --check` 0 differences; `guard_diff 8e09edc` 0 of 5,788 changed;
+  the exam page is started through `static/handoff.js`, injected by the server only on `/?session=` pages and only
+  when the lobby set a two-minute flag for that session.
+- **Tested:** 1808 unit tests pass (12 new in `test_r56_exams.py`), `lobby_unit.mjs` 301 checks, both pages in
+  jsdom against a live server (Tamil and English runs, key presses, taps, empty list, closed exam, repeated names).
+- **Fixed during testing:** Tamil ordinals, apostrophes in "I'm ready" / "let's start", an instruction command the
+  exam did not understand, check-in reply for a name not on the list, doubled full stop, Windows key hint.
+- **Open:** real-browser and voice run on the Mac; prebake the new lobby lines for Vercel; on Vercel the list lives
+  in /tmp per instance, so a published exam can be missing on another instance.

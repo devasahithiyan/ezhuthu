@@ -171,6 +171,21 @@ pip install -r requirements-dev.txt && python -m pytest
 - **Printable setup guide:** `/static/guide.html` (linked from the teacher page), two A4 pages: what you need, starting Ezhuthu, the address for student laptops, Wispr Flow settings, Test this computer, the recordings limit, making a paper, a class exam, during and after the exam, and what to do if a laptop sleeps, the exam computer restarts, there is no sound or Flow types English.
 - **A damaged file never takes the class down:** a damaged setup, paper, marks, class-list, made-paper or code file shows as damaged on its own row; the lists, mark list, backup and every other student keep working. A student whose answer file is damaged keeps writing: the next save repairs it.
 
+## The exam list and a proper start (round 56)
+- **The teacher publishes exams:** on *Start an exam*, *Who writes it: Exam list* puts the exam (paper, language,
+  timed or practice, extra time) on a list. Up to 9 exams can be open at once; each can be closed, opened again or
+  removed. Names are optional: with a class list only those students can check in; without one, anyone can, under
+  the name they say.
+- **The student hears only those exams** at `/exams` (and `/`, while any exam is open), each in its own language.
+- **A five-step start, all by voice:** pick the exam, check in by name or roll number (said back for a yes), a
+  sound check that reads back what it heard, the instructions (questions, marks, time, five commands), then
+  "start", 3-2-1, and the exam opens already started. A name already writing that exam is refused, and two
+  laptops can't check in as one student at the same moment.
+- **The teacher sees each step:** *Checked in*, *Ready, waiting to start*, *Starting the exam* on the answer-papers
+  list, and the counts in the *Exam list* panel.
+- Pages: `static/exams.html|js|css`, `static/lobby_logic.js` (the steps), `static/handoff.js` (starts the exam
+  page without a key press); server: `app/lobby.py` (name matching), `/api/exams…` in `app/main.py`.
+
 ## Talk mode (`EZHUTHU_TALK=1`)
 During a timed exam the student can ask the app about the exam in their own words, and hear the answer through the page's own voice (it can be cut off, repeated with "repeat", and is never recorded as answer text).
 - **Answered without any AI:** what they wrote or chose for a question ("What did I write for question 3?", "நான் 2-க்கு என்ன தேர்ந்தெடுத்தேன்?"), how many questions are left, the marks for a question or the whole paper, how many sentences an answer has, and reading a question again with its options ("Read question 2").
@@ -187,3 +202,18 @@ During a timed exam the student can ask the app about the exam in their own word
 - `app/main.py`: FastAPI API, sessions, answer sheet, teacher endpoints.
 - `static/`: the voice state machine (`app.js`), 16 kHz WAV encoder (`recorder.js`), Tamil voice and browser speech fallback (`voice.js`), and every spoken line in one file (`prompts_ta.js`).
 
+## Round 56 — the exam list and a proper start (cloud session)
+Deva: exams should come from the teacher, with the student seeing only those; the start was "very blunt".
+- **Added:** the teacher's exam list (publish, close, open again, remove), `/exams` for the student, and the
+  five-step start (pick, check in, sound check, instructions, start). See the section above.
+- **No demo-path file changed:** `freeze_demo --check` 0 differences; `guard_diff 8e09edc` 0 of 5,788 changed.
+  While an exam is open, `/` goes to the exam list; with none open it is the old start screen.
+- **Tests:** `tests/test_r56_exams.py` (12, three run a live server with the real step logic in node: Tamil and
+  English, several exams, an exam closed mid check-in, two laptops with one name) and `tests/lobby_unit.mjs`
+  (301 checks of the words and lines). The student and teacher pages were also run in a simulated browser
+  (jsdom) against a live server. Bugs found and fixed on the way: Tamil ordinals (இரண்டாவது), "I'm ready" /
+  "let's start", a Tamil command in the instructions the exam did not understand, a check-in answer for a name
+  not on the list, a doubled full stop in the read-back, the Windows key hint.
+- **Not run here:** a real browser (the cloud machine cannot download one), real voices and Wispr Flow. The new
+  lobby lines are in `tools/prebake_lines.mjs`; until `python3 tools/prebake_tts.py` runs on the Mac and
+  `data/tts` is committed, the Tamil lobby on Vercel uses the browser's voice.

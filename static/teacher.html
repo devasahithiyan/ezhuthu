@@ -37,6 +37,8 @@
                 <span><b>One student</b><small>on this computer</small></span></label>
               <label class="choice"><input type="radio" name="who" value="class">
                 <span><b>A whole class</b><small>each student on their own laptop</small></span></label>
+              <label class="choice"><input type="radio" name="who" value="list">
+                <span><b>Exam list</b><small>students pick it by voice</small></span></label>
             </div>
           </fieldset>
 
@@ -90,6 +92,7 @@
               <label for="cls-names">Students, one name on each line</label>
               <textarea id="cls-names" rows="7" spellcheck="false" placeholder="Meena&#10;Arun&#10;Kavin"></textarea>
               <p class="help" id="cls-count">The class list is saved for next time when you start.</p>
+              <p class="help" id="list-help" hidden>Optional. With names here, a student says their name or roll number and the app checks it against this list; the names are never shown or read to students. Leave it empty to let anyone write the exam under the name they say.</p>
             </div>
             <p class="inline-actions"><button type="button" id="cls-del" class="link danger" hidden>Delete this class list</button></p>
           </div>
@@ -124,6 +127,11 @@
             <li><b>Hand it over.</b> The student presses any key once. Everything else is by voice, using the Wispr Flow app.</li>
             <li><b>Read the answers.</b> When the student finishes, the paper appears under <em>Answer papers</em>.</li>
           </ol>
+          <ol class="steps" id="how-list" hidden>
+            <li><b>Press Publish.</b> The exam goes on the exam list. Publish more than one if you like; students hear only what you publish.</li>
+            <li><b>On each laptop</b> open <b class="exams-url">/exams</b>. The student presses any key, hears the list and says the exam's number.</li>
+            <li><b>The app takes them in.</b> Name or roll number, a sound check, the instructions, then “start”. You see each step below and under <em>Answer papers</em>.</li>
+          </ol>
           <ol class="steps" id="how-class" hidden>
             <li><b>Type the class</b> and press <em>Make exam codes</em>. Every student gets a short code. Print them.</li>
             <li><b>On each laptop</b> open <b class="join-url">/join</b> and type that student's code.</li>
@@ -155,6 +163,16 @@
         </div>
         <p class="help" id="codes-follow" hidden><button type="button" class="link" id="follow-btn">Follow this exam under Answer papers</button></p>
         <div class="code-grid" id="code-grid"></div>
+      </section>
+
+      <section id="published" class="panel" hidden tabindex="-1" aria-labelledby="pub-h">
+        <div class="panel-head">
+          <div>
+            <h2 id="pub-h">Exam list</h2>
+            <p class="help">Students see and hear only the open exams below, numbered in this order. On a student's laptop open <b class="exams-url">/exams</b>.</p>
+          </div>
+        </div>
+        <ul class="pub-list" id="pub-list" aria-live="polite"></ul>
       </section>
     </section>
 

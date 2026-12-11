@@ -155,23 +155,30 @@ function updateTime() {
   const p = papers.find((x) => x.id === $("paper").value);
   const exam = radio("mode") === "exam";
   $("extra-row").hidden = !exam || !(p && p.minutes);
-  $("extra-label").textContent = radio("who") === "class" ? "Extra time for every student (minutes)" : "Extra time for this student (minutes)";
+  $("extra-label").textContent = radio("who") === "one" ? "Extra time for this student (minutes)" : "Extra time for every student (minutes)";
   const extra = Math.max(0, Number($("extra").value || 0));
   $("time-hint").textContent = !p || !p.minutes ? ""
     : `Total time: ${p.minutes} + ${extra} = ${p.minutes + extra} minutes. The clock starts when the student starts.`;
 }
 function whoChanged() {
-  const cls = radio("who") === "class";
+  const who = radio("who"), cls = who !== "one";
   showJoin();
   $("one-box").hidden = cls;
   $("class-box").hidden = !cls;
-  $("how-one").hidden = cls;
-  $("how-class").hidden = !cls;
+  $("how-one").hidden = who !== "one";
+  $("how-class").hidden = who !== "class";
+  $("how-list").hidden = who !== "list";
+  $("list-help").hidden = who !== "list";
   updateStartLabel();
   updateTime();
 }
 function updateStartLabel() {
   const n = classNames().length;
+  if (radio("who") === "list") {
+    $("start").textContent = "Publish to the exam list";
+    $("cls-count").textContent = n ? `${n} student${n === 1 ? "" : "s"} can check in.` : "No names: anyone can check in under the name they say.";
+    return;
+  }
   $("start").textContent = radio("who") === "class"
     ? (n ? `Make exam codes for ${n} student${n === 1 ? "" : "s"}` : "Make exam codes")
     : "Start the exam on this computer";
@@ -198,6 +205,7 @@ async function startExam(e) {
   const x = Number($("extra").value || 0);
   if (radio("mode") === "exam" && (!Number.isFinite(x) || x < 0 || x > 240)) return examError("Extra time should be a number of minutes from 0 to 240.", $("extra"));
   if (radio("who") === "class") return startClass();
+  if (radio("who") === "list") return publishExam();
   try {
     const s = await api("/api/setup", { ...examSettings(), student: $("student").value.trim() });
     location.href = `/?session=${s.id}&k=${encodeURIComponent(s.token)}`;
@@ -281,6 +289,93 @@ async function startClass() {
     await loadClasses(keep);
     loadSittings(true).then(() => loadSessions()).catch(() => {});
   } catch (e) { examError("The codes were not made. " + e.message); }
+}
+// the exam list: exams the students pick on /exams by voice
+async function publishExam() {
+  const names = classNames();
+  const existing = classes.find((x) => x.id === $("cls").value);
+  const name = existing ? existing.name : $("cls-name").value.trim();
+  if (names.length && !name) return examError("Give the class a name, for example Class 10 A, or clear the names to let anyone check in.", $("cls-name"));
+  const p = papers.find((x) => x.id === $("paper").value);
+  const same = names.length - new Set(names.map((x) => x.toLowerCase())).size;
+  if (!await dialog({
+    title: "Put this exam on the exam list?",
+    body: [el("p", {}, "Paper: ", el("span", taProps(paperTitle(p, radio("lang"))), paperTitle(p, radio("lang"))), ` (${radio("lang") === "en" ? "English" : "Tamil"}).`),
+      names.length ? `Only the ${plural(names.length, "student", "students")} of ${name} can check in.` : "Anyone can check in, under the name they say.",
+      same ? `${same} name${same === 1 ? " appears" : "s appear"} twice; the second gets “(2)” after the name.` : null,
+      "Every laptop that opens the exam list hears it until you close it."].filter(Boolean),
+    ok: "Publish",
+  })) return;
+  try {
+    let keep = existing && existing.id;
+    if (names.length && !existing) {
+      try { keep = (await api("/api/classes", { name, students: names })).id; }
+      catch (err) { toast("The exam is on the list, but the class list was not saved: " + err.message, true); }
+    }
+    await api("/api/exams", { ...examSettings(), students: names, class_name: name });
+    await loadClasses(keep);
+    await loadPublished();
+    toast("The exam is on the exam list.");
+    $("published").focus();
+    $("published").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { examError("The exam was not published. " + e.message); }
+}
+let published = [];
+const examsUrl = () => (joinUrl() || `http://<this computer's Wi-Fi address>:${location.port || 3000}/join`).replace(/\/join$/, "/exams");
+function pubCount(c) {
+  if (!c) return "";
+  const parts = [c.joined && `${c.joined} checked in`, c.ready && `${c.ready} ready`, c.started && `${c.started} starting`,
+    c.writing && `${c.writing} writing`, c.submitted && `${c.submitted} submitted`].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Nobody has checked in yet";
+}
+async function loadPublished() {
+  let list;
+  try { list = await api("/api/exams?all=1"); } catch (_) { return; }
+  published = list;
+  $("published").hidden = !list.length;
+  const ul = $("pub-list");
+  const keep = ul.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+  let n = 0;
+  ul.replaceChildren(...list.map((x) => {
+    const live = x.open && !x.missing;
+    const num = live ? ++n : null;
+    const title = x.title || x.paper_id;
+    const meta = [x.lang === "en" ? "English" : "Tamil", x.mode === "exam" ? (x.minutes ? `${x.minutes} min exam` : "Exam") : "Practice",
+      x.questions ? plural(x.questions, "question", "questions") : null,
+      x.students && x.students.length ? `${x.class_name || "Class list"}: ${plural(x.students.length, "student", "students")}` : "Anyone can check in"].filter(Boolean).join(" · ");
+    const acts = el("div", { class: "pacts" },
+      el("button", { type: "button", class: "btn small", "aria-label": `Follow ${title} under Answer papers`, onclick: () => followSitting(x.id).catch((e) => toast(e.message, true)) }, "Follow"),
+      el("button", { type: "button", class: "btn small", "aria-label": `${x.open ? "Close" : "Open again"}: ${title}`,
+        onclick: (e) => busy(e.currentTarget, () => setPublished(x, !x.open)) }, x.open ? "Close" : "Open again"),
+      el("button", { type: "button", class: "btn small danger", "aria-label": `Remove ${title} from the list`,
+        onclick: (e) => busy(e.currentTarget, () => removePublished(x)) }, "Remove"));
+    const where = x.missing ? "The paper was deleted or no longer has this language, so students do not hear this exam."
+      : (x.open ? `Number ${num} on the list` : "Closed: students do not hear it") + " · " + meta;
+    return el("li", { class: "pub-item" + (live ? "" : " closed") },
+      el("span", { class: "pnum", "aria-hidden": "true" }, num ? String(num) : "–"),
+      el("div", { class: "pmain" },
+        el("div", { class: "ptitle", ...taProps(title) }, title),
+        el("p", { class: "pmeta" }, where),
+        el("p", { class: "pmeta" }, pubCount(x.count))),
+      acts);
+  }));
+  for (const u of $$(".exams-url")) u.textContent = examsUrl();
+  if (keep) ul.querySelector(`[aria-label="${CSS.escape(keep)}"]`)?.focus();
+}
+async function setPublished(x, open) {
+  try {
+    await api(`/api/exams/${x.id}/open`, { open });
+    await loadPublished();
+    toast(open ? "The exam is on the list again." : "Closed. Students already writing carry on.");
+  } catch (e) { toast((open ? "Not opened. " : "Not closed. ") + e.message, true); }
+}
+async function removePublished(x) {
+  if (!await confirmDo(`Remove “${x.title || x.paper_id}” from the exam list?`, "Students can no longer pick it. Answer papers already written are kept under Answer papers.", "Remove")) return;
+  try {
+    await api(`/api/exams/${x.id}`, undefined, "DELETE");
+    await loadPublished();
+    toast("Removed from the exam list.");
+  } catch (e) { toast("Not removed. " + e.message, true); }
 }
 // The address students' laptops open. A teacher's own typed address wins, then the one the server found
 // (or was given), then the address this page was opened on, unless that is "localhost" (no use to a laptop).
@@ -776,9 +871,10 @@ async function loadSittings(force = false) {
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function sittingSummary(rows) {
-  const n = { code: 0, laptop: 0, none: 0, writing: 0, done: 0, mark: 0 };
+  const n = { code: 0, laptop: 0, none: 0, lobby: 0, writing: 0, done: 0, mark: 0 };
   for (const r of rows) {
-    if (r.integrity === undefined) { if (r.code) n.code++; else if (r.joined) n.laptop++; else n.none++; }
+    if (r.integrity === undefined && LOBBY_TEXT[r.lobby]) n.lobby++;
+    else if (r.integrity === undefined) { if (r.code) n.code++; else if (r.joined) n.laptop++; else n.none++; }
     else if (r.finished) { n.done++; if (r.to_mark) n.mark++; }
     else n.writing++;
   }
@@ -786,6 +882,7 @@ function sittingSummary(rows) {
     n.code && `${plural(n.code, "code", "codes")} not used yet`,
     n.laptop && `${n.laptop} on the laptop, not started`,
     n.none && `${plural(n.none, "student has", "students have")} no working code`,
+    n.lobby && `${n.lobby} checked in, not writing yet`,
     n.writing && `${n.writing} writing`,
     n.done && `${n.done} submitted` + (n.mark ? `, ${n.mark} to mark` : "")].filter(Boolean).join(" · ");
 }
@@ -815,8 +912,10 @@ async function showSittingCodes() {
     $("codes").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) { toast("Could not get the codes. " + e.message, true); }
 }
+const LOBBY_TEXT = { joined: "Checked in", ready: "Ready, waiting to start", started: "Starting the exam" };
 function rowStatus(r) {
   if (r.damaged) return ["File damaged", "bad"];
+  if (r.integrity === undefined && LOBBY_TEXT[r.lobby]) return [LOBBY_TEXT[r.lobby], "idle"];
   if (r.integrity === undefined && r.code) return ["Code not used yet", "idle"];
   if (r.integrity === undefined && r.joined) return ["On the laptop, not started", "idle"];
   if (r.integrity === undefined) return ["Not started", "idle"];
@@ -1194,6 +1293,7 @@ fetch("/api/config").then((r) => r.json()).then(async (c) => {
   await loadPapers();
   await loadClasses();
   whoChanged();
+  loadPublished();
   loadSessions().catch(() => {});
   checkStorage();
   let start = (location.hash || "").slice(1);
@@ -1206,6 +1306,7 @@ fetch("/api/config").then((r) => r.json()).then(async (c) => {
     if (document.hidden || $("dlg").open) return;
     tick++;
     if (tick % 15 === 0) checkStorage();
+    if (!$("view-exam").hidden && (published.length || radio("who") === "list")) loadPublished();
     const watching = viewMode() === "live" && !$("view-results").hidden;
     if (watching || tick % 4 === 0) loadSessions().catch(() => {});
   }, 4000);

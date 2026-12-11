@@ -29,7 +29,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
@@ -53,7 +53,7 @@ def _load_local_env():
 
 _load_local_env()
 
-from . import engines, talk, tts  # noqa: E402  (after the .env is loaded)
+from . import engines, lobby, talk, tts  # noqa: E402  (after the .env is loaded)
 from . import results as spoken  # noqa: E402
 from .extract import UPLOAD_MAX, TOO_BIG, read_upload
 from .papers import (PaperError, slugify, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
@@ -1067,6 +1067,263 @@ def resume_exam(sid: str):
     return _set_pause(sid, False)
 
 
+# ---------------------------------------------------------------- the exam list (round 56)
+# The teacher publishes an exam; the student's laptop lists every open exam at /exams, in the exam's
+# own language. The student picks one by voice or by its number, checks in with their name or roll
+# number (matched against the teacher's list when there is one), hears a sound check and the
+# instructions, says "start", and the exam page opens. Each check-in makes an ordinary session
+# that carries the exam's id as its class-exam id, so the teacher follows it like a class exam.
+EXAMS = SESSIONS / "_exams"
+EXAM_ID = re.compile(r"^[a-f0-9]{12}$")
+LOBBY_STAGES = ("joined", "ready", "started")  # where a checked-in student is, before the exam page writes
+EXAM_LIST_MAX = 9  # one number key each
+
+
+class ExamIn(NoLoneSurrogate):
+    paper_id: str
+    mode: Literal["exam", "practice"] = "exam"
+    input: Literal["wispr-app", "voice"] = "wispr-app"
+    readback: Literal["full", "brief"] = "full"
+    lang: Literal["ta", "en"] = "ta"
+    extra_minutes: int = Field(0, ge=0, le=240)
+    talk: bool | None = None
+    students: list[str] = Field(default_factory=list, max_length=200)  # empty: anyone can check in by name
+    class_name: str = Field("", max_length=80)
+
+
+def _exam_file(eid: str) -> Path:
+    if not EXAM_ID.fullmatch(eid or ""):
+        raise HTTPException(404, "no such exam")
+    return EXAMS / f"{eid}.json"
+
+
+def _load_exam(eid: str) -> dict:
+    p = _exam_file(eid)
+    d = read_json_safe(p) if p.exists() else None
+    if not isinstance(d, dict) or d.get("id") != eid:
+        raise HTTPException(404, "no such exam")
+    return d
+
+
+def _all_exams() -> list:
+    if not EXAMS.exists():
+        return []
+    out = []
+    for f in EXAMS.glob("*.json"):
+        d = read_json_safe(f)
+        if isinstance(d, dict) and EXAM_ID.fullmatch(str(d.get("id", ""))) and f.stem == d["id"]:
+            out.append(d)
+    return sorted(out, key=lambda d: (d.get("created", 0), d["id"]))
+
+
+def _exam_facts(ex: dict) -> dict | None:
+    """What a student hears about the exam before picking it, from the paper as it is now. None if
+    the paper was deleted or no longer has the exam's language."""
+    try:
+        p_ = load_paper(ex["paper_id"])
+    except HTTPException:
+        return None
+    if ex.get("lang") not in paper_langs(p_):
+        return None
+    lang = ex.get("lang", "ta")
+    marks = 0
+    for q in p_["questions"]:
+        m = q.get("marks", 1)
+        marks += m if isinstance(m, (int, float)) and not isinstance(m, bool) else 0
+    minutes = (p_["minutes"] + ex.get("extra_minutes", 0)) if ex.get("mode") == "exam" and p_.get("minutes") else None
+    return {"title": (p_.get("title_en") if lang == "en" else None) or p_.get("title", ex["paper_id"]),
+            "questions": len(p_["questions"]), "marks": int(marks) if float(marks).is_integer() else marks, "minutes": minutes}
+
+
+def _exam_sessions(eid: str) -> list:
+    return [(d, cfg) for d, cfg in _setups() if cfg.get("exam") == eid and cfg.get("sitting") == eid]
+
+
+def _exam_stage(d: Path, cfg: dict) -> str:
+    """joined / ready / started (checked in, not yet writing), writing, or submitted."""
+    s = read_json_safe(d / "session.json") if (d / "session.json").exists() else None
+    if isinstance(s, dict) and "answers" in s:
+        return "submitted" if s.get("finished") else "writing"
+    st = cfg.get("lobby")
+    return st if st in LOBBY_STAGES else "joined"
+
+
+def _taken(eid: str, name: str):
+    """The session of this student in this exam that has already started, if any; and the ones that
+    only checked in (a reload of the exam list before saying "start"), which a new check-in replaces."""
+    started, waiting = None, []
+    for d, cfg in _exam_sessions(eid):
+        if not lobby.same_student(cfg.get("student", ""), name):
+            continue
+        if (d / "session.json").exists() or cfg.get("started_server") or cfg.get("lobby") == "started":
+            started = cfg
+        else:
+            waiting.append(d)
+    return started, waiting
+
+
+@app.post("/api/exams")
+def publish_exam(body: ExamIn):
+    """The teacher puts an exam on the students' list. Open like the rest of the teacher page."""
+    p_ = load_paper(body.paper_id)
+    if body.lang not in paper_langs(p_):
+        raise HTTPException(400, f"this paper has no {'English' if body.lang == 'en' else 'Tamil'} text")
+    roster = _students(body.students) if any(str(n).strip() for n in body.students) else []
+    with LOCK:
+        if sum(1 for e in _all_exams() if e.get("open")) >= EXAM_LIST_MAX:
+            raise HTTPException(409, f"the list already has {EXAM_LIST_MAX} open exams; close one first")
+        EXAMS.mkdir(parents=True, exist_ok=True)
+        eid = uuid.uuid4().hex[:12]
+        ex = {"id": eid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "readback": body.readback,
+              "lang": body.lang, "extra_minutes": body.extra_minutes, "talk": body.talk, "students": roster,
+              "class_name": re.sub(r"\s+", " ", body.class_name).strip(), "created": time.time(), "open": True}
+        write_json(_exam_file(eid), ex)
+    return {**ex, **(_exam_facts(ex) or {})}
+
+
+@app.get("/api/exams")
+def list_exams(all: bool = False):
+    """Without all: the open exams a student can pick, oldest first, numbered in that order (no class
+    list names: a sighted classmate could read them). With all: every exam, with how far each
+    student has got, for the teacher."""
+    out = []
+    for ex in _all_exams():
+        facts = _exam_facts(ex)
+        if not all:
+            if not ex.get("open") or not facts:
+                continue
+            out.append({"id": ex["id"], "lang": ex.get("lang", "ta"), "mode": ex.get("mode"), "input": ex.get("input"),
+                        "on_list": bool(ex.get("students")), **facts})
+            if len(out) >= EXAM_LIST_MAX:
+                break
+            continue
+        count = {"joined": 0, "ready": 0, "started": 0, "writing": 0, "submitted": 0}
+        for d, cfg in _exam_sessions(ex["id"]):
+            count[_exam_stage(d, cfg)] += 1
+        out.append({**ex, **(facts or {"title": ex["paper_id"], "missing": True}), "count": count})
+    return out
+
+
+class ExamOpenIn(NoLoneSurrogate):
+    open: bool
+
+
+@app.post("/api/exams/{eid}/open")
+def open_exam(eid: str, body: ExamOpenIn):
+    """Close an exam (no new check-ins; students already writing carry on) or open it again."""
+    with LOCK:
+        ex = _load_exam(eid)
+        if body.open and not ex.get("open") and sum(1 for e in _all_exams() if e.get("open")) >= EXAM_LIST_MAX:
+            raise HTTPException(409, f"the list already has {EXAM_LIST_MAX} open exams; close one first")
+        ex["open"] = body.open
+        write_json(_exam_file(eid), ex)
+    return {"id": eid, "open": ex["open"]}
+
+
+@app.delete("/api/exams/{eid}")
+def remove_exam(eid: str):
+    """Takes the exam off the list for good. Its answer papers stay."""
+    with LOCK:
+        _load_exam(eid)
+        _exam_file(eid).unlink()
+    return {"ok": True}
+
+
+class CheckIn(NoLoneSurrogate):
+    said: str = Field(..., max_length=200)
+
+
+def _checkin(ex: dict, said: str) -> dict:
+    name = lobby.clean_said(said)
+    if ex.get("students"):
+        hit = lobby.match_roster(said, ex["students"])
+        if not hit:
+            return {"name": None, "heard": name, "on_list": True, "taken": False}
+        name = hit
+    elif not name or not re.search(r"\w", name):
+        return {"name": None, "heard": name, "on_list": False, "taken": False}
+    started, _ = _taken(ex["id"], name)
+    return {"name": name, "heard": lobby.clean_said(said), "on_list": bool(ex.get("students")), "taken": bool(started)}
+
+
+@app.post("/api/exams/{eid}/checkin")
+def exam_checkin(eid: str, body: CheckIn):
+    """Who the student is, from what they said: the matching name on the teacher's list, or the
+    name as said when the exam has no list. Nothing is written."""
+    ex = _load_exam(eid)
+    if not ex.get("open"):
+        raise HTTPException(409, "this exam is closed; ask your teacher")
+    return _checkin(ex, body.said)
+
+
+class JoinExamIn(NoLoneSurrogate):
+    student: str = Field(..., min_length=1, max_length=80)
+
+
+@app.post("/api/exams/{eid}/join")
+def exam_join(eid: str, body: JoinExamIn, request: Request):
+    """The student said yes to their name: a session for them, not started (the clock starts when the
+    exam page writes, after the sound check and "start")."""
+    now, who = time.time(), request.client.host if request.client else "?"
+    recent = [t for t in SETUPS.get(who, []) if now - t < 60]
+    if len(recent) >= 120:
+        raise HTTPException(429, "too many new sessions; try again in a minute")
+    SETUPS[who] = recent + [now]
+    ex = _load_exam(eid)
+    if not ex.get("open"):
+        raise HTTPException(409, "this exam is closed; ask your teacher")
+    name = re.sub(r"\s+", " ", body.student).strip()[:74]
+    if ex.get("students"):
+        if not any(lobby.same_student(n, name) for n in ex["students"]):
+            raise HTTPException(403, "that name is not on this exam's class list")
+        name = next(n for n in ex["students"] if lobby.same_student(n, name))
+    if not re.search(r"\w", name):
+        raise HTTPException(400, "say your name or roll number")
+    with LOCK:
+        started, waiting = _taken(eid, name)
+        if started:
+            raise HTTPException(409, "you have already started this exam; ask your teacher")
+        for d in waiting:  # an earlier check-in that never started: this one replaces it
+            if SID.fullmatch(d.name) and not (d / "session.json").exists():
+                shutil.rmtree(d, ignore_errors=True)
+        cfg, token = _create_session(SetupIn(paper_id=ex["paper_id"], mode=ex["mode"], input=ex["input"],
+                                             readback=ex["readback"], lang=ex["lang"],
+                                             extra_minutes=ex.get("extra_minutes", 0), student=name,
+                                             talk=ex.get("talk")),
+                                     extra={"sitting": eid, "exam": eid, "class_name": ex.get("class_name") or "Exam list",
+                                            "lobby": "joined", "lobby_at": {"joined": time.time()}})
+    return {**public(cfg), "token": token}
+
+
+class LobbyIn(NoLoneSurrogate):
+    stage: Literal["ready", "started"]
+
+
+@app.post("/api/session/{sid}/lobby")
+def lobby_stage(sid: str, body: LobbyIn, x_session_token: str | None = Header(None)):
+    """The exam list tells the teacher where a checked-in student is: ready (heard the sound check and
+    the instructions) or started (said start; the exam page is opening). Never starts the clock."""
+    with LOCK:
+        cfg = authorised(sid, x_session_token)
+        cur = cfg.get("lobby")
+        if cur not in LOBBY_STAGES:
+            raise HTTPException(409, "this exam did not start from the exam list")
+        if LOBBY_STAGES.index(body.stage) > LOBBY_STAGES.index(cur):
+            cfg["lobby"] = body.stage
+            cfg["lobby_at"] = {**(cfg.get("lobby_at") or {}), body.stage: time.time()}
+            write_json(session_dir(sid) / "setup.json", cfg)
+    return {"stage": cfg["lobby"]}
+
+
+def exams_open() -> bool:
+    return any(e.get("open") and _exam_facts(e) for e in _all_exams())
+
+
+@app.get("/exams", response_class=HTMLResponse)
+def exams_page():
+    return _versioned("exams.html")
+
+
 @app.get("/join", response_class=HTMLResponse)
 def join_page():
     return _versioned("join.html")
@@ -1225,14 +1482,14 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
             continue
         if sitting and cfg.get("sitting") != sitting:
             continue
-        if cfg["mode"] == "practice" and not (d / "session.json").exists():
-            continue
+        if cfg["mode"] == "practice" and not (d / "session.json").exists() and not cfg.get("lobby"):
+            continue  # a practice tab never used (one checked in from the exam list is shown)
         total += 1
         if len(rows) >= limit:
             continue  # counted, not built
         with LOCK:
             finalize_if_over(cfg)
-        if cfg["mode"] == "practice" and not (d / "session.json").exists():
+        if cfg["mode"] == "practice" and not (d / "session.json").exists() and not cfg.get("lobby"):
             continue  # a practice tab that was opened but never used
         row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "input", "minutes", "student", "created")}
         row["paused"] = bool(cfg.get("paused_at"))
@@ -1241,6 +1498,8 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         if (d / "focus.json").exists():
             row["left_screen"] = (read_json_safe(d / "focus.json") or {}).get("left", 0)
         row["started"] = bool(cfg.get("started_server"))
+        if cfg.get("lobby") in LOBBY_STAGES:  # checked in from the exam list: joined, ready or started
+            row["lobby"] = cfg["lobby"]
         if cfg.get("talk"):  # how the student used talk mode: counts only, never what was said
             said = load_talk(cfg["id"])
             row["talk"] = {"asked": len(said), "refused": sum(1 for e in said if e.get("kind") == "refused")}
@@ -3048,7 +3307,7 @@ def _versioned(page: str) -> str:
     for n, v in ver.items():
         html = html.replace(f'"/static/{n}"', f'"/static/{n}?v={v}"')
     html = html.replace("</head>", f"  {importmap}\n</head>", 1)
-    if page in ("index.html", "results.html"):  # speech-only respellings: after the import map (which must come before
+    if page in ("index.html", "results.html", "exams.html"):  # speech-only respellings: after the import map (which must come before
         # any module script), before the page's own scripts, which are in the body
         html = html.replace("</head>", f'  <script type="module" src="/static/say_as.js?v={ver["say_as.js"]}"></script>\n</head>', 1)
     return html
@@ -3060,11 +3319,20 @@ def teacher():
 
 
 @app.get("/", response_class=HTMLResponse)
-def index():
+def index(request: Request):
+    # With exams on the list, the student's screen is the list: the teacher's exams, in their own
+    # language, and a proper start. An exam link (?session=) and practice (?practice=1) open as before;
+    # with no exam on the list the page is exactly as it was (the language chooser and a practice exam).
+    qp = request.query_params
+    if "session" not in qp and "practice" not in qp and exams_open():
+        return RedirectResponse("/exams" + ("?debug=1" if qp.get("debug") == "1" else ""), status_code=303)
     page = _versioned("index.html")
     if talk.enabled():  # the add-on that speaks talk-mode replies; with the switch off the page is as before
         v = hashlib.sha1((STATIC / "talk.js").read_bytes()).hexdigest()[:10]
         page = page.replace("</body>", f'<script type="module" src="/static/talk.js?v={v}"></script>\n</body>', 1)
+    if "session" in qp:  # opened from the exam list after "start": begins the exam by itself (see handoff.js)
+        v = hashlib.sha1((STATIC / "handoff.js").read_bytes()).hexdigest()[:10]
+        page = page.replace("</body>", f'<script src="/static/handoff.js?v={v}"></script>\n</body>', 1)
     return page
 
 

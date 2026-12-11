@@ -1,0 +1,17 @@
+/* The exam list (/exams): big and plain, for a helper looking over the student's shoulder. The
+   student hears every line, so the screen only mirrors what is said. */
+.exams .wake { font-size: 1.3rem; font-weight: 700; }
+.exams[data-state]:not([data-state="idle"]):not([data-state="idle-none"]):not([data-state="loading"]) .wake { display: none; }
+.exams .step { font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 1rem 0 .2rem; }
+.exams .now { font-size: 1.35rem; line-height: 1.5; min-height: 3em; }
+.exams .exam-list { list-style: none; padding: 0; margin: 1rem 0; }
+.exams .exam-list li { margin: 0 0 .6rem; }
+.exams .exam-list button { display: grid; grid-template-columns: 2.6rem 1fr; gap: .1rem 1rem; width: 100%; text-align: left;
+  padding: .8rem 1rem; margin: 0; background: var(--panel); border: 2px solid var(--line); }
+.exams .exam-list button.on { border-color: var(--accent); }
+.exams .exam-list .n { grid-row: span 2; font-size: 2rem; font-weight: 800; color: var(--accent); align-self: center; }
+.exams .exam-list .t { font-size: 1.2rem; font-weight: 700; }
+.exams .exam-list .f { color: var(--muted); }
+.exams .heard { color: var(--muted); min-height: 1.5em; }
+.exams .none a { display: inline-block; margin-top: .6rem; color: var(--accent); font-weight: 700; }
+.exams[data-state="countdown"] .now, .exams[data-state="gone"] .now { font-size: 2.4rem; font-weight: 800; }

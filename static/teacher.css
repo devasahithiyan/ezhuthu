@@ -135,7 +135,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 .form-error:empty { display: none; }
 
 /* big two-way choice */
-.choice-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.choice-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .choice { position: relative; cursor: pointer; }
 .choice input { position: absolute; opacity: 0; }
 .choice span { display: block; border: 2px solid var(--line); border-radius: 10px; padding: 14px 16px; background: #fff; }
@@ -343,3 +343,13 @@ html { scrollbar-color: #c9c5ba transparent; }
 #paste-panel .upload-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
 #paste-panel .upload-row label { font-weight: 600; }
 #paste-panel .upload-row input[type="file"] { max-width: 100%; font: inherit; }
+
+/* exam list (published exams) */
+.pub-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.pub-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fffdf8; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.pub-item.closed { opacity: .72; background: transparent; }
+.pub-item .pnum { font: 700 1.25rem/1 ui-monospace, "SF Mono", Menlo, monospace; min-width: 1.5em; }
+.pub-item .pmain { flex: 1 1 260px; }
+.pub-item .ptitle { font-weight: 600; }
+.pub-item .pmeta { color: var(--muted); font-size: .92rem; margin: 2px 0 0; }
+.pub-item .pacts { display: flex; flex-wrap: wrap; gap: 6px; }

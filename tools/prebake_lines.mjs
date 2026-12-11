@@ -3,6 +3,7 @@
 // Used by tools/prebake_tts.py to pre-make natural-voice audio that ships with the app.
 import { readFileSync } from "node:fs";
 import { P } from "../static/prompts_ta.js";
+import { L } from "../static/lobby_logic.js";
 
 const paper = JSON.parse(readFileSync(new URL("../data/papers/class10_science.json", import.meta.url), "utf8"));
 const pieces = (text) => {
@@ -43,5 +44,22 @@ const qs = paper.questions.map((_, i) => i + 1);
 if (n <= 6) for (const empty of subsets(qs)) for (const flagged of subsets(qs)) {
   for (let cur = 0; cur <= n; cur++) add(P.review(empty, flagged, n, cur));
   add(P.confirmFinish(n - empty.length, n, empty, flagged));
+}
+// the exam list and its spoken start (round 56): every fixed line, and the bundled paper as a listed exam.
+// Lines with a student's name or words in them are made live (or by the browser) as before.
+for (const [k, v] of Object.entries(L)) if (v && typeof v === "object" && typeof v.ta === "string") add(v);
+for (const c of L.count) add(c);
+for (let i = 1; i <= 9; i++) add(L.listIntro(i));
+for (const lang of ["ta", "en"]) {
+  const title = lang === "en" ? paper.title_en : paper.title;
+  for (const mode of ["exam", "practice"]) for (const minutes of mode === "exam" ? [paper.minutes, paper.minutes + 10, paper.minutes + 15, paper.minutes + 30] : [null]) {
+    const marks = paper.questions.reduce((a, q) => a + (q.marks || 0), 0);
+    for (const input of ["wispr-app", "voice"]) {
+      const e = { title, lang, mode, input, questions: n, marks, minutes };
+      for (let i = 1; i <= 9; i++) add(L.item(i, e));
+      for (const key of ["mac", "windows", "other"]) add(L.askName(e, input, key));
+      add(L.instructions(e));
+    }
+  }
 }
 console.log(JSON.stringify({ ta: [...out.ta], en: [...out.en] }));

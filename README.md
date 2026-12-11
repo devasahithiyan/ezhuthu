@@ -51,6 +51,9 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Exam mode:** server-timed clock with compensatory extra time, a time warning and auto-submit; practice mode has no timer. Closing or reloading the tab resumes where it stopped.
 - **Natural Tamil and Indian-English voices**, and a large, high-contrast screen for low-vision students.
 
+- **A proper start, by voice:** at `/exams` the student hears only the exams the teacher published, picks one by
+  number, checks in by name or roll number, does a sound check, hears the instructions, then says "start".
+
 **For the teacher / invigilator**
 - Start an exam in Tamil or English, practice or timed, with extra time and the student's name.
 - **The answer paper in handwriting:** words in the blanks, chosen options circled, sentences on ruled lines; **provisional marks** for blanks and choices (✓ / ✗ / "? check"); written answers left for the teacher.
@@ -60,6 +63,8 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **A class mark list** to download as a spreadsheet (CSV for Excel, LibreOffice or Google Sheets, Tamil names kept): totals for every paper, or one column per question for one paper.
 - Print or save the paper as PDF; a list of all papers with status and objective score, a search by student, delete, and a one-click backup (ZIP) of every paper.
 - **A whole class at once:** save a class list (one student per line), then start the exam for everyone; each student gets a one-time exam code. On each laptop the invigilator opens `/join` and types the code; a lost tab or broken laptop gets a new code for the same answer paper. (The other laptops reach this computer over the school Wi-Fi: `docker compose up` already listens on the network; the teacher page shows the address.)
+- **An exam list:** publish exams for students to pick by voice (each in its own language, with or without a class
+  list), close or remove them, and watch each student go from checked in to ready to writing.
 - **A teacher page made for teachers:** three tabs (Start an exam, Question papers, Answer papers), plain words, no password and nothing to set up.
 - **Make a question paper two ways:** type it in a simple form, or paste a paper you already have (from Word or a PDF; numbered questions, options and marks are picked up, and each question that still needs something is marked). Fill-in-the-blank, choose-the-answer, match-the-following, short and long questions with their marks, answers and key words, in Tamil or English. "Preview" lists every question as students will get it before saving; papers can be edited or deleted later, and exams already taken keep the version they were taken on.
 
