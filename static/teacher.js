@@ -182,6 +182,7 @@ function examSettings() {
   return {
     paper_id: $("paper").value, lang: radio("lang"), mode: radio("mode"), readback: radio("readback"),
     extra_minutes: radio("mode") === "exam" ? Math.min(240, Math.max(0, Number($("extra").value || 0))) : 0,
+    ...(cfg && cfg.talk ? { talk: $("talk-on").checked } : {}),
   };
 }
 function examError(msg, field) {
@@ -923,6 +924,8 @@ async function loadSessions() {
       el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
       el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),
         r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
+        r.talk && r.talk.asked ? el("div", { class: "sub" }, talkText(r.talk)) : null,
+        r.results_code ? el("div", { class: "sub" }, `Results released · code ${r.results_code}`) : null,
         r.left_screen ? el("div", { class: "sub", title: "How often another window or tab came in front of the exam. Details are on the answer paper." },
           `Left the exam screen ${r.left_screen === 1 ? "once" : `${r.left_screen} times`}`) : null,
         !r.finished && r.mode === "exam" && r.minutes && r.started && !r.paused && r.seen_ago >= 90
@@ -952,6 +955,11 @@ function spokeText(r) {
   if (s < 10) return ["Spoke just now", true];
   if (s < 60) return [`Last spoke ${s} s ago`, false];
   return [`Last spoke ${Math.floor(s / 60)} min ago`, false];
+}
+// talk mode: how often the student asked the app something, and how often it refused to help
+function talkText(t) {
+  if (!t.asked) return "Talk mode on · no questions yet";
+  return `Asked the app ${t.asked === 1 ? "once" : `${t.asked} times`}` + (t.refused ? ` · ${t.refused} refused` : "");
 }
 function liveLine(r) {
   if (r.damaged) return rowStatus(r)[0];
@@ -983,6 +991,7 @@ function liveCard(r) {
     r.total ? el("p", { class: "lmeta" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
     el("p", { class: "lmeta" + (fresh ? " fresh" : "") }, spoke),
     r.finished ? null : el("p", { class: "lmeta" }, timeText(r)),
+    r.talk ? el("p", { class: "lmeta talk" }, talkText(r.talk)) : null,
     noContact ? el("p", { class: "lmeta warn" }, `No contact from this laptop for ${r.seen_ago < 120 ? "over a minute" : Math.round(r.seen_ago / 60) + " minutes"}. Check its Wi-Fi and that the exam page is open.`) : null);
   const acts = el("div", { class: "lacts" });
   if (!r.finished && r.mode === "exam" && r.minutes && r.started) {
@@ -1181,6 +1190,7 @@ fetch("/api/config").then((r) => r.json()).then(async (c) => {
   showJoin();
   try { setViewMode(localStorage.getItem(VIEW_KEY) === "live" ? "live" : "list", false); } catch (_) { /* list */ }
   if (!cfg.paper_builder) { $("new-paper").hidden = true; }
+  if (cfg.talk) $("talk-field").hidden = false;
   await loadPapers();
   await loadClasses();
   whoChanged();

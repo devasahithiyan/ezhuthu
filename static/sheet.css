@@ -34,3 +34,21 @@ body.sheet .noans { color: #595959; }
 .suggest-out:empty { display: none; }
 .suggest-line { display: block; margin-top: .2rem; }
 @media print { .suggest { display: none; } }
+
+/* talk mode: what the student asked the app, on the answer paper */
+.talk-log { margin-top: 2rem; border-top: 2px solid #ccc; padding-top: 1rem; }
+.talk-log h2 { font-size: 1.15rem; }
+.talk-list { padding-left: 1.4rem; }
+.talk-list li { margin: .7rem 0; }
+.talk-meta { font-size: .85rem; color: #555; }
+.talk-tag { display: inline-block; margin-left: .4rem; padding: 0 .4rem; border-radius: 4px; background: #eef5ee; color: #245a24; }
+.talk-tag.refused { background: #fff3e0; color: #7a4100; }
+.talk-q { font-weight: 600; }
+.talk-en { color: #555; font-size: .9rem; }
+
+/* spoken results: the teacher's note and the release button, under the marks */
+.results-bar { max-width: 52rem; margin: 1.5rem auto; padding: 1rem 1.2rem; border: 1px solid #ccd; border-radius: 8px; background: #f7f8fc; }
+.results-bar h2 { font-size: 1.1rem; margin-top: 0; }
+.results-bar textarea { width: 100%; font: inherit; }
+.results-bar .res-actions button { margin-right: .5rem; }
+@media print { .results-bar { display: none; } }

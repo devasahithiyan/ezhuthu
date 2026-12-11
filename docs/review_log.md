@@ -686,3 +686,10 @@ Owner's request: "make the AI features better", and deploy the product to Vercel
 - **Guard against round 53 (886b2e4):** 30 of 115,500 results changed: 1 cleanup (the B-1 case) and 29 import results, all the bracketed-digit or digit-option layouts above. /api/intent: no change. Demo freeze tests pass.
 - **Tests:** 1722 unit tests pass (3 strict xfails left: C2, C3, C4). The browser tests were not run in this round: the cloud machine cannot download a browser.
 
+
+## Round 55 — talk mode and spoken results (cloud session)
+Owner's request: "a few impressive features which properly integrate with the entire application". Both are behind switches that are off by default, so the finale demo path is unchanged.
+- **Added: talk mode** (`EZHUTHU_TALK=1`, `app/talk.py`, `static/talk.js`): during the exam the student asks about the paper, their own answers, the marks and the time, and hears the answer in Tamil or English. "Is it correct?" and "What's the answer?" are refused. With a Groq key, other questions about the exam go to a model that sees no answer key, and every reply passes a server-side guard. The teacher sees the counts in the list and live view, and every question and reply on the answer paper.
+- **Added: spoken results** (`EZHUTHU_RESULTS=1`, `app/results.py`, `/results`): the teacher adds a note and releases a marked paper; the student hears the total, the note and each answer with its mark, using a results code.
+- **No demo-path file changed:** app.js, prompts_ta.js, voice.js, recorder.js, demo.js, index.html, demo.html and style.css are byte-identical; `tools/freeze_demo.py --check` gives 0 differences. Guard against round 54 (a56969d), switches off: 0 of 5,788 results changed.
+- **Tests:** 1775 unit tests pass (53 new in `test_r55_talk.py` and `test_r55_results.py`). The browser tests were not run in this round: the cloud machine cannot download a browser.

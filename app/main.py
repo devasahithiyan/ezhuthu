@@ -53,7 +53,8 @@ def _load_local_env():
 
 _load_local_env()
 
-from . import engines, tts  # noqa: E402  (after the .env is loaded)
+from . import engines, talk, tts  # noqa: E402  (after the .env is loaded)
+from . import results as spoken  # noqa: E402
 from .extract import UPLOAD_MAX, TOO_BIG, read_upload
 from .papers import (PaperError, slugify, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
                      save_new_paper)
@@ -343,7 +344,8 @@ def config(request: Request = None):
         notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
                      "which in Chrome on macOS may not speak Tamil.")
     return {"lan_url": lan_url(request.url.port) if request else None, "in_docker": in_docker(), "paper_builder": PAPER_BUILDER, "tts": tts.engine() or "browser", "stt": "wispr-api" if engines.wispr_enabled() else "browser",
-            "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes}
+            "inputs": ["wispr-app", "voice"], "claude": engines.claude_enabled(), "notes": notes,
+            **({"talk": True} if talk.enabled() else {}), **({"results": True} if results_enabled() else {})}
 
 
 # ---------------------------------------------------------------- the teacher side
@@ -728,6 +730,7 @@ class SetupIn(NoLoneSurrogate):
     lang: Literal["ta", "en"] = "ta"
     extra_minutes: int = Field(0, ge=0, le=240)
     student: str = Field("", max_length=80)
+    talk: bool | None = None  # talk mode for this exam (only with EZHUTHU_TALK=1; on unless the teacher unticks it)
 
 
 def _create_session(body: "SetupIn", extra: dict | None = None) -> tuple:
@@ -744,6 +747,8 @@ def _create_session(body: "SetupIn", extra: dict | None = None) -> tuple:
     cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "readback": body.readback,
            "lang": body.lang, "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
            "created": time.time(), "token_hash": hash_token(token), **(extra or {})}
+    if talk.enabled():  # nothing is added with the switch off: the setup file stays as before
+        cfg["talk"] = body.talk is not False
     write_json(d / "paper.json", paper_)
     write_json(d / "setup.json", cfg)
     return cfg, token
@@ -836,6 +841,7 @@ class ClassStartIn(NoLoneSurrogate):
     extra_minutes: int = Field(0, ge=0, le=240)
     students: list[str] = Field(..., min_length=1, max_length=80)
     class_name: str = Field("", max_length=80)
+    talk: bool | None = None
 
 
 def _new_code() -> str:
@@ -863,7 +869,7 @@ def class_start(body: ClassStartIn):
     for name in names:
         cfg, _token = _create_session(SetupIn(paper_id=body.paper_id, mode=body.mode, input=body.input,
                                               readback=body.readback, lang=body.lang,
-                                              extra_minutes=body.extra_minutes, student=name),
+                                              extra_minutes=body.extra_minutes, student=name, talk=body.talk),
                                      extra={"sitting": sitting, "class_name": class_name})
         with LOCK:
             code = _new_code()
@@ -1235,6 +1241,13 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         if (d / "focus.json").exists():
             row["left_screen"] = (read_json_safe(d / "focus.json") or {}).get("left", 0)
         row["started"] = bool(cfg.get("started_server"))
+        if cfg.get("talk"):  # how the student used talk mode: counts only, never what was said
+            said = load_talk(cfg["id"])
+            row["talk"] = {"asked": len(said), "refused": sum(1 for e in said if e.get("kind") == "refused")}
+        if results_enabled() and (d / "feedback.json").exists():
+            fb = load_feedback(cfg["id"])
+            if fb["released"]:
+                row["results_code"] = _fmt_code(fb["code"])
         seen = SEEN.get(cfg["id"])
         row["seen_ago"] = round(time.time() - seen) if seen else None
         spoke = _mtime(d / "utterances.jsonl")  # a stat only: the file is never read here, so no answer text leaves
@@ -1576,8 +1589,75 @@ _COMMAND_ONLY_HEAD = {"sari", "சரி", "ok", "okay", "yes", "yeah", "yep", "
 from .scribe_core import LINK_WORDS, DETERMINERS  # noqa: E402
 
 
+# ---------------------------------------------------------------- talk mode (EZHUTHU_TALK=1; see app/talk.py)
+TALK_PER_MINUTE = 20  # model replies per exam per minute; the rules always answer
+
+
+def talk_path(sid: str) -> Path:
+    return session_dir(sid) / "talk.jsonl"
+
+
+def load_talk(sid: str) -> list:
+    """What the student asked the app and what it said, oldest first (never part of the audit check)."""
+    p = talk_path(sid)
+    out = []
+    if not p.exists():
+        return out
+    for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and isinstance(e.get("asked"), str):
+            out.append(e)
+    return out
+
+
+def _talk_reply(body: "TextIn", token: str | None, use_model: bool):
+    """The /api/intent answer when talk mode answers this, else None (the app then behaves as before)."""
+    if not talk.enabled() or body.state != "answer" or not body.session_id or body.qi is None or not SID.fullmatch(body.session_id):
+        return None
+    try:
+        cfg = authorised(body.session_id, token)
+    except HTTPException:
+        return None
+    if not cfg.get("talk") or not cfg.get("started_server") or cfg.get("paused_at"):
+        return None  # not before the exam starts (the practice round), and not while paused
+    sid = body.session_id
+    try:
+        paper_ = exam_paper(sid)
+    except HTTPException:
+        return None
+    s = read_json_safe(session_dir(sid) / "session.json") if (session_dir(sid) / "session.json").exists() else None
+    if isinstance(s, dict) and s.get("finished"):
+        return None
+    answers = s["answers"] if isinstance(s, dict) and isinstance(s.get("answers"), list) else []
+    answers = [a if isinstance(a, list) else [] for a in answers] + [[]] * max(0, len(paper_["questions"]) - len(answers))
+    dl = deadline(cfg)
+    left = max(0, dl - time.time()) if dl else None
+    if use_model:
+        now = time.time()
+        recent = [t for t in TALK_TIMES.get(sid, []) if now - t < 60]
+        use_model = len(recent) < TALK_PER_MINUTE
+        TALK_TIMES[sid] = recent + [now]
+    r = talk.reply(body.text, paper_, answers, min(body.qi, len(paper_["questions"]) - 1), cfg.get("lang", "ta"), left, use_model)
+    if not r:
+        return None
+    with LOCK, open(talk_path(sid), "a", encoding="utf-8") as f:
+        f.write(json.dumps(talk.log_line(body.text, body.qi + 1, r), ensure_ascii=False) + "\n")
+    line = {"en": r["en"], "ta": r["ta"], "kind": r["kind"], "why": r.get("why")}
+    if r.get("noEcho"):
+        line["noEcho"] = True
+    # "wait" makes the page say one line and do nothing else; static/talk.js puts this reply in that line
+    return {"intent": {"intent": "wait", "n": None}, "edit": None, "reply": None, "near_command": None,
+            "source": "talk", "choice": None, "talk": line}
+
+
+TALK_TIMES: dict = {}
+
+
 @app.post("/api/intent")
-def intent(body: TextIn):
+def intent(body: TextIn, x_session_token: str | None = Header(None)):
     """Rules first (instant, tested). Only when they are unsure does a Groq-hosted model help:
     it can turn a "did you mean…?" into plain answer text, run a harmless command, or name the
     right command for the "did you mean" question. It never writes or changes answer text, and
@@ -1587,6 +1667,12 @@ def intent(body: TextIn):
     if (it and it["intent"] == "flag" and it["n"] is None and body.state == "answer" and body.qtype == "blank"
             and not re.search(r"\b(this|it|question)\b|இந்த|இதை|இதைக்|கேள்வி", body.text.lower())):
         it = None  # "flag" / "the flag" on a blank is the answer; "flag this" / "flag question 2" still flag
+    if talk.enabled() and (it is None or it["intent"] == "repeat"):
+        # "is it correct?", "what did I write for 2?"; "எத்தனை கேள்வி மீதி?" reads as "repeat" to the rules,
+        # so the count of questions left wins over that repeat (never over any other command)
+        said = _talk_reply(body, x_session_token, use_model=False)
+        if said and (it is None or said["talk"]["why"] == "left"):
+            return said
     if body.state == "answer":
         # checked first: "Four. Next question." must write "Four." (not go to question 4)
         split = split_trailing_command(body.text, body.options if body.qtype == "choose" else ())
@@ -1703,6 +1789,11 @@ def intent(body: TextIn):
     if body.state == "answer" and it is None and edit is None and near is None and body.qtype != "choose" \
             and is_question_to_app(body.text):
         near = "chatter"  # "What time is it?" with no key: asked about, never written silently
+    if (talk.enabled() and it is None and edit is None and not is_chatter(body.text)
+            and (near == "chatter" or (near is None and body.qtype in ("short", "long") and talk.asks_app(body.text)))):
+        said = _talk_reply(body, x_session_token, use_model=True)  # any other question about the exam
+        if said:
+            return said
     return {"intent": it, "edit": edit, "reply": reply, "near_command": near, "source": source, "choice": choice}
 
 
@@ -2048,6 +2139,119 @@ def access_qs(k: str | None, pin: str | None) -> str:
     from urllib.parse import urlencode
     q = {x: y for x, y in (("k", k), ("pin", pin)) if y}
     return ("?" + urlencode(q)) if q else ""
+
+
+# ---------------------------------------------------------------- spoken results (EZHUTHU_RESULTS=1; see app/results.py)
+# After marking, the teacher adds a note and releases the paper. The student types the results code at
+# /results and hears the total, the note, and each answer with its mark, read aloud.
+RESULTS = SESSIONS / "_results"  # results code -> session; never in the backup
+RESULT_TRIES: dict = {}
+
+
+def results_enabled() -> bool:
+    return spoken.enabled()
+
+
+def load_feedback(sid: str) -> dict:
+    p = session_dir(sid) / "feedback.json"
+    f = read_json_safe(p) if p.exists() else None
+    if not isinstance(f, dict):
+        return {"note": "", "released": None, "code": None}
+    return {"note": str(f.get("note") or "")[:spoken.NOTE_MAX], "released": f.get("released"),
+            "code": f.get("code") if isinstance(f.get("code"), str) else None}
+
+
+def _fmt_code(c: str | None) -> str | None:
+    return f"{c[:4]}-{c[4:]}" if c else None
+
+
+def _results_state(sid: str) -> dict:
+    s = load_saved(sid)
+    cfg = load_setup(sid)
+    fm = final_marks(sid, exam_paper(sid), s["answers"], cfg.get("lang", "ta"))
+    fb = load_feedback(sid)
+    return {"note": fb["note"], "released": fb["released"], "code": _fmt_code(fb["code"]) if fb["released"] else None,
+            "to_mark": fm["to_mark"], "total": fm["total"], "out_of": fm["out_of"],
+            "ready": bool(s.get("finished") and s["integrity"]["ok"])}
+
+
+@app.get("/api/session/{sid}/results")
+def results_state(sid: str):
+    if not results_enabled():
+        raise HTTPException(404, "spoken results are off on this computer")
+    return _results_state(sid)
+
+
+class ResultsIn(NoLoneSurrogate):
+    note: str = Field("", max_length=spoken.NOTE_MAX)
+    release: bool = False
+    withdraw: bool = False
+
+
+@app.post("/api/session/{sid}/results")
+def save_results(sid: str, body: ResultsIn):
+    """The teacher's note for the student, and releasing (or taking back) the spoken results."""
+    if not results_enabled():
+        raise HTTPException(404, "spoken results are off on this computer")
+    st = _results_state(sid)
+    if not st["ready"]:
+        raise HTTPException(409, "the paper must be submitted, with the audit check passed, before results go to the student")
+    if body.release and st["to_mark"]:
+        raise HTTPException(409, f"{_plural(st['to_mark'], 'answer is', 'answers are')} still to mark")
+    with LOCK:
+        fb = load_feedback(sid)
+        fb["note"] = " ".join(body.note.split())[:spoken.NOTE_MAX]
+        RESULTS.mkdir(exist_ok=True)
+        if body.withdraw and fb["code"]:
+            (RESULTS / f"{fb['code']}.json").unlink(missing_ok=True)
+            fb["released"], fb["code"] = None, None
+        elif body.release:
+            if not fb["code"]:
+                while True:
+                    c = "".join(secrets.choice(CODE_ABC) for _ in range(8))
+                    if not (RESULTS / f"{c}.json").exists() and not (JOINS / f"{c}.json").exists():
+                        break
+                fb["code"] = c
+            write_json(RESULTS / f"{fb['code']}.json", {"sid": sid, "created": time.time()})
+            fb["released"] = fb["released"] or time.time()
+        write_json(session_dir(sid) / "feedback.json", fb)
+    return _results_state(sid)
+
+
+@app.get("/api/results/{code}")
+def results_for_student(code: str, request: Request):
+    """The released results as spoken lines. Only the results code opens them."""
+    if not results_enabled():
+        raise HTTPException(404, "spoken results are off on this computer")
+    now, who = time.time(), request.client.host if request.client else "?"
+    for k in [k for k, v in RESULT_TRIES.items() if not v or now - v[-1] > 60]:
+        RESULT_TRIES.pop(k, None)
+    recent = [t for t in RESULT_TRIES.get(who, []) if now - t < 60]
+    if len(recent) >= 30:
+        raise HTTPException(429, "too many wrong codes; wait a minute")
+
+    def wrong(msg):
+        RESULT_TRIES[who] = recent + [now]
+        raise HTTPException(404, msg)
+    c = re.sub(r"[\s\-–]", "", code).upper()
+    if not re.fullmatch(f"[{CODE_ABC}]{{8}}", c):
+        wrong("that is not a results code (8 letters and numbers, e.g. K7PQ-2MXD)")
+    p = RESULTS / f"{c}.json"
+    d = read_json_safe(p) if p.exists() else None
+    if not isinstance(d, dict) or not isinstance(d.get("sid"), str) or not SID.fullmatch(d["sid"]):
+        wrong("no results with that code: ask your teacher")
+    sid = d["sid"]
+    fb = load_feedback(sid)
+    if not fb["released"] or fb["code"] != c:
+        wrong("these results are not released: ask your teacher")
+    s = load_saved(sid)
+    cfg = load_setup(sid)
+    paper_ = exam_paper(sid)
+    lang = cfg.get("lang", "ta")
+    fm = final_marks(sid, paper_, s["answers"], lang)
+    return {"lang": lang, "student": cfg.get("student", ""),
+            "lines": spoken.lines(paper_, s["answers"], fm["per"], fm["total"], fm["out_of"], lang,
+                                  cfg.get("student", ""), fb["note"])}
 
 
 @app.get("/api/session/{sid}/audio/{name}")
@@ -2425,6 +2629,8 @@ def sheet(sid: str, k: str | None = Query(None)):
     voice_l = ('<label id="read-voice-l"><input type="checkbox" id="read-voice"> Play the student\'s recordings too</label>'
                if has_rec else "")
     rv = hashlib.sha1((STATIC / "sheet_read.js").read_bytes()).hexdigest()[:10]
+    talk_html = _talk_section(sid, cfg) if cfg.get("talk") else ""
+    results_html = RESULTS_PANEL.replace("__SID__", e(sid)) if marking and results_enabled() else ""
     return f"""<!doctype html><html lang="{e(lang)}"><head>{SHEET_HEAD.format(title="Answer paper · " + e(s.get('student') or sid))}</head><body class="sheet">
 <header class="no-print-head" lang="en"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
 <button type="button" id="read-aloud">Read this paper aloud</button>
@@ -2437,10 +2643,78 @@ def sheet(sid: str, k: str | None = Query(None)):
 <main class="qpaper sheet-paper">
 {parts["head"]}
 {parts["audit"]}
-{''.join(parts["rows"])}</main>
-{MARKING_JS.replace("__SID__", e(sid)) if marking else ""}
+{''.join(parts["rows"])}{talk_html}</main>
+{MARKING_JS.replace("__SID__", e(sid)) if marking else ""}{results_html}
 <script type="application/json" id="read-data">{blob}</script>
 <script type="module" src="/static/sheet_read.js?v={rv}"></script></body></html>"""
+
+
+def _talk_section(sid: str, cfg: dict) -> str:
+    """Talk mode on the answer paper: every question the student asked the app, and what it said."""
+    e = html.escape
+    said = load_talk(sid)
+    lang = cfg.get("lang", "ta")
+    if not said:
+        return ('<section class="talk-log"><h2>Questions to the app (talk mode)</h2>'
+                '<p class="talk-none">Talk mode was on. The student did not ask the app anything.</p></section>')
+    refused = sum(1 for x in said if x.get("kind") == "refused")
+    items = []
+    for x in said:
+        when = time.strftime("%H:%M", time.localtime(x.get("t", 0)))
+        reply = x.get("ta") if lang == "ta" else x.get("en")
+        tag = ('<span class="talk-tag refused">Refused: no help with the answer</span>' if x.get("kind") == "refused"
+               else '<span class="talk-tag">Answered from the paper and the student\'s own words</span>')
+        gloss = f'<div class="talk-en" lang="en">{e(x.get("en", ""))}</div>' if lang == "ta" else ""
+        items.append(f'<li><div class="talk-meta">{e(when)} · on question {e(str(x.get("q", "?")))} {tag}</div>'
+                     f'<div class="talk-q">Asked: “{e(x.get("asked", ""))}”</div>'
+                     f'<div class="talk-a">App: “{e(reply or "")}”</div>{gloss}</li>')
+    return (f'<section class="talk-log"><h2>Questions to the app (talk mode)</h2>'
+            f'<p class="talk-sum">{_plural(len(said), "question", "questions")} asked; '
+            f'{_plural(refused, "was", "were")} refused because {"it" if refused == 1 else "they"} asked for help with an answer. '
+            f'Replies use only the question paper, the student\'s own answers, the marks and the time: never the answer key.</p>'
+            f'<ol class="talk-list">{"".join(items)}</ol></section>')
+
+
+RESULTS_PANEL = """<section class="results-bar no-print" aria-labelledby="res-h">
+<h2 id="res-h">Spoken results for the student</h2>
+<p class="help">When every answer is marked, release the results. The student types the results code at <b>/results</b>
+and hears the total, your note and each answer with its mark, read aloud in the exam's language.</p>
+<label for="res-note">Your note to the student (read aloud after the total)</label>
+<textarea id="res-note" maxlength="1000" rows="3"></textarea>
+<p class="res-actions"><button type="button" id="res-save">Save the note</button>
+<button type="button" id="res-release" class="primary">Release the results</button>
+<button type="button" id="res-withdraw" hidden>Take the results back</button></p>
+<p id="res-msg" role="status"></p>
+</section>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const url = "/api/session/__SID__/results";
+  function show(st) {
+    if (document.activeElement !== $("res-note")) $("res-note").value = st.note || "";
+    $("res-withdraw").hidden = !st.released;
+    $("res-release").textContent = st.released ? "Release again with this note" : "Release the results";
+    $("res-msg").textContent = !st.ready ? "The audit check did not pass, so results cannot go to the student."
+      : st.released ? `Released. Results code: ${st.code}. The student opens /results on any laptop and types it.`
+      : st.to_mark ? `${st.to_mark} answer${st.to_mark === 1 ? " is" : "s are"} still to mark before you can release.`
+      : "Not released yet.";
+  }
+  async function send(extra) {
+    $("res-msg").textContent = "Saving…";
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: $("res-note").value, ...extra }) });
+      const j = await r.json();
+      if (!r.ok) { $("res-msg").textContent = j.detail || "Not saved."; return; }
+      show(j);
+    } catch (_) { $("res-msg").textContent = "Not saved: the exam computer did not answer."; }
+  }
+  $("res-save").addEventListener("click", () => send({}));
+  $("res-release").addEventListener("click", () => send({ release: true }));
+  $("res-withdraw").addEventListener("click", () => send({ withdraw: true }));
+  fetch(url).then((r) => r.json()).then(show).catch(() => {});
+})();
+</script>"""
 
 
 def _print_page(title: str, body: str, back: str = "/teacher#results", back_text: str = "← Back to answer papers") -> str:
@@ -2753,7 +3027,8 @@ def _versioned(page: str) -> str:
     html = (STATIC / page).read_text(encoding="utf-8")
     ver = {f.name: hashlib.sha1(f.read_bytes()).hexdigest()[:10]
            for f in STATIC.iterdir() if f.suffix in (".js", ".css")}
-    imports = {f"/static/{n}": f"/static/{n}?v={v}" for n, v in ver.items() if n.endswith(".js")}
+    off = ({"talk.js"} if not talk.enabled() else set()) | ({"results.js"} if not results_enabled() else set())
+    imports = {f"/static/{n}": f"/static/{n}?v={v}" for n, v in ver.items() if n.endswith(".js") and n not in off}
     importmap = f'<script type="importmap">{json.dumps({"imports": imports})}</script>'
     for n, v in ver.items():
         html = html.replace(f'"/static/{n}"', f'"/static/{n}?v={v}"')
@@ -2767,4 +3042,15 @@ def teacher():
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return _versioned("index.html")
+    page = _versioned("index.html")
+    if talk.enabled():  # the add-on that speaks talk-mode replies; with the switch off the page is as before
+        v = hashlib.sha1((STATIC / "talk.js").read_bytes()).hexdigest()[:10]
+        page = page.replace("</body>", f'<script type="module" src="/static/talk.js?v={v}"></script>\n</body>', 1)
+    return page
+
+
+@app.get("/results", response_class=HTMLResponse)
+def results_page():
+    if not results_enabled():
+        raise HTTPException(404, "spoken results are off on this computer")
+    return _versioned("results.html")

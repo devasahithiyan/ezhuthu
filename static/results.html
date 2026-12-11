@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your results · உங்கள் முடிவுகள்</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/check.css">
+  <link rel="stylesheet" href="/static/results.css">
+</head>
+<body class="check results">
+  <main class="check-box">
+    <h1>Your results · <span lang="ta">உங்கள் முடிவுகள்</span></h1>
+    <form id="code-form" autocomplete="off">
+      <label for="code">Type your results code, then press Enter · <span lang="ta">முடிவுக் குறியீட்டை டைப் செய்து Enter அழுத்துங்கள்</span></label>
+      <input id="code" name="code" maxlength="12" spellcheck="false" autocapitalize="characters" placeholder="K7PQ-2MXD" autofocus>
+      <p><button class="primary" type="submit" id="listen">Listen to my results</button></p>
+      <p class="form-error" id="code-err" role="alert"></p>
+    </form>
+    <section id="player" hidden>
+      <p class="keys" id="keys"></p>
+      <p class="now" id="now" aria-live="polite"></p>
+      <p class="now-en" id="now-en" lang="en"></p>
+      <p class="buttons">
+        <button type="button" id="prev">← Previous</button>
+        <button type="button" id="pause">Pause</button>
+        <button type="button" id="next">Next →</button>
+        <button type="button" id="again">From the start</button>
+      </p>
+      <ol class="all" id="all"></ol>
+    </section>
+  </main>
+  <script type="module" src="/static/results.js"></script>
+</body>
+</html>
