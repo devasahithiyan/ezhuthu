@@ -61,7 +61,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Audit check:** the server keeps its own record of every word and replays the log; any sheet that does not match says "Audit check FAILED".
 - **Mark the written answers on the sheet:** type the marks for each answer (halves allowed; blanks and choices start with their provisional mark, which the teacher can change). The total updates as you go, and the answer-papers list shows each paper's marks and how many answers are still to mark.
 - **A class mark list** to download as a spreadsheet (CSV for Excel, LibreOffice or Google Sheets, Tamil names kept): totals for every paper, or one column per question for one paper.
-- Print or save the paper as PDF; a list of all papers with status and objective score, a search by student, delete, and a one-click backup (ZIP) of every paper.
+- **Download each student's answer sheet as a PDF**, with the name and roll number at the top; print or save the paper as PDF; a list of all papers with status and objective score, a search by student, delete, and a one-click backup (ZIP) of every paper.
 - **A whole class at once:** save a class list (one student per line), then start the exam for everyone; each student gets a one-time exam code. On each laptop the invigilator opens `/join` and types the code; a lost tab or broken laptop gets a new code for the same answer paper. (The other laptops reach this computer over the school Wi-Fi: `docker compose up` already listens on the network; the teacher page shows the address.)
 - **An exam list:** publish exams for students to pick by voice (each in its own language, with or without a class
   list), close or remove them, and watch each student go from checked in to ready to writing.

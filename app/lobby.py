@@ -140,3 +140,40 @@ def match_roster(said: str, roster: list) -> str | None:
 
 def same_student(a: str, b: str) -> bool:
     return re.sub(r"\s+", " ", a or "").strip().casefold() == re.sub(r"\s+", " ", b or "").strip().casefold()
+
+
+# ---------------------------------------------------------------- name and roll number (round 57)
+# A teacher writes a roll number in a class list the way they like: "12 Kavin", "12. Kavin", "Kavin (12)",
+# "Kavin, 12", "Kavin - 21CS045", "Kavin roll no 12". The answer paper shows the name and the roll
+# number apart. Two students with one name get "Kumar (2)" from the class list itself: that "(2)" is
+# not a roll number.
+_ROLL = r"(?:roll\s*(?:no\.?|number|num)?\s*[:.#]?\s*)?([A-Za-z]{0,4}\d[A-Za-z0-9/-]{0,15})"
+_HAS_LETTER = re.compile(r"[^\W\d_]")
+_ROLL_FORMS = [
+    ("lead", re.compile(rf"^{_ROLL}(?:\s*[.):,–-]\s*|\s+)(.+)$", re.I)),
+    ("paren", re.compile(rf"^(.+?)\s*[(\[]\s*{_ROLL}\s*[)\]]$", re.I)),
+    ("sep", re.compile(rf"^(.+?)\s*[,:–-]\s*{_ROLL}$", re.I)),
+    ("tail", re.compile(r"^(.+?)\s+(?:roll\s*(?:no\.?|number|num)?\s*[:.#]?\s*)?(\d{1,8})$", re.I)),
+]
+
+
+def split_roll(entry: str, others=(), paren: bool = True) -> tuple:
+    """(name, roll number) of one class-list entry; roll is "" when it has none. others: the rest of the
+    class list, so that "Kumar (2)" next to "Kumar" stays a name."""
+    s = re.sub(r"\s+", " ", entry or "").strip()
+    for kind, rx in _ROLL_FORMS:
+        if kind == "paren" and not paren:
+            continue
+        m = rx.match(s)
+        if not m:
+            continue
+        roll, name = (m.group(1), m.group(2)) if kind == "lead" else (m.group(2), m.group(1))
+        name = name.strip(" ,.-–:")
+        if not _HAS_LETTER.search(name) or len(name) < 2:
+            continue
+        if kind == "lead" and re.match(r"^[^\W\d_](?:\s|$)", name):
+            continue  # "10 A Meena": a class and section, not a roll number
+        if kind == "paren" and any(same_student(o, name) for o in others if not same_student(o, s)):
+            return s, ""  # the class list's own "(2)" for a second student of that name
+        return name, roll
+    return s, ""

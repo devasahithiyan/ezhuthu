@@ -720,3 +720,12 @@ Owner's requests: "A teacher should be creating an exam, and whatever is created
   exam did not understand, check-in reply for a name not on the list, doubled full stop, Windows key hint.
 - **Open:** real-browser and voice run on the Mac; prebake the new lobby lines for Vercel; on Vercel the list lives
   in /tmp per instance, so a published exam can be missing on another instance.
+
+## Round 57 — the printable answer sheet with name and roll number (cloud session)
+- **Added:** per-student printable answer sheet (`/print/answer-paper/{id}`), *Download* on each answer-papers row,
+  a name / roll number / class / date box on every answer paper, an optional *Roll number* box for one student, roll
+  numbers read from class lists (`lobby.split_roll`).
+- **Frozen demo files untouched:** `freeze_demo --check` 0 differences; `guard_diff 22a5df3` 0 of 5,788 changed.
+- **Tested:** 1843 unit tests pass (36 new); one timing check in `test_prop_intent.py` (0.5 s per call) failed once
+  while the whole suite ran and passed on its own; the intent code did not change.
+- **Open:** check a real Save as PDF on the Mac, in Tamil and English.

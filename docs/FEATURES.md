@@ -186,6 +186,16 @@ pip install -r requirements-dev.txt && python -m pytest
 - Pages: `static/exams.html|js|css`, `static/lobby_logic.js` (the steps), `static/handoff.js` (starts the exam
   page without a key press); server: `app/lobby.py` (name matching), `/api/exams…` in `app/main.py`.
 
+## The printable answer sheet with name and roll number (round 57)
+- **Download** on each row of *Answer papers* (and *Download answer sheet (PDF)* on the paper) opens that student's
+  answer sheet on its own and the print window; choosing *Save as PDF* saves it as
+  "Answer sheet - Kavin - 12 - <paper>".
+- The top of the sheet is a box as on a school answer booklet: **name, roll number, class, date** (Tamil labels on a
+  Tamil paper). With no roll number the box keeps an empty line to write it on.
+- Where the roll number comes from: the new *Roll number* box for one student, or the class list, written before or
+  after the name ("12 Meena", "Meena (12)", "Meena, 12", "Meena - 21CS045"). The class list's own "Kumar (2)"
+  for a second Kumar is not taken as a roll number. The same box is on every paper of *Print every answer paper*.
+
 ## Talk mode (`EZHUTHU_TALK=1`)
 During a timed exam the student can ask the app about the exam in their own words, and hear the answer through the page's own voice (it can be cut off, repeated with "repeat", and is never recorded as answer text).
 - **Answered without any AI:** what they wrote or chose for a question ("What did I write for question 3?", "நான் 2-க்கு என்ன தேர்ந்தெடுத்தேன்?"), how many questions are left, the marks for a question or the whole paper, how many sentences an answer has, and reading a question again with its options ("Read question 2").
@@ -217,3 +227,14 @@ Deva: exams should come from the teacher, with the student seeing only those; th
 - **Not run here:** a real browser (the cloud machine cannot download one), real voices and Wispr Flow. The new
   lobby lines are in `tools/prebake_lines.mjs`; until `python3 tools/prebake_tts.py` runs on the Mac and
   `data/tts` is committed, the Tamil lobby on Vercel uses the browser's voice.
+
+## Round 57 — the printable answer sheet with name and roll number (cloud session)
+Deva: "a teacher should be able to download the printable answer sheet of the student, and the answer sheet should have
+the name of the student along with the roll number."
+- **Added:** `/print/answer-paper/{id}` (one sheet, named for the student; `?download=1` opens the print window),
+  *Download* on each answer-papers row, the name box on every answer paper, the *Roll number* box for one student,
+  and `lobby.split_roll` for roll numbers in class lists.
+- **No demo-path file changed:** `freeze_demo --check` 0 differences; `guard_diff 22a5df3` 0 of 5,788 changed.
+- **Tests:** `tests/test_r57_answer_sheet.py` (36: roll number forms in English and Tamil, one student, a class with
+  repeated names, the exam list, a Tamil sheet kept whole, file names, papers not started). The teacher list was also
+  run in a simulated browser. A real print to PDF was not run here (no browser on the cloud machine).

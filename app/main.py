@@ -730,10 +730,31 @@ class SetupIn(NoLoneSurrogate):
     lang: Literal["ta", "en"] = "ta"
     extra_minutes: int = Field(0, ge=0, le=240)
     student: str = Field("", max_length=80)
+    roll: str = Field("", max_length=24)  # roll number, when the teacher types it apart from the name
     talk: bool | None = None  # talk mode for this exam (only with EZHUTHU_TALK=1; on unless the teacher unticks it)
 
 
-def _create_session(body: "SetupIn", extra: dict | None = None) -> tuple:
+def _who(student: str, roll: str = "", roster=()) -> dict:
+    """The name and roll number kept apart for the answer paper (round 57). Nothing is added when there
+    is no roll number, so a setup without one stays as before."""
+    student, roll = (student or "").strip(), re.sub(r"\s+", " ", roll or "").strip()
+    name = student
+    if not roll:
+        name, roll = lobby.split_roll(student, roster)
+    return {"student_name": name, "roll": roll} if roll else {}
+
+
+def identity(cfg: dict) -> tuple:
+    """(name, roll number) of the student of a session; roll is "" when there is none."""
+    student = (cfg.get("student") or "").strip()
+    if cfg.get("roll"):
+        return (cfg.get("student_name") or student), cfg["roll"]
+    if cfg.get("sitting"):  # a class list's own "Kumar (2)" is not a roll number
+        return lobby.split_roll(student, paren=False)
+    return lobby.split_roll(student)
+
+
+def _create_session(body: "SetupIn", extra: dict | None = None, roster=()) -> tuple:
     paper_ = load_paper(body.paper_id)
     if body.lang not in paper_langs(paper_):
         raise HTTPException(400, f"this paper has no {'English' if body.lang == 'en' else 'Tamil'} text")
@@ -746,7 +767,8 @@ def _create_session(body: "SetupIn", extra: dict | None = None) -> tuple:
         minutes = paper_["minutes"] + body.extra_minutes
     cfg = {"id": sid, "paper_id": body.paper_id, "mode": body.mode, "input": body.input, "readback": body.readback,
            "lang": body.lang, "minutes": minutes, "extra_minutes": body.extra_minutes, "student": body.student.strip(),
-           "created": time.time(), "token_hash": hash_token(token), **(extra or {})}
+           "created": time.time(), "token_hash": hash_token(token), **_who(body.student, body.roll, roster),
+           **(extra or {})}
     if talk.enabled():  # nothing is added with the switch off: the setup file stays as before
         cfg["talk"] = body.talk is not False
     write_json(d / "paper.json", paper_)
@@ -870,7 +892,7 @@ def class_start(body: ClassStartIn):
         cfg, _token = _create_session(SetupIn(paper_id=body.paper_id, mode=body.mode, input=body.input,
                                               readback=body.readback, lang=body.lang,
                                               extra_minutes=body.extra_minutes, student=name, talk=body.talk),
-                                     extra={"sitting": sitting, "class_name": class_name})
+                                     extra={"sitting": sitting, "class_name": class_name}, roster=names)
         with LOCK:
             code = _new_code()
             write_json(JOINS / f"{code}.json", {"sid": cfg["id"], "created": time.time()})
@@ -1291,7 +1313,8 @@ def exam_join(eid: str, body: JoinExamIn, request: Request):
                                              extra_minutes=ex.get("extra_minutes", 0), student=name,
                                              talk=ex.get("talk")),
                                      extra={"sitting": eid, "exam": eid, "class_name": ex.get("class_name") or "Exam list",
-                                            "lobby": "joined", "lobby_at": {"joined": time.time()}})
+                                            "lobby": "joined", "lobby_at": {"joined": time.time()}},
+                                     roster=ex.get("students") or ())
     return {**public(cfg), "token": token}
 
 
@@ -1492,6 +1515,9 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         if cfg["mode"] == "practice" and not (d / "session.json").exists() and not cfg.get("lobby"):
             continue  # a practice tab that was opened but never used
         row = {k: cfg.get(k) for k in ("id", "paper_id", "mode", "input", "minutes", "student", "created")}
+        nm_, roll_ = identity(cfg)
+        if roll_:
+            row.update(name=nm_, roll=roll_)
         row["paused"] = bool(cfg.get("paused_at"))
         row.update(sitting=cfg.get("sitting"), class_name=cfg.get("class_name", ""), joined=bool(cfg.get("joined")),
                    code=codes.get(cfg["id"]), lang=cfg.get("lang", "ta"))  # lang too before the paper is started
@@ -2724,8 +2750,8 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
                       + (f' <span>({fm["to_mark"]} answer{"" if fm["to_mark"] == 1 else "s"} still to mark)</span>' if fm["to_mark"] else "")
                       + '</p>')
     head = f"""<header class="qp-head"><p class="qp-title">{e(title)}</p>
-<p class="qp-meta">{'Student' if lang == 'en' else 'மாணவர்'}: <span class="hw">{e(s.get('student') or '—')}</span> ·
-{'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
+{_id_box(load_setup(sid), s, lang)}
+<p class="qp-meta">{'Language' if lang == 'en' else 'மொழி'}: {'English' if lang == 'en' else 'தமிழ்'} · {answered}/{len(s['answers'])} answered · {marks} marks</p>
 {f'<p class="qp-meta objective">Marked by the app (blanks and choices; you can change these): <b>{marks_["got"]} / {marks_["possible"]}</b>{f' · {marks_["unsure"]} for you to check (?)' if marks_["unsure"] else ''} · written answers are marked by you</p>' if marks_["possible"] else ''}
 {total_line}
 <p class="qp-meta">Written by voice, without a scribe · {e(s.get('mode', 'practice').title())} mode · started {when}{''.join(' · ' + x for x in extra)}</p></header>"""
@@ -2749,6 +2775,24 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
     else:
         audit += "</section>"
     return {"s": s, "title": title, "marking": marking, "head": head, "audit": audit, "rows": rows}
+
+
+def _id_box(cfg: dict, s: dict, lang: str) -> str:
+    """The box at the top of an answer paper, as on a school answer booklet: name and roll number (a
+    line to write on when there is none), the class and the date (round 57)."""
+    e = html.escape
+    name, roll = identity({**cfg, "student": s.get("student") or cfg.get("student")})
+    en = lang == "en"
+    cls = cfg.get("class_name") if cfg.get("class_name") and cfg.get("class_name") != "Exam list" else ""
+    when = time.strftime("%d %b %Y", time.localtime(s.get("started_server") or cfg.get("created") or 0))
+    cell = lambda label, val, cls_="": (f'<div class="id-cell{cls_}"><span class="id-l">{label}</span> '
+                                         f'<span class="id-v hw">{e(val) if val else "&nbsp;"}</span></div>')
+    return ('<div class="id-box">'
+            + cell("Name" if en else "பெயர்", name, " id-name")
+            + cell("Roll number" if en else "பதிவு எண்", roll, " id-roll")
+            + (cell("Class" if en else "வகுப்பு", cls) if cls else "")
+            + cell("Date" if en else "தேதி", when)
+            + "</div>")
 
 
 def _read_data(sid: str, qs: str) -> dict:
@@ -2907,6 +2951,7 @@ def sheet(sid: str, k: str | None = Query(None)):
     results_html = RESULTS_PANEL.replace("__SID__", e(sid)) if marking and results_enabled() else ""
     return f"""<!doctype html><html lang="{e(lang)}"><head>{SHEET_HEAD.format(title="Answer paper · " + e(s.get('student') or sid))}</head><body class="sheet">
 <header class="no-print-head" lang="en"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
+<a class="dl-sheet" href="/print/answer-paper/{e(sid)}?download=1">Download answer sheet (PDF)</a>
 <button type="button" id="read-aloud">Read this paper aloud</button>
 <a href="/teacher#results">← Back to answer papers</a></p>
 <div id="read-bar" class="read-bar" hidden>
@@ -3028,6 +3073,38 @@ def _short_why(why: str) -> str:
 
 def _sort_name(cfg: dict) -> tuple:
     return ((cfg.get("student") or "").casefold(), cfg.get("created", 0))
+
+
+def _sheet_file_name(cfg: dict, title: str) -> str:
+    """What the browser offers as the PDF's file name: the page title. "Answer sheet - Kavin - 12 - Science"."""
+    name, roll = identity(cfg)
+    bits = ["Answer sheet", name or "No name", roll, title]
+    out = " - ".join(re.sub(r'[\\/:*?"<>|\s]+', " ", b).strip() for b in bits if b and b.strip())
+    return out[:150]
+
+
+@app.get("/print/answer-paper/{sid}", response_class=HTMLResponse)
+def print_answer_paper(sid: str, download: int = Query(0, ge=0, le=1)):
+    """One student's answer sheet on its own, for printing or saving as a PDF (round 57). The page's
+    title is the file name; with download=1 the print window opens by itself."""
+    if not SID.fullmatch(sid) or not (session_dir(sid) / "setup.json").exists():
+        raise HTTPException(404, "no such answer paper")
+    if not (session_dir(sid) / "session.json").exists():
+        raise HTTPException(404, "this student has not started the exam yet, so there is no answer sheet")
+    part = _sheet_parts(sid, printing=True)
+    cfg = load_setup(sid)
+    lang = cfg.get("lang", "ta")
+    e = html.escape
+    fname = _sheet_file_name(cfg, part["title"])
+    note = ('<p class="dl-note">In the print window, choose <b>Save as PDF</b> as the destination (on a Mac:'
+            ' PDF, then Save as PDF), then Save. The file is named for the student.</p>')
+    auto = ('<script>addEventListener("load", () => setTimeout(() => print(), 400));</script>' if download else "")
+    return f"""<!doctype html><html lang="{e(lang)}"><head>{SHEET_HEAD.format(title=e(fname))}</head><body class="sheet">
+<header class="no-print-head" lang="en"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
+<a href="/sheet/{e(sid)}">Open the answer paper</a> <a href="/teacher#results">← Back to answer papers</a></p>{note}</header>
+<main class="qpaper sheet-paper">{part["head"]}
+{part["audit"]}
+{"".join(part["rows"])}</main>{auto}</body></html>"""
 
 
 @app.get("/print/answer-papers", response_class=HTMLResponse)

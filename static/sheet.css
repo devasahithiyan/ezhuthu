@@ -52,3 +52,19 @@ body.sheet .noans { color: #595959; }
 .results-bar textarea { width: 100%; font: inherit; }
 .results-bar .res-actions button { margin-right: .5rem; }
 @media print { .results-bar { display: none; } }
+
+/* round 57: name and roll number at the top of the answer paper, as on a school answer booklet */
+.id-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0; margin: 10px 0 6px;
+  border: 1.5px solid #1b1b1b; text-align: left; }
+.id-cell { padding: 6px 10px; border-right: 1px solid #1b1b1b; display: flex; align-items: baseline; gap: 6px; min-height: 2.2em; }
+.id-cell:last-child { border-right: 0; }
+.id-l { font-size: .82rem; color: #444; white-space: nowrap; }
+.id-l::after { content: ":"; }
+.id-v { flex: 1; font-size: 1.15rem; border-bottom: 1px dotted #888; min-width: 3em; overflow-wrap: anywhere; }
+.id-name { grid-column: span 2; }
+.dl-note { margin: 4px 0 0; font-size: .9rem; }
+.dl-sheet { margin-left: 4px; }
+@media print {
+  .id-box { break-inside: avoid; }
+  .id-v { border-bottom-color: #555; }
+}

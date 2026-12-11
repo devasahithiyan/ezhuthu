@@ -73,8 +73,13 @@
           <!-- one student -->
           <div id="one-box">
             <div class="field">
-              <label for="student">Student's name or roll number <span class="opt">(optional)</span></label>
-              <input id="student" maxlength="80" autocomplete="off" placeholder="e.g. Meena, 10 A">
+              <label for="student">Student's name <span class="opt">(optional)</span></label>
+              <input id="student" maxlength="80" autocomplete="off" placeholder="e.g. Meena">
+            </div>
+            <div class="field">
+              <label for="roll">Roll number <span class="opt">(optional)</span></label>
+              <input id="roll" maxlength="24" autocomplete="off" class="short" placeholder="e.g. 12" aria-describedby="roll-help">
+              <p class="help" id="roll-help">Printed on the answer sheet next to the name.</p>
             </div>
           </div>
 
@@ -92,6 +97,7 @@
               <label for="cls-names">Students, one name on each line</label>
               <textarea id="cls-names" rows="7" spellcheck="false" placeholder="Meena&#10;Arun&#10;Kavin"></textarea>
               <p class="help" id="cls-count">The class list is saved for next time when you start.</p>
+              <p class="help" id="roll-tip">A roll number can go before or after the name, for example “12 Meena” or “Meena (12)”. It is printed on the answer sheet.</p>
               <p class="help" id="list-help" hidden>Optional. With names here, a student says their name or roll number and the app checks it against this list; the names are never shown or read to students. Leave it empty to let anyone write the exam under the name they say.</p>
             </div>
             <p class="inline-actions"><button type="button" id="cls-del" class="link danger" hidden>Delete this class list</button></p>
