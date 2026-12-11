@@ -79,7 +79,7 @@ Open `/static/demo.html` for a one-click demo: press "New Tamil exam" or "New En
 - **More subjects and papers:** Maths (spoken formulas), Social Science, languages; past board papers.
 - **Offline mode** with open-source speech recognition (AI4Bharat IndicConformer) for exam halls without internet.
 - **A locked kiosk mode** for exam centres, so the device can only run the exam.
-- **Fuller marking help:** key-point hints for teachers on written answers (the teacher always decides).
+- **A talk mode for the student:** ask the app anything about the paper or your own answer ("what did I say in sentence 2?", "read question 3 slowly") and hear the reply, in Tamil or English. It never says whether an answer is right.
 - **Measured accuracy and a pilot:** published word error rates on real student speech, and a pilot with a Tamil Nadu school for the visually impaired, before any exam-board review.
 
 ## What is checked, and how
