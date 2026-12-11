@@ -2,6 +2,7 @@
 // The student types the results code the teacher gave them and hears the total, the teacher's note,
 // and each answer with its mark, in the exam's language. Keys: Space pauses, the arrow keys move
 // between parts, R starts again. The voice is the exam's own (server audio, else the browser's).
+import "./say_as.js"; // how the voices say "Ezhuthu" (speech only)
 import { Speaker } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);

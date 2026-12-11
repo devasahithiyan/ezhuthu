@@ -1,5 +1,6 @@
 // "Read this paper aloud" on the answer paper. Reads the paper in the exam's language, in the exam's voice,
 // and can play the student's recordings. Never starts by itself and never moves focus.
+import "./say_as.js"; // how the voices say "Ezhuthu" (speech only)
 import { Speaker } from "./voice.js";
 
 const btn = document.getElementById("read-aloud");

@@ -1,6 +1,7 @@
 // "Test this computer": the speakers, the Tamil voice, Wispr Flow and the microphone, in about a
 // minute, with no exam. It never creates a session and uploads nothing: it only reads /api/config,
 // /healthz, cleans one word and asks for the exam's own voice (/api/tts).
+import "./say_as.js"; // how the voices say "Ezhuthu" (speech only)
 import { Speaker } from "./voice.js";
 import { WavRecorder, cue } from "./recorder.js";
 import { CHECK } from "./check_lines.js";

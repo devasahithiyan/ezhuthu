@@ -60,6 +60,16 @@ def engine():
 
 PREBAKED = Path(__file__).resolve().parent.parent / "data" / "tts"
 
+# How the voices should say a few words they get wrong (speech only; the screen keeps the written word).
+# English voices read "Ezhuthu" as something like "Isvadur". Kept the same as static/say_as.js.
+SAY_AS = [(re.compile(r"\bEzhuthu\b", re.I), "Eh-zhoo-thoo")]
+
+
+def say_as(text: str) -> str:
+    for rx, said in SAY_AS:
+        text = rx.sub(said, text)
+    return text
+
 
 def prebaked_key(lang: str, text: str) -> str:
     return hashlib.sha1(f"{lang}|{text.strip()}".encode("utf-8")).hexdigest()

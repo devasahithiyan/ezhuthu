@@ -693,3 +693,9 @@ Owner's request: "a few impressive features which properly integrate with the en
 - **Added: spoken results** (`EZHUTHU_RESULTS=1`, `app/results.py`, `/results`): the teacher adds a note and releases a marked paper; the student hears the total, the note and each answer with its mark, using a results code.
 - **No demo-path file changed:** app.js, prompts_ta.js, voice.js, recorder.js, demo.js, index.html, demo.html and style.css are byte-identical; `tools/freeze_demo.py --check` gives 0 differences. Guard against round 54 (a56969d), switches off: 0 of 5,788 results changed.
 - **Tests:** 1775 unit tests pass (53 new in `test_r55_talk.py` and `test_r55_results.py`). The browser tests were not run in this round: the cloud machine cannot download a browser.
+
+### Round 55b — how the voices say "Ezhuthu"
+- Report: the English welcome sounded like "Welcome to Isvadur". English voices read "Ezhuthu" by its letters.
+- Fix: the voices get the spoken spelling "Eh-zhoo-thoo"; the text on screen is unchanged. Browser side: `static/say_as.js`, which wraps `SpeechSynthesisUtterance` and is loaded by the server before the page's own scripts (index and results) or imported first (check, results, sheet read). Server side: `tts.say_as()` in `/api/tts`; a respelled line skips the pre-made file, which still has the old sound.
+- No frozen demo file changed: `freeze_demo --check` 0 differences, `guard_diff fa7598b` 0 of 5788 changed, freeze and run-sheet tests 53 passed, unit suite 1780 passed. Tests: `tests/test_r55_say_as.py` (5, one runs say_as.js in node).
+- To change the sound, edit the one spelling in both `static/say_as.js` and `app/tts.py`.

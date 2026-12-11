@@ -1527,6 +1527,16 @@ def speak(body: TtsIn):
     Fixed lines of the bundled paper come from natural-voice audio made ahead of time."""
     if not body.text.strip():
         return Response(status_code=204)
+    said = tts.say_as(body.text)
+    if said != body.text:  # a respelled name: the audio made ahead of time has the old sound, so make it now
+        if tts.engine() is None:
+            return Response(status_code=204)  # the browser's voice says it, with the same respelling (say_as.js)
+        try:
+            audio = tts.synth(said, body.rate, SESSIONS / "_tts", body.lang)
+        except Exception as e:
+            log.warning("Ezhuthu: server TTS failed: %s", e)
+            return Response(status_code=204)
+        return Response(audio, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
     ready = tts.prebaked(body.text, body.rate, body.lang)
     if ready:
         return Response(ready, media_type="audio/mp4", headers={"Cache-Control": "private, max-age=86400"})
@@ -3025,6 +3035,9 @@ def _versioned(page: str) -> str:
     the changed files, even one holding old copies in its cache (a stale prompts_ta.js next to a
     new app.js stopped the exam starting)."""
     html = (STATIC / page).read_text(encoding="utf-8")
+    if page in ("index.html", "results.html"):  # speech-only respellings, before the page's own scripts
+        sv = hashlib.sha1((STATIC / "say_as.js").read_bytes()).hexdigest()[:10]
+        html = html.replace("</head>", f'  <script type="module" src="/static/say_as.js?v={sv}"></script>\n</head>', 1)
     ver = {f.name: hashlib.sha1(f.read_bytes()).hexdigest()[:10]
            for f in STATIC.iterdir() if f.suffix in (".js", ".css")}
     off = ({"talk.js"} if not talk.enabled() else set()) | ({"results.js"} if not results_enabled() else set())
