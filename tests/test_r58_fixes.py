@@ -66,3 +66,22 @@ def test_have_i_answered_everything_is_status(said):
 @pytest.mark.parametrize("said", ["I attended all the questions in the lab.", "Did I miss the bus?"])
 def test_answer_sentences_stay_answers(said):
     assert (parse_intent(said, "answer") or {}).get("intent") is None
+
+
+from app import lobby  # noqa: E402
+
+
+@pytest.mark.parametrize("said,roster,want", [
+    ("देवा", ["Deva", "Kavin", "Arun"], "Deva"),
+    ("मेरा नाम अरुण है", ["Deva", "Kavin", "Arun"], "Arun"),
+    ("मैं कविन हूँ", ["Deva", "Kavin", "Arun"], "Kavin"),
+    ("रोल नंबर 12", ["Asha (12)", "Ravi (13)"], "Asha (12)"),
+])
+def test_a_name_typed_in_hindi_script_matches_the_list(said, roster, want):
+    """Owner's check-in, 12 Dec: Wispr Flow typed the spoken name in Devanagari."""
+    assert lobby.match_roster(said, roster) == want
+
+
+def test_a_hindi_script_name_without_a_list_is_kept_in_latin_letters():
+    assert lobby.clean_said("मेरा नाम देवा है") == "Deva"
+    assert lobby.clean_said("मीना") == "Meena"

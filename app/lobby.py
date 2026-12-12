@@ -46,6 +46,55 @@ def tamil_to_latin(s: str) -> str:
     return "".join(out)
 
 
+# Wispr Flow sometimes guesses a short spoken name is Hindi and types it in Devanagari ("देवा"):
+# read it the same way, as Latin letters (owner's check-in, 12 Dec).
+_DV_CONS = {"क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh",
+            "ञ": "n", "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d",
+            "ध": "dh", "न": "n", "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r",
+            "ल": "l", "ळ": "l", "व": "v", "श": "sh", "ष": "sh", "स": "s", "ह": "h", "ज़": "z", "फ़": "f",
+            "ड़": "r", "ढ़": "rh", "क़": "k", "ख़": "kh", "ग़": "g"}
+_DV_VOWELS = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ऋ": "ri", "ए": "e", "ऐ": "ai",
+              "ओ": "o", "औ": "au", "ऑ": "o"}
+_DV_SIGNS = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "ृ": "ri", "े": "e", "ै": "ai", "ो": "o",
+             "ौ": "au", "ॉ": "o", "्": ""}
+_DV_MARKS = {"ं": "n", "ँ": "n", "ः": "h", "़": ""}
+_DV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_DEVA = re.compile(r"[ऀ-ॿ]")
+
+
+def devanagari_to_latin(s: str) -> str:
+    """'देवा' -> 'Deva', 'मीना' -> 'Meena'. A final inherent 'a' is dropped as Hindi speakers do,
+    except after a long-vowel ending."""
+    s = unicodedata.normalize("NFC", s or "").translate(_DV_DIGITS)
+    for k in ("ज़", "फ़", "ड़", "ढ़", "क़", "ख़", "ग़"):  # nukta forms as one letter
+        s = s.replace(unicodedata.normalize("NFD", k), k)
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        two = s[i:i + 2]
+        cons = _DV_CONS.get(two) if two in _DV_CONS else _DV_CONS.get(c)
+        step = 2 if two in _DV_CONS else 1
+        if cons is not None:
+            nxt = s[i + step] if i + step < len(s) else ""
+            if nxt in _DV_SIGNS:
+                out.append(cons + _DV_SIGNS[nxt])
+                i += step + 1
+                continue
+            end = not nxt or not _DEVA.match(nxt) or nxt in _DV_MARKS and (i + step + 1 >= len(s) or not _DEVA.match(s[i + step + 1]))
+            out.append(cons if end and out else cons + "a")
+        elif c in _DV_VOWELS:
+            out.append(_DV_VOWELS[c])
+        elif c in _DV_MARKS:
+            out.append(_DV_MARKS[c])
+        elif c in _DV_SIGNS:
+            pass
+        else:
+            out.append(c)
+        i += step
+    t = re.sub(r"aa\b", "a", "".join(out))  # names are written "Deva", "Meena", not "Devaa"
+    return re.sub(r"[a-z]+", lambda m: m.group(0)[0].upper() + m.group(0)[1:], t)
+
+
 _FOLD = [("th", "t"), ("dh", "d"), ("sh", "s"), ("ch", "s"), ("zh", "l"), ("ph", "p"), ("bh", "b"),
          ("kh", "k"), ("gh", "g"), ("ks", "s"), ("aa", "a"), ("ee", "i"), ("ii", "i"), ("oo", "u"), ("uu", "u"),
          ("ai", "i"), ("au", "u")]
@@ -55,7 +104,7 @@ _CHARS = str.maketrans({"d": "t", "b": "p", "g": "k", "c": "k", "q": "k", "x": "
 
 def sound_key(s: str) -> str:
     """'Meena', 'meena', 'மீனா' -> 'mina'. Letters only; the spellings that sound alike become one."""
-    t = tamil_to_latin(s).lower()
+    t = tamil_to_latin(devanagari_to_latin(s)).lower()
     t = unicodedata.normalize("NFKD", t)
     t = re.sub(r"[^a-z]", "", t)
     for a, b in _FOLD:
@@ -73,10 +122,17 @@ _LEAD = re.compile(
     r"(?:[\s,:.-]+|$)", re.I)
 _TAIL = re.compile(r"[\s,.!?।]*(?:தான்|ங்க|ங்கள்|please|sir|madam|ma'am|miss)?[\s,.!?।]*$", re.I)
 
+_HI_LEAD = re.compile(r"^\s*(?:(?:नमस्ते|हेलो|हाय)[\s,.।]+)?(?:मेरा\s+नाम|मैं|मेरा\s+रोल\s+नंबर|रोल\s+नंबर)[\s,:.।-]*")
+_HI_TAIL = re.compile(r"[\s,.!?।]*(?:है|हूँ|हूं|हैं)?[\s,.!?।]*$")
+
 
 def clean_said(said: str) -> str:
     """What is left of 'My name is Meena.' / 'என் பெயர் மீனா தான்': the name or the number."""
     t = unicodedata.normalize("NFC", re.sub(r"\s+", " ", said or "")).strip()
+    if _DEVA.search(t):  # Hindi script: "मेरा नाम देवा है" -> "देवा" -> "Deva"
+        t = _HI_LEAD.sub("", t)
+        t = _HI_TAIL.sub("", t).strip(" ,.;:-–'\"।")
+        t = devanagari_to_latin(t)
     for _ in range(2):  # "Hello, I am, my name is Meena"
         t = _LEAD.sub("", t, count=1)
     t = _TAIL.sub("", t).strip(" ,.;:-–'\"")
