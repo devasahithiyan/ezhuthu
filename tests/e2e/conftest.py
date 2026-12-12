@@ -169,7 +169,9 @@ def base(server):
 
 
 def unique(prefix="Asha") -> str:
-    return f"{prefix} {uuid.uuid4().hex[:6]}"
+    # always a letter first: an all-digit suffix ("Asha 763467", about 1 in 16) is read as a roll number since round 57
+    h = uuid.uuid4().hex
+    return f"{prefix} {'abcdef'[int(h[0], 16) % 6]}{h[1:6]}"
 
 
 def api(base_url: str, method: str, path: str, **kw):
