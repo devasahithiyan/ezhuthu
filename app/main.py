@@ -1412,7 +1412,7 @@ def screen_answers(sid: str, x_session_token: str | None = Header(None)):
     cand = []  # (q, n, text, question text)
     for qi, q in enumerate(qs):
         a = s["answers"][qi] if qi < len(s["answers"]) and isinstance(s["answers"][qi], list) else []
-        if q.get("type") in ("long", "blank"):
+        if q.get("type") != "choose":  # every written answer: blanks, short and long (short was missed: owner's exam, 12 Dec)
             qt = q_text(q, lang) + " " + q_text(q, "en" if lang != "en" else "ta")
             cand += [(qi + 1, n + 1, t, qt) for n, t in enumerate(a) if isinstance(t, str) and t.strip()]
     flagged = {i for i, c in enumerate(cand) if looks_like_talk(c[2], lang, c[3])}

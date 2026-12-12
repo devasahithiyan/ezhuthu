@@ -66,3 +66,25 @@ def test_groq_failure_falls_back_to_the_rules(client, monkeypatch):
     assert [f["n"] for f in c.post(f"/api/session/{sid}/screen", headers=h).json()] == [1]
     monkeypatch.setattr(m.engines, "groq_screen", lambda s, lang="ta": {1})  # also flags an odd one
     assert [f["n"] for f in c.post(f"/api/session/{sid}/screen", headers=h).json()] == [1, 2]
+
+
+def test_short_answers_are_screened_too(client):
+    """Owner's exam, 12 Dec: talk in a SHORT answer (Q3, "State Ohm's law") was never checked."""
+    c, _ = client
+    sid, h = setup(c)
+    ans = blank()
+    ans[2] = ["Current is proportional to voltage.", "Have I answered all the questions?"]
+    assert save(c, sid, h, ans, []).status_code == 200
+    assert c.post(f"/api/session/{sid}/screen", headers=h).json() == [{"q": 3, "n": 2, "text": "Have I answered all the questions?"}]
+
+
+def test_groq_flags_reach_short_answers(client, monkeypatch):
+    from app import engines
+    c, _ = client
+    sid, h = setup(c)
+    ans = blank()
+    ans[2] = ["Ohm's law relates current and voltage.", "What is on my screen?"]
+    assert save(c, sid, h, ans, []).status_code == 200
+    monkeypatch.setattr(engines, "groq_enabled", lambda: True)
+    monkeypatch.setattr(engines, "groq_screen", lambda s, lang="ta": {i for i, t in enumerate(s) if t == "What is on my screen?"})
+    assert c.post(f"/api/session/{sid}/screen", headers=h).json() == [{"q": 3, "n": 2, "text": "What is on my screen?"}]
