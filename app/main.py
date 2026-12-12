@@ -2339,6 +2339,21 @@ def load_grades(sid: str) -> dict:
     return out
 
 
+def load_comments(sid: str) -> dict:
+    """The teacher's short comment for each question (same file as the marks; absent in older files)."""
+    p = session_dir(sid) / "grades.json"
+    g = read_json_safe(p) if p.exists() else None
+    raw = g.get("comments") if isinstance(g, dict) and isinstance(g.get("comments"), dict) else {}
+    out = {}
+    for k, v in raw.items():
+        try:
+            if isinstance(v, str) and v.strip():
+                out[int(k)] = v.strip()[:300]
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def grades_damaged(sid: str) -> bool:
     p = session_dir(sid) / "grades.json"
     if not p.exists():
@@ -2375,7 +2390,8 @@ def num(x) -> str:
 
 
 class GradesIn(NoLoneSurrogate):
-    marks: dict[str, StrictFloat | StrictInt | None] = Field(..., max_length=60)
+    marks: dict[str, StrictFloat | StrictInt | None] = Field(default_factory=dict, max_length=60)
+    comments: dict[str, str] = Field(default_factory=dict, max_length=60)
 
 
 @app.post("/api/session/{sid}/grades")
@@ -2397,15 +2413,30 @@ def save_grades(sid: str, body: GradesIn):
         if v is not None and not (0 <= v <= top and (v * 2) == int(v * 2)):
             raise HTTPException(400, f"question {i + 1}: marks must be from 0 to {top}, in halves")
         marks[str(i)] = v
+    comments = {}
+    for k, v in body.comments.items():
+        if not re.fullmatch(r"0|[1-9]\d?", k) or int(k) >= n:
+            raise HTTPException(400, f"no question {k}")
+        if len(v) > 300:
+            raise HTTPException(400, f"question {int(k) + 1}: the comment is too long (300 letters at most)")
+        comments[str(int(k))] = " ".join(v.split())
     if grades_damaged(sid):
         raise HTTPException(409, "this answer paper's marks file is damaged; ask the teacher")  # never written over
     with LOCK:
         old = {str(k): v for k, v in load_grades(sid).items()}
         old.update(marks)
         old = {k: v for k, v in old.items() if v is not None}
-        write_json(session_dir(sid) / "grades.json", {"marks": old, "updated": time.time()})
+        oldc = {str(k): v for k, v in load_comments(sid).items()}
+        oldc.update(comments)
+        oldc = {k: v for k, v in oldc.items() if v}
+        out = {"marks": old, "updated": time.time()}
+        if oldc:
+            out["comments"] = oldc
+        write_json(session_dir(sid) / "grades.json", out)
     fm = final_marks(sid, paper_, s["answers"], load_setup(sid).get("lang", "ta"))
-    return {"total": fm["total"], "out_of": fm["out_of"], "to_mark": fm["to_mark"]}
+    return {"total": fm["total"], "out_of": fm["out_of"], "to_mark": fm["to_mark"],
+            "marked": len(fm["per"]) - fm["to_mark"], "count": len(fm["per"]),
+            "per": {str(i): v[0] for i, v in fm["per"].items()}}
 
 
 class SuggestIn(NoLoneSurrogate):
@@ -2809,7 +2840,7 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
     return {"s": s, "title": title, "marking": marking, "head": head, "audit": audit, "rows": rows}
 
 
-def _id_box(cfg: dict, s: dict, lang: str) -> str:
+def _id_box(cfg: dict, s: dict, lang: str, total: str | None = None) -> str:
     """The box at the top of an answer paper, as on a school answer booklet: name and roll number (a
     line to write on when there is none), the class and the date (round 57)."""
     e = html.escape
@@ -2824,6 +2855,7 @@ def _id_box(cfg: dict, s: dict, lang: str) -> str:
             + cell("Roll number" if en else "பதிவு எண்", roll, " id-roll")
             + (cell("Class" if en else "வகுப்பு", cls) if cls else "")
             + cell("Date" if en else "தேதி", when)
+            + (cell("Total" if en else "மொத்தம்", total, " id-total") if total is not None else "")
             + "</div>")
 
 
@@ -2946,10 +2978,125 @@ def _queue_to_mark(cfg: dict) -> list:
     return _exam_peers(cfg)[0]
 
 
+def _plain_answer(q: dict, ans: list, lang: str) -> str:
+    """What the student answered, as plain text: a word for a blank, "(B) base" for a choice, the sentences."""
+    qtext = q_text(q, lang)
+    kind = q.get("type", "short")
+    if not ans:
+        return ""
+    if kind == "blank":
+        return blank_fill_text(" ".join(ans), qtext) or " ".join(ans)
+    if kind == "choose":
+        opts, alt = option_texts(q, lang)
+        k = resolve_choice_any(" ".join(ans), opts, alt)
+        return f"({option_letter(k, lang)}) {opts[k]}" if k is not None else " ".join(ans)
+    return " ".join(ans)
+
+
+def _peer_cfgs(cfg: dict) -> list:
+    """Every submitted paper of the same exam (same class exam, or the same paper on the same day), by
+    student name: the order of the Previous / Next student links."""
+    out = []
+    for d, c in _setups():
+        if c["id"] != cfg["id"]:
+            if cfg.get("sitting"):
+                if c.get("sitting") != cfg["sitting"]:
+                    continue
+            elif c.get("sitting") or c.get("paper_id") != cfg.get("paper_id") or c.get("mode") != cfg.get("mode") or _day(c) != _day(cfg):
+                continue
+        s = read_json_safe(d / "session.json") if (d / "session.json").exists() else None
+        if c["id"] == cfg["id"] or (isinstance(s, dict) and s.get("finished")):
+            out.append(c)
+    out.sort(key=lambda c: ((c.get("student") or "").casefold(), c.get("created", 0)))
+    return out
+
+
+def _marking_rows(sid: str, parts: dict, qs: str) -> tuple:
+    """The question cards of the answer paper on screen: the question, the answer as written, and (once the
+    paper is submitted) the marks box with Full / Zero, a comment and a suggested mark. One source of truth
+    for every mark shown: final_marks(). Returns (rows, final_marks or None, any_heard)."""
+    s = parts["s"]
+    paper_ = exam_paper(sid)
+    cfg = load_setup(sid)
+    lang = cfg.get("lang", "ta")
+    e = html.escape
+    utts = load_utterances(sid)
+    try:
+        _, sources, uids = replay(s["events"], len(paper_["questions"]), utts, with_uids=True)
+    except ReplayError:
+        sources, uids = {}, {}
+    adir = session_dir(sid) / "audio"
+    marking = parts["marking"]
+    show = marks_visible(sid)
+    fm = final_marks(sid, paper_, s["answers"], lang) if marking else None
+    given = load_grades(sid) if marking else {}
+    comments = load_comments(sid) if marking else {}
+    rows, any_heard = [], False
+    secs = paper_.get("sections") or [{"id": None, "title_ta": "", "title_en": ""}]
+    for sec in secs:
+        qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]
+        if not qlist:
+            continue
+        if sec.get("title_ta") or sec.get("title_en"):
+            rows.append(f'<h2 class="qp-sec">{e(sec.get("title_en" if lang == "en" else "title_ta", ""))}</h2>')
+        for i, q in qlist:
+            ans = s["answers"][i]
+            kind = q.get("type", "short")
+            top = q.get("marks", 0)
+            qtext = re.sub(r"_{3,}", "______", q_text(q, lang))
+            plain = _plain_answer(q, ans, lang)
+            opts_html = ""
+            if kind == "choose":
+                opts, alt = option_texts(q, lang)
+                k = resolve_choice_any(" ".join(ans), opts, alt) if ans else None
+                opts_html = '<ul class="mk-opts">' + "".join(
+                    f'<li class="{"chosen" if k == j else ""}">({option_letter(j, lang)}) {e(o)}</li>' for j, o in enumerate(opts)) + "</ul>"
+            if plain:
+                a_html = f'<p class="mk-ans hw">{e(plain)}</p>' if kind != "long" and kind != "short" else (
+                    "".join(f'<p class="mk-ans hw">{e(t)}</p>' for t in ans))
+            else:
+                a_html = '<p class="noans">No answer</p>'
+            heard_ = _as_heard(uids.get(i, []), utts, lang, kind) if kind != "choose" else ""
+            if heard_:
+                a_html += heard_
+                any_heard = True
+            plays = ""
+            for j in range(len(ans)):
+                srcs = sources.get(i, [])
+                src = srcs[j] if j < len(srcs) else None
+                if src and AUDIO_NAME.fullmatch(src) and (adir / src).exists():
+                    label = f"Recording: question {i + 1}" if kind in ("blank", "choose") else f"Recording: question {i + 1}, sentence {j + 1}"
+                    plays += f'<audio controls preload="none" aria-label="{label}" src="/api/session/{e(sid)}/audio/{e(src)}{e(qs)}"></audio>'
+            give = ""
+            if marking:
+                prov = fm["per"][i]
+                v = given.get(i) if given.get(i) is not None else (prov[0] if prov[0] is not None and prov[1] != "to mark" else None)
+                src_note = ('<span class="mk-src" title="Filled in by the app: change it if you disagree">app mark</span>'
+                            if i not in given and prov[1] == "provisional" and show else "")
+                c = comments.get(i, "")
+                give = (f'<div class="mk-give"><label class="give" lang="en">Marks <input type="number" class="give-in" data-q="{i}" min="0" '
+                        f'max="{top}" step="0.5" inputmode="decimal" value="{num(v)}" '
+                        f'aria-label="Marks for question {i + 1}, out of {top}"> <span class="give-of">/ {top}</span></label>'
+                        f'<button type="button" class="q-set" data-q="{i}" data-v="{top}" aria-label="Full marks for question {i + 1}">Full marks</button>'
+                        f'<button type="button" class="q-set" data-q="{i}" data-v="0" aria-label="Zero for question {i + 1}">Zero</button>{src_note}')
+                if show and kind in ("short", "long") and ans:
+                    give += (f'<span class="suggest no-print" lang="en"><button type="button" class="suggest-btn" data-q="{i}" '
+                             f'aria-label="Suggest a mark for question {i + 1}">Suggest a mark</button>'
+                             f'<span class="suggest-out" id="suggest-{i}" role="status"></span></span>')
+                give += (f'</div><details class="cmt" lang="en"{" open" if c else ""}><summary>{"Comment" if c else "Add a comment"}</summary>'
+                         f'<input type="text" class="cmt-in" data-q="{i}" maxlength="300" value="{e(c)}" '
+                         f'aria-label="Comment for question {i + 1} (optional)" placeholder="A short note for the student (optional)"></details>')
+            rows.append(f'<article class="qp-item" id="q{i}"><div class="mk-q"><span class="qp-n" role="heading" aria-level="2" '
+                        f'aria-label="{"Question" if lang == "en" else "கேள்வி"} {i + 1}">{i + 1}.</span>'
+                        f'<p class="mk-text">{e(qtext)}</p><span class="qp-m">({top})</span></div>'
+                        f'<div class="mk-a">{opts_html}{a_html}<div class="qp-audio">{plays}</div></div>{give}</article>')
+    return rows, fm, any_heard
+
+
 @app.get("/sheet/{sid}", response_class=HTMLResponse)
 def sheet(sid: str, k: str | None = Query(None)):
-    """Read-only answer sheet for a teacher or invigilator, with the microphone audio recorded
-    behind each sentence."""
+    """The answer paper for the teacher: each answer with a marks box, the running total, and the
+    technical records tucked away under "Details"."""
     reader_ok(sid, k)
     qs = access_qs(k, None)
     parts = _sheet_parts(sid, False, qs)
@@ -2957,22 +3104,44 @@ def sheet(sid: str, k: str | None = Query(None)):
     cfg = load_setup(sid)
     lang = cfg.get("lang", "ta")
     e = html.escape
-    nextline = ""
+    rows, fm, _heard = _marking_rows(sid, parts, qs)
+    peers = _peer_cfgs(cfg)
+    ids = [c["id"] for c in peers]
+    at = ids.index(sid) if sid in ids else -1
+    nav = ""
+    if at >= 0 and len(peers) > 1:
+        pv, nx = peers[at - 1] if at > 0 else None, peers[at + 1] if at + 1 < len(peers) else None
+        nav = ('<span class="gb-nav">'
+               + (f'<a class="leave nav-prev" href="/sheet/{e(pv["id"])}{e(qs)}" aria-label="Previous student: {e(pv.get("student") or "No name")}">← Previous</a>' if pv else "")
+               + f'<span class="gb-pos">Student {at + 1} of {len(peers)}</span>'
+               + (f'<a class="leave nav-next" href="/sheet/{e(nx["id"])}{e(qs)}" aria-label="Next student: {e(nx.get("student") or "No name")}">Next →</a>' if nx else "")
+               + "</span>")
+    foot = ""
     if marking:  # the teacher goes from paper to paper without going back to the list
-        todo, peers, waiting = _exam_peers(cfg)
+        todo, npeers, waiting = _exam_peers(cfg)
         sit = cfg.get("sitting")
         if todo:
             nm = todo[0]
-            nextline = (f'<p class="next-line"><a class="next-mark" href="/sheet/{e(nm["id"])}{e(qs)}">'
-                        f'Next paper to mark: {e(nm.get("student") or "No name")} →</a>'
-                        + (f' <span>({len(todo) - 1} more in this exam)</span>' if len(todo) > 1 else "") + "</p>")
-        elif peers:
-            nextline = ('<p class="next-line"><span>Every other paper in this exam is marked.</span>' if not waiting else
-                        f'<p class="next-line"><span>Every submitted paper in this exam is marked. '
-                        f'{_plural(waiting, "paper is", "papers are")} not submitted yet.</span>')
+            foot = (f'<p class="next-line"><a class="next-mark" href="/sheet/{e(nm["id"])}{e(qs)}">'
+                    f'Next paper to mark: {e(nm.get("student") or "No name")} →</a>'
+                    + (f' <span>({len(todo) - 1} more in this exam)</span>' if len(todo) > 1 else "") + "</p>")
+        elif npeers:
+            foot = ('<p class="next-line"><span>Every other paper in this exam is marked.</span>' if not waiting else
+                    f'<p class="next-line"><span>Every submitted paper in this exam is marked. '
+                    f'{_plural(waiting, "paper is", "papers are")} not submitted yet.</span>')
             if sit:
-                nextline += f' <a href="/print/marks?sitting={e(sit)}">Print the mark list</a>'
-            nextline += "</p>"
+                foot += f' <a class="leave" href="/print/marks?sitting={e(sit)}">Print the mark list</a>'
+            foot += "</p>"
+    bar = ""
+    if marking:
+        left = f"({fm['to_mark']} answer{'' if fm['to_mark'] == 1 else 's'} still to mark)" if fm["to_mark"] else "(all marked)"
+        done = len(fm["per"]) - fm["to_mark"]
+        bar = (f'<div class="give-bar no-print" lang="en"><p class="gb-total">Total <b id="give-total">{num(fm["total"])} / {fm["out_of"]}</b> '
+               f'<span id="give-left">{left}</span></p>'
+               f'<p class="gb-prog"><span id="give-done">{done}</span> of {len(fm["per"])} questions marked</p>'
+               f'<span id="give-msg" role="status">All changes saved</span>{nav}</div>')
+    else:
+        bar = '<div class="give-bar no-print" lang="en"><p class="gb-prog">Still being written: marks can be given once it is submitted.</p>' + nav + '</div>'
     data = _read_data(sid, qs)
     blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     has_rec = any(it["audio"] for it in data["items"])
@@ -2981,20 +3150,31 @@ def sheet(sid: str, k: str | None = Query(None)):
     rv = hashlib.sha1((STATIC / "sheet_read.js").read_bytes()).hexdigest()[:10]
     talk_html = _talk_section(sid, cfg) if cfg.get("talk") else ""
     results_html = RESULTS_PANEL.replace("__SID__", e(sid)) if marking and results_enabled() else ""
+    extra = []
+    if s.get("minutes"):
+        extra.append(f"{s['minutes']} min allowed")
+    if s.get("auto_submitted"):
+        extra.append("auto-submitted when time ran out")
+    answered = sum(1 for a in s["answers"] if a)
+    meta = (f'<p class="mk-meta" lang="en">{answered}/{len(s["answers"])} answered · {e(s.get("mode", "practice").title())} mode · '
+            f'started {fmt_time(s.get("started_server"))}{"".join(" · " + x for x in extra)} · written by voice, without a scribe</p>')
+    details = (f'<details class="sheet-details" lang="en"><summary>Details</summary>{meta}{parts["audit"]}{talk_html}</details>')
     return f"""<!doctype html><html lang="{e(lang)}"><head>{SHEET_HEAD.format(title="Answer paper · " + e(s.get('student') or sid))}</head><body class="sheet">
-<header class="no-print-head" lang="en"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
-<a class="dl-sheet" href="/print/answer-paper/{e(sid)}?download=1">Download answer sheet (PDF)</a>
-<button type="button" id="read-aloud">Read this paper aloud</button>
-<a href="/teacher#results">← Back to answer papers</a></p>
+<header class="no-print-head" lang="en"><p class="tools"><a class="back" href="/teacher#results">← Back to answer papers</a>
+<span class="tools-r"><button type="button" id="read-aloud">Read aloud</button>
+<a class="dl-sheet" href="/print/answer-paper/{e(sid)}?download=1">Download PDF</a></span></p>
 <div id="read-bar" class="read-bar" hidden>
 <button type="button" id="read-next">Next question</button>
 {voice_l}
 <span id="read-at"></span>
-</div>{nextline}</header>
-<main class="qpaper sheet-paper">
-{parts["head"]}
-{parts["audit"]}
-{''.join(parts["rows"])}{talk_html}</main>
+</div></header>
+{bar}
+<main class="qpaper sheet-paper" id="mk-paper">
+<header class="qp-head"><h1 class="qp-title">{e(parts["title"])}</h1>
+{_id_box(cfg, s, lang)}</header>
+{''.join(rows)}
+{foot}
+{details}</main>
 {MARKING_JS.replace("__SID__", e(sid)) if marking else ""}{results_html}
 <script type="application/json" id="read-data">{blob}</script>
 <script type="module" src="/static/sheet_read.js?v={rv}"></script></body></html>"""
@@ -3026,17 +3206,16 @@ def _talk_section(sid: str, cfg: dict) -> str:
             f'<ol class="talk-list">{"".join(items)}</ol></section>')
 
 
-RESULTS_PANEL = """<section class="results-bar no-print" aria-labelledby="res-h">
-<h2 id="res-h">Spoken results for the student</h2>
-<p class="help">When every answer is marked, release the results. The student types the results code at <b>/results</b>
-and hears the total, your note and each answer with its mark, read aloud in the exam's language.</p>
+RESULTS_PANEL = """<details class="results-bar no-print" id="res-panel">
+<summary id="res-h">Tell the student the result (spoken)</summary>
+<p class="help">Once every answer is marked, release the result. The student types the results code at <b>/results</b> and hears it.</p>
 <label for="res-note">Your note to the student (read aloud after the total)</label>
 <textarea id="res-note" maxlength="1000" rows="3"></textarea>
 <p class="res-actions"><button type="button" id="res-save">Save the note</button>
 <button type="button" id="res-release" class="primary">Release the results</button>
 <button type="button" id="res-withdraw" hidden>Take the results back</button></p>
 <p id="res-msg" role="status"></p>
-</section>
+</details>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -3044,6 +3223,7 @@ and hears the total, your note and each answer with its mark, read aloud in the 
   function show(st) {
     if (document.activeElement !== $("res-note")) $("res-note").value = st.note || "";
     $("res-withdraw").hidden = !st.released;
+    if (st.released) $("res-panel").open = true;
     $("res-release").textContent = st.released ? "Release again with this note" : "Release the results";
     $("res-msg").textContent = !st.ready ? "The audit check did not pass, so results cannot go to the student."
       : st.released ? `Released. Results code: ${st.code}. The student opens /results on any laptop and types it.`
@@ -3070,7 +3250,7 @@ and hears the total, your note and each answer with its mark, read aloud in the 
 
 def _print_page(title: str, body: str, back: str = "/teacher#results", back_text: str = "← Back to answer papers") -> str:
     e = html.escape
-    return f"""<!doctype html><html lang="en"><head>{SHEET_HEAD.format(title=e(title))}</head><body class="sheet">
+    return f"""<!doctype html><html lang="en"><head>{CLEAN_HEAD.format(title=e(title))}</head><body class="sheet clean">
 <header class="no-print-head"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
 <a href="{e(back)}">{e(back_text)}</a></p></header>
 {body}</body></html>"""
@@ -3115,6 +3295,61 @@ def _sheet_file_name(cfg: dict, title: str) -> str:
     return out[:150]
 
 
+def _clean_paper(sid: str) -> dict:
+    """An answer sheet as it is handed in: the heading, then each question with its marks in brackets, the
+    student's answer as plain text and the marks given. Nothing about how the exam was kept or checked."""
+    reader_ok(sid, None)
+    with LOCK:
+        finalize_if_over(load_setup(sid))
+    s = load_saved(sid)
+    paper_ = exam_paper(sid)
+    cfg = load_setup(sid)
+    lang = cfg.get("lang", "ta")
+    en = lang == "en"
+    e = html.escape
+    marking = bool(s.get("finished")) and marks_visible(sid)
+    fm = final_marks(sid, paper_, s["answers"], lang) if marking else None
+    secs = paper_.get("sections") or [{"id": None, "title_ta": "", "title_en": ""}]
+    rows = []
+    for sec in secs:
+        qlist = [(i, q) for i, q in enumerate(paper_["questions"]) if q.get("section") == sec["id"]]
+        if not qlist:
+            continue
+        if sec.get("title_ta") or sec.get("title_en"):
+            rows.append(f'<h2 class="cp-sec">{e(sec.get("title_en" if en else "title_ta", ""))}</h2>')
+        for i, q in qlist:
+            top = q.get("marks", 0)
+            plain = _plain_answer(q, s["answers"][i], lang)
+            opts_line = ""
+            if q.get("type") == "choose":
+                opts, _alt = option_texts(q, lang)
+                opts_line = '<p class="cp-opts">' + "&emsp;".join(f"({option_letter(j, lang)}) {e(o)}" for j, o in enumerate(opts)) + "</p>"
+            if plain and q.get("type", "short") in ("short", "long"):
+                body = "".join(f'<p class="cp-ans">{e(t)}</p>' for t in s["answers"][i])
+            else:
+                body = opts_line + (f'<p class="cp-ans">{"Answer" if en else "விடை"}: {e(plain)}</p>' if plain and q.get("type") == "choose" else
+                       f'<p class="cp-ans">{e(plain)}</p>' if plain else f'<p class="cp-ans cp-none">{"No answer" if en else "விடை இல்லை"}</p>')
+            got = ""
+            if fm and fm["per"][i][0] is not None:
+                got = f'<p class="cp-got">{"Marks" if en else "மதிப்பெண்"}: {num(fm["per"][i][0])} / {top}</p>'
+            qtext = re.sub(r"_{3,}", "______", q_text(q, lang))
+            rows.append(f'<article class="cp-q"><p class="cp-qt"><span class="cp-n">{i + 1}.</span> <span class="cp-t">{e(qtext)}</span> '
+                        f'<span class="cp-m">[{top}]</span></p>{body}{got}</article>')
+    title = (paper_.get("title_en") or paper_["title"]) if en else paper_["title"]
+    out_of = sum(q.get("marks", 0) for q in paper_["questions"])
+    given_any = bool(fm) and any(v[0] is not None for v in fm["per"].values())
+    total = f'{num(fm["total"])} / {fm["out_of"]}' if given_any else f"___ / {out_of}"
+    head = (f'<header class="cp-head"><p class="cp-school">{"Answer sheet" if en else "விடைத்தாள்"}</p>'
+            f'<h1 class="cp-title">{e(title)}</h1>{_id_box(cfg, s, lang, total)}</header>')
+    return {"title": title, "html": f'<main class="qpaper sheet-paper">{head}\n{"".join(rows)}</main>'}
+
+
+CLEAN_HEAD = """<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/sheet.css">"""
+
+
 @app.get("/print/answer-paper/{sid}", response_class=HTMLResponse)
 def print_answer_paper(sid: str, download: int = Query(0, ge=0, le=1)):
     """One student's answer sheet on its own, for printing or saving as a PDF (round 57). The page's
@@ -3123,20 +3358,17 @@ def print_answer_paper(sid: str, download: int = Query(0, ge=0, le=1)):
         raise HTTPException(404, "no such answer paper")
     if not (session_dir(sid) / "session.json").exists():
         raise HTTPException(404, "this student has not started the exam yet, so there is no answer sheet")
-    part = _sheet_parts(sid, printing=True)
+    part = _clean_paper(sid)
     cfg = load_setup(sid)
     lang = cfg.get("lang", "ta")
     e = html.escape
     fname = _sheet_file_name(cfg, part["title"])
-    note = ('<p class="dl-note">In the print window, choose <b>Save as PDF</b> as the destination (on a Mac:'
-            ' PDF, then Save as PDF), then Save. The file is named for the student.</p>')
+    note = ('<p class="dl-note">Choose <b>Save as PDF</b> as the destination in the print window, then Save.</p>')
     auto = ('<script>addEventListener("load", () => setTimeout(() => print(), 400));</script>' if download else "")
-    return f"""<!doctype html><html lang="{e(lang)}"><head>{SHEET_HEAD.format(title=e(fname))}</head><body class="sheet">
+    return f"""<!doctype html><html lang="{e(lang)}"><head>{CLEAN_HEAD.format(title=e(fname))}</head><body class="sheet clean">
 <header class="no-print-head" lang="en"><p class="tools"><button onclick="window.print()">Print / Save as PDF</button>
-<a href="/sheet/{e(sid)}">Open the answer paper</a> <a href="/teacher#results">← Back to answer papers</a></p>{note}</header>
-<main class="qpaper sheet-paper">{part["head"]}
-{part["audit"]}
-{"".join(part["rows"])}</main>{auto}</body></html>"""
+<a href="/sheet/{e(sid)}">Back to the answer paper</a></p>{note}</header>
+{part["html"]}{auto}</body></html>"""
 
 
 @app.get("/print/answer-papers", response_class=HTMLResponse)
@@ -3157,10 +3389,10 @@ def print_answer_papers(sitting: str = Query("", max_length=12), paper_id: str =
     papers_ = []
     for cfg, _s, _p, _fm in rows:
         try:
-            part = _sheet_parts(cfg["id"], printing=True)
+            part = _clean_paper(cfg["id"])
         except HTTPException:
             continue
-        papers_.append(f'<main class="qpaper sheet-paper">{part["head"]}\n{part["audit"]}\n{"".join(part["rows"])}</main>')
+        papers_.append(part["html"])
     if not papers_:
         papers_ = ['<main class="qpaper sheet-paper"><p>No answer paper has been submitted yet.</p></main>']
     body = cover + '\n<div class="page-break"></div>\n'.join(papers_)
@@ -3207,68 +3439,90 @@ def print_marks(sitting: str = Query("", max_length=12), paper_id: str = Query("
     return _print_page("Marks" + (f" · {first['class_name']}" if first and first.get("class_name") else ""), body)
 
 
-MARKING_JS = """<div class="give-bar no-print"><span id="give-msg" role="status">Type the marks for each answer; each one is saved when you leave the box.
-Press Enter to go to the next answer. An empty box keeps the app's mark for blanks and choices.</span></div>
-<script>
+MARKING_JS = """<script>
 (() => {
   const msg = document.getElementById("give-msg");
   const boxes = [...document.querySelectorAll(".give-in")];
-  const saved = new Map(boxes.map((b) => [b, b.value.trim()]));  // what the server has for each box
+  const notes = [...document.querySelectorAll(".cmt-in")];
+  const all = [...boxes, ...notes];
+  const saved = new Map(all.map((b) => [b, b.value.trim()]));  // what the server has for each box
   const flight = new Map();                                       // a save under way (Enter and "change" both fire)
-  async function send(inp, v) {
-    const top = Number(inp.max);
-    if (v !== "" && !(Number(v) >= 0 && Number(v) <= top && Number(v) * 2 === Math.round(Number(v) * 2))) {
-      msg.textContent = `Question ${Number(inp.dataset.q) + 1}: marks must be from 0 to ${top} (halves allowed).`;
-      inp.focus();
+  const isNote = (b) => b.classList.contains("cmt-in");
+  const bad = (inp, v) => v !== "" && !(Number(v) >= 0 && Number(v) <= Number(inp.max) && Number(v) * 2 === Math.round(Number(v) * 2));
+  async function send(inp, v, quiet) {
+    const q = Number(inp.dataset.q), n = q + 1;
+    if (!isNote(inp) && bad(inp, v)) {
+      msg.textContent = `Question ${n}: marks must be from 0 to ${inp.max} (halves allowed). Not saved yet.`;
+      if (!quiet) inp.focus();
       return false;
     }
+    msg.textContent = "Saving…";
     let r, d;
     try {
       r = await fetch("/api/session/__SID__/grades", {method: "POST", credentials: "same-origin", keepalive: true,
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({marks: {[inp.dataset.q]: v === "" ? null : Number(v)}})});
+        body: JSON.stringify(isNote(inp) ? {comments: {[q]: v}} : {marks: {[q]: v === "" ? null : Number(v)}})});
       d = await r.json().catch(() => ({}));
     } catch (_) {
-      msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: no connection to the teacher computer. The mark is still in the box; change it again to retry.`;
+      msg.textContent = `Question ${n} NOT saved: no connection to the teacher computer. It is still in the box; change it again to retry.`;
       return false;
     }
     if (!r.ok) {
-      msg.textContent = `Question ${Number(inp.dataset.q) + 1} NOT saved: ` + (typeof d.detail === "string" ? d.detail : `error ${r.status}`);
+      msg.textContent = `Question ${n} NOT saved: ` + (typeof d.detail === "string" ? d.detail : `error ${r.status}`);
       return false;
     }
     saved.set(inp, v);
     document.getElementById("give-total").textContent = `${d.total} / ${d.out_of}`;
     document.getElementById("give-left").textContent = d.to_mark ? `(${d.to_mark} answer${d.to_mark === 1 ? "" : "s"} still to mark)` : "(all marked)";
-    msg.textContent = `Saved question ${Number(inp.dataset.q) + 1}. Total ${d.total} / ${d.out_of}` +
-      (d.to_mark ? `, ${d.to_mark} still to mark.` : ", all marked.");
+    document.getElementById("give-done").textContent = d.marked;
+    if (!isNote(inp) && v === "" && d.per && d.per[q] != null) {  // an emptied box shows the app's mark again
+      inp.value = String(d.per[q]);
+      saved.set(inp, inp.value);
+    }
+    msg.textContent = isNote(inp) ? `Saved the comment for question ${n}.` :
+      `Saved question ${n}. Total ${d.total} / ${d.out_of}` + (d.to_mark ? `, ${d.to_mark} still to mark.` : ", all marked.");
     return true;
   }
-  function save(inp) {
+  function save(inp, quiet) {
     const v = inp.value.trim();
     const f = flight.get(inp);
     if (f && f.v === v) return f.p;
     if (saved.get(inp) === v) return Promise.resolve(true);
-    const p = send(inp, v).finally(() => flight.delete(inp));
+    const p = send(inp, v, quiet).finally(() => flight.delete(inp));
     flight.set(inp, {v, p});
     return p;
   }
+  const timers = new Map();
+  all.forEach((inp) => {
+    inp.addEventListener("change", () => { clearTimeout(timers.get(inp)); save(inp); });
+    inp.addEventListener("input", () => {  // autosave a moment after the typing stops
+      clearTimeout(timers.get(inp));
+      if (inp.value.trim() !== saved.get(inp)) msg.textContent = "Not saved yet…";
+      timers.set(inp, setTimeout(() => save(inp, true), 900));
+    });
+  });
+  for (const b of document.querySelectorAll(".q-set")) b.addEventListener("click", async () => {
+    const inp = boxes.find((x) => x.dataset.q === b.dataset.q);
+    inp.value = b.dataset.v;
+    await save(inp);
+  });
   boxes.forEach((inp, i) => {
-    inp.addEventListener("change", () => save(inp));
     inp.addEventListener("keydown", async (ev) => {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
+      clearTimeout(timers.get(inp));
       if (!(await save(inp))) return;  // a mark that was not saved keeps the cursor where it is
       const next = boxes[i + 1] || document.querySelector(".next-mark");
       if (next) next.focus();
     });
   });
-  // leaving at once (Back, Next paper) waits for the save; a mark that did not save keeps the teacher here
-  for (const a of document.querySelectorAll(".no-print-head a")) a.addEventListener("click", async (ev) => {
+  // leaving at once (Back, Next student) waits for the save; a mark that did not save keeps the teacher here
+  for (const a of document.querySelectorAll(".no-print-head a, a.leave, a.next-mark")) a.addEventListener("click", async (ev) => {
     if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-    const todo = boxes.filter((b) => b.value.trim() !== saved.get(b) || flight.has(b));
+    const todo = all.filter((b) => b.value.trim() !== saved.get(b) || flight.has(b));
     if (!todo.length) return;
     ev.preventDefault();
-    const oks = await Promise.all(todo.map(save));
+    const oks = await Promise.all(todo.map((b) => save(b)));
     if (oks.every(Boolean)) location.href = a.href;
   });
   // "Suggest a mark": key points found (no AI), and with a key a model's mark and reason; never saved by itself
@@ -3313,7 +3567,7 @@ Press Enter to go to the next answer. An empty box keeps the app's mark for blan
     btn.disabled = false;
   });
   window.addEventListener("beforeunload", (ev) => {
-    if (boxes.some((b) => b.value.trim() !== saved.get(b) && !flight.has(b))) { ev.preventDefault(); ev.returnValue = ""; }
+    if (all.some((b) => b.value.trim() !== saved.get(b) && !flight.has(b))) { ev.preventDefault(); ev.returnValue = ""; }
   });
 })();
 </script>"""

@@ -52,5 +52,5 @@ def test_english_fallback_script(new_page, base):
     page.wait_for_function("(id) => [...document.querySelectorAll('iframe')].some(f => f.contentWindow.location.pathname.includes('/sheet/' + id))",
                            arg=demo["id"], timeout=15_000)
     teacher = next(f for f in page.frames if f"/sheet/{demo['id']}" in f.url)
-    teacher.wait_for_selector("text=Answers verified", timeout=15_000)
+    teacher.wait_for_selector("text=Answers verified", state="attached", timeout=15_000)  # under Details since round 59
     assert page.errors == []

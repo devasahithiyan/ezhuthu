@@ -77,7 +77,7 @@ def test_tamil_paper_reads_in_tamil(client):
     assert lines(d, 1)[0] == "கேள்வி 1."
     assert lines(d, 2)[-1] == "விடை இல்லை."
     assert lines(d, len(d["items"]) - 1) == ["விடைத்தாள் முடிந்தது."]
-    assert '<p class="en" lang="en">' in html
+    assert 'class="en"' not in html  # one language on the paper
     assert 'role="heading" aria-level="2" aria-label="கேள்வி 1"' in html
 
 
@@ -87,7 +87,7 @@ def test_english_paper_headings_and_language_tags(client):
     finish(c, sid, h, {})
     html = page(c, sid, h)
     assert 'role="heading" aria-level="2" aria-label="Question 1"' in html
-    assert '<p class="en" lang="ta">' in html
+    assert 'class="en"' not in html
     assert '<header class="no-print-head" lang="en">' in html
 
 

@@ -251,3 +251,19 @@ def begin(page, practice="no"):
     ta = page.evaluate("window.__ezhuthu.state().lang") == "ta"
     wait_heard(page, "கேள்வி 1" if ta else "Question 1")
     settle(page)
+
+
+def open_more(page, name):
+    """Open the "More" menu on a student's row of the answer papers list (Pause, Open again, New code and
+    Delete live there since round 59). Returns the page so the next step can click the item."""
+    summary = page.locator(f'summary[aria-label="More actions for {name}"]')
+    summary.wait_for(state="visible")
+    if not summary.evaluate("s => s.parentElement.open"):
+        summary.click()
+    return page
+
+
+def open_sit_menu(page):
+    """Open the "Class exam actions" menu of the answer papers page unless it is open already."""
+    if not page.locator("#sit-more").evaluate("d => d.open"):
+        page.click("#sit-more > summary")

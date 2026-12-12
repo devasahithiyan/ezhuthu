@@ -926,6 +926,20 @@ function rowStatus(r) {
   if (r.to_mark) return [`${r.to_mark} answer${r.to_mark === 1 ? "" : "s"} to mark`, "mark"];
   return ["Marked", "done"];
 }
+// a "More" menu: a button that opens a short list of the rarely needed actions (native <details>: keyboard and screen readers work)
+function moreMenu(id, who, items) {
+  return el("details", { class: "more-menu", "data-id": id },
+    el("summary", { class: "btn small", "aria-label": `More actions for ${who}` }, "More"),
+    el("div", { class: "menu" }, ...items));
+}
+document.addEventListener("click", (e) => {  // a click elsewhere closes an open menu (the focus stays on its item while a dialog is open)
+  for (const m of $$("details.more-menu[open]")) if (!m.contains(e.target)) m.open = false;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const m = document.querySelector("details.more-menu[open]");
+  if (m && !document.querySelector("dialog[open]")) { m.open = false; m.querySelector("summary").focus(); }
+});
 let loadSeq = 0;
 let lastOkAt = 0, staleSaid = false;
 const STALE_BOXES = () => [$("updated"), $("live"), document.querySelector("#view-results .table-wrap")];
@@ -933,7 +947,7 @@ function listStale(e) {
   const msg = e && e.message ? e.message : "Ezhuthu is not answering.";
   $("updated").textContent = lastOkAt ? `Not updated since ${fmtT.format(new Date(lastOkAt))}. ${msg}` : `Not loaded. ${msg}`;
   for (const x of STALE_BOXES()) x.classList.add("stale");
-  if (!lastOkAt) $("rows").replaceChildren(el("tr", {}, el("td", { colSpan: 6, class: "empty" }, `Could not load the answer papers. ${msg}`)));
+  if (!lastOkAt) $("rows").replaceChildren(el("tr", {}, el("td", { colSpan: 5, class: "empty" }, `Could not load the answer papers. ${msg}`)));
   if (!staleSaid) { staleSaid = true; toast("The answer papers list is not up to date. " + msg, true); }
 }
 function listFresh() {
@@ -980,11 +994,12 @@ async function loadSessions() {
   document.querySelector("#view-results .table-wrap").hidden = live;
   if (live) { drawLive(rows, sit, q, f); return; }
   const keep = tb.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+  const openMenu = (tb.querySelector("details.more-menu[open]") || {}).dataset?.id;  // a menu the teacher has open stays open
   tb.innerHTML = "";
   if (!rows.length) {
     const msg = q ? `No answer papers for “${q}”.` : sit && f === "all" ? "No answer papers in this class exam." : f === "mark" ? "Nothing to mark. Well done!" : f === "writing" ? "Nobody is writing right now."
       : "No answer papers yet. They appear here as soon as a student starts an exam.";
-    tb.append(el("tr", {}, el("td", { colSpan: 6, class: "empty" }, msg)));
+    tb.append(el("tr", {}, el("td", { colSpan: 5, class: "empty" }, msg)));
     return;
   }
   const byId = Object.fromEntries(papers.map((p) => [p.id, p]));
@@ -999,7 +1014,6 @@ async function loadSessions() {
       tb.append(el("tr", {},
         el("td", { class: "c-who" }, el("div", { class: "who" }, who)),
         el("td", { class: "c-paper" }, el("div", {}, "This answer paper's file is damaged. Save a backup copy, then ask for help.")),
-        el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
         el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st)),
         el("td", { class: "c-marks" }, el("span", { class: "muted" }, "—")),
         acts));
@@ -1008,34 +1022,32 @@ async function loadSessions() {
     if (r.integrity !== undefined) acts.append(el("a", { class: "btn small" + (r.finished ? " primary" : ""), href: `/sheet/${r.id}`, "aria-label": `Open the answer paper of ${who}` }, r.finished ? "Open" : "View"));
     if (r.integrity !== undefined) acts.append(el("a", { class: "btn small", href: `/print/answer-paper/${r.id}?download=1`, target: "_blank", rel: "noopener",
       "aria-label": `Download the answer sheet of ${who}${r.roll ? `, roll number ${r.roll}` : ""} as a PDF` }, "Download"));
+    const more = [];
     if (!r.finished && r.mode === "exam" && r.minutes && r.started) {
-      acts.append(r.paused
-        ? el("button", { type: "button", class: "btn small primary", "aria-label": `Start the clock again for ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, false)) }, "Resume")
-        : el("button", { type: "button", class: "btn small", "aria-label": `Pause the exam of ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, true)) }, "Pause"));
+      more.push(r.paused
+        ? el("button", { type: "button", class: "menu-item", "aria-label": `Start the clock again for ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, false)) }, "Resume")
+        : el("button", { type: "button", class: "menu-item", "aria-label": `Pause the exam of ${who}`, onclick: (e) => busy(e.currentTarget, () => pauseExam(r, who, true)) }, "Pause"));
     }
     if (!r.finished && !r.sitting) {
-      acts.append(el("button", { type: "button", class: "btn small", "aria-label": `Open the exam of ${who} again on this computer`, onclick: (e) => busy(e.currentTarget, () => openAgain(r, who)) }, "Open again"));
+      more.push(el("button", { type: "button", class: "menu-item", "aria-label": `Open the exam of ${who} again on this computer`, onclick: (e) => busy(e.currentTarget, () => openAgain(r, who)) }, "Open again"));
     }
-    if (!r.finished) acts.append(el("button", { type: "button", class: "btn small", "aria-label": `New exam code for ${who}`, onclick: () => newCode(r, who) }, "New code"));
-    acts.append(el("button", { type: "button", class: "link danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
+    if (!r.finished) more.push(el("button", { type: "button", class: "menu-item", "aria-label": `New exam code for ${who}`, onclick: () => newCode(r, who) }, "New code"));
+    more.push(el("button", { type: "button", class: "menu-item danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
+    acts.append(moreMenu(r.id, who, more));
     tb.append(el("tr", {},
       el("td", { class: "c-who" }, el("div", { class: "who" }, r.roll ? r.name : who),
         r.roll ? el("div", { class: "sub roll-line" }, `Roll number ${r.roll}`) : null,
         r.code ? el("div", { class: "sub code-line" }, `Code ${r.code}`) : null),
       el("td", { class: "c-paper" }, el("div", p ? taProps(paperTitle(p, r.lang)) : {}, p ? paperTitle(p, r.lang) : (r.title ? `${r.title} (paper deleted)` : "A paper that was deleted")),
-        el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}` + (r.class_name && !sit ? ` · ${r.class_name}` : ""))),
-      el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
+        el("div", { class: "sub" }, `${fmt.format(d)}, ${fmtT.format(d)}` + (r.class_name && !sit ? ` · ${r.class_name}` : ""))),
       el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),
         r.total && !r.finished ? el("div", { class: "sub" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
-        r.talk && r.talk.asked ? el("div", { class: "sub" }, talkText(r.talk)) : null,
-        r.results_code ? el("div", { class: "sub" }, `Results released · code ${r.results_code}`) : null,
-        r.left_screen ? el("div", { class: "sub", title: "How often another window or tab came in front of the exam. Details are on the answer paper." },
-          `Left the exam screen ${r.left_screen === 1 ? "once" : `${r.left_screen} times`}`) : null,
         !r.finished && r.mode === "exam" && r.minutes && r.started && !r.paused && r.seen_ago >= 90
           ? el("div", { class: "sub warn" }, `No contact from this laptop for ${r.seen_ago < 120 ? "over a minute" : Math.round(r.seen_ago / 60) + " minutes"}. Check its Wi-Fi and that the exam page is open.`) : null),
       el("td", { class: "c-marks" }, r.marks ? el("b", {}, el("span", { class: "m-only" }, "Marks: "), r.marks.replace("/", " / ")) : el("span", { class: "muted" }, "—")),
       acts));
   }
+  if (openMenu) { const m = tb.querySelector(`details.more-menu[data-id="${openMenu}"]`); if (m) m.open = true; }
   if (keep) {  // the list was rebuilt: put the keyboard back on the same button
     const again = [...tb.querySelectorAll("[aria-label]")].find((x) => x.getAttribute("aria-label") === keep);
     if (again) again.focus();

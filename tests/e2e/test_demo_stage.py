@@ -56,7 +56,7 @@ def test_demo_stage_runs_a_whole_exam(new_page, base):
     page.wait_for_function("(id) => [...document.querySelectorAll('iframe')].some(f => f.contentWindow.location.pathname.includes('/sheet/' + id))",
                            arg=demo["id"], timeout=15_000)
     teacher = next(f for f in page.frames if f"/sheet/{demo['id']}" in f.url)
-    teacher.wait_for_selector("text=Answers verified", timeout=FAST)
+    teacher.wait_for_selector("text=Answers verified", state="attached", timeout=FAST)  # the records sit under Details since round 59
     assert "Answer paper ready" in page.inner_text("#demo-status")
 
     page.reload()
