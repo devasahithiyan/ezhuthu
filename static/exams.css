@@ -1,17 +1,19 @@
-/* The exam list (/exams): big and plain, for a helper looking over the student's shoulder. The
-   student hears every line, so the screen only mirrors what is said. */
-.exams .wake { font-size: 1.3rem; font-weight: 700; }
+/* The exam list (/exams): big and plain, for a student with some sight and a helper looking over the
+   shoulder. The student hears every line, so the screen only mirrors what is said. */
+.exams .wake { font-size: 1.1em; font-weight: 800; padding: .6rem 1rem; border: 3px solid var(--accent); border-radius: 12px; }
+.exams .wake:empty { display: none; }
 .exams[data-state]:not([data-state="idle"]):not([data-state="idle-none"]):not([data-state="loading"]) .wake { display: none; }
 .exams .step { font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 1rem 0 .2rem; }
-.exams .now { font-size: 1.35rem; line-height: 1.5; min-height: 3em; }
+.exams .now { font-size: 1.15em; line-height: 1.6; min-height: 3em; }
 .exams .exam-list { list-style: none; padding: 0; margin: 1rem 0; }
-.exams .exam-list li { margin: 0 0 .6rem; }
-.exams .exam-list button { display: grid; grid-template-columns: 2.6rem 1fr; gap: .1rem 1rem; width: 100%; text-align: left;
-  padding: .8rem 1rem; margin: 0; background: var(--panel); border: 2px solid var(--line); }
-.exams .exam-list button.on { border-color: var(--accent); }
-.exams .exam-list .n { grid-row: span 2; font-size: 2rem; font-weight: 800; color: var(--accent); align-self: center; }
-.exams .exam-list .t { font-size: 1.2rem; font-weight: 700; }
-.exams .exam-list .f { color: var(--muted); }
-.exams .heard { color: var(--muted); min-height: 1.5em; }
-.exams .none a { display: inline-block; margin-top: .6rem; color: var(--accent); font-weight: 700; }
-.exams[data-state="countdown"] .now, .exams[data-state="gone"] .now { font-size: 2.4rem; font-weight: 800; }
+.exams .exam-list li { margin: 0 0 .8rem; }
+.exams .exam-list button { display: grid; grid-template-columns: 3rem 1fr; gap: .1rem 1rem; width: 100%; text-align: left;
+  padding: .9rem 1.1rem; margin: 0; background: var(--panel); border: 3px solid var(--edge); font-size: 1em; }
+.exams .exam-list button.on { border-color: var(--accent); border-width: 5px; }
+.exams .exam-list .n { grid-row: span 2; font-size: 1.8em; font-weight: 800; color: var(--accent); align-self: center; }
+.exams .exam-list .t { font-size: 1.1em; font-weight: 700; }
+.exams .exam-list .f { color: var(--ink); font-size: .85em; }
+.exams .heard { color: var(--muted); min-height: 1.5em; font-size: .85em; }
+.exams .say-row label { font-size: .85em; }
+.exams .none a { display: inline-block; margin-top: .6rem; padding: .5rem .2rem; color: var(--accent); font-weight: 700; }
+.exams[data-state="countdown"] .now, .exams[data-state="gone"] .now { font-size: 2em; font-weight: 800; }

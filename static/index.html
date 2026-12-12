@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ezhuthu · எழுத்து</title>
   <meta name="description" content="Write your exam by voice, in Tamil or English, without a scribe.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <!-- handwriting fonts: optional; never blocks the page when the school has no internet -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Kavivanar&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-state="welcome" class="student">
@@ -17,10 +14,11 @@
     if (!new URLSearchParams(location.search).get("session")) document.body.classList.add("choosing", "pre-choose");
   </script>
   <!-- 1. Choose the exam language (only when the page is opened without a session) -->
-  <section id="chooser" class="chooser" hidden>
-    <h1 class="brand">எழுத்து <span>Ezhuthu</span></h1>
+  <section id="chooser" class="chooser" aria-labelledby="home-title" hidden>
+    <h1 id="home-title" class="brand"><span lang="ta">எழுத்து</span> <span class="brand-en">Ezhuthu</span></h1>
     <p class="lead">Write your exam by voice, without a scribe.<br>
       <span lang="ta">குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதுங்கள்.</span></p>
+    <p id="home-wake" class="wake-line" role="status"></p>
     <div class="choices">
       <button id="choose-en" class="choice" data-lang="en">
         <span class="key">E</span><span class="big">English exam</span><small>Press E, or say “English”</small>
@@ -29,16 +27,16 @@
         <span class="key">T</span><span class="big">தமிழ் தேர்வு</span><small>T அழுத்துங்கள், அல்லது “தமிழ்” என்று சொல்லுங்கள்</small>
       </button>
     </div>
-    <label class="choose-say">Or hold the Wispr key and say “English” or “தமிழ்”:
+    <label class="choose-say"><span>Or hold the Wispr key and say “English”, “practice” or “<span lang="ta">தமிழ்</span>”:</span>
       <textarea id="choose-box" rows="1" autocomplete="off" spellcheck="false" aria-label="Say English or Tamil"></textarea></label>
-    <p class="hint">Press any key to hear these choices. · ஏதேனும் ஒரு விசையை அழுத்தினால் தேர்வுகள் வாசிக்கப்படும்.</p>
+    <p class="hint">Press any key to hear these choices. · <span lang="ta">ஏதேனும் ஒரு விசையை அழுத்தினால் தேர்வுகள் வாசிக்கப்படும்.</span></p>
     <p class="hint"><a href="/teacher">Teacher / invigilator page</a></p>
   </section>
 
   <!-- 2. The exam -->
   <div id="exam" class="exam-wrap">
     <header class="bar">
-      <p class="brand-s">எழுத்து <span>Ezhuthu</span></p>
+      <h1 class="brand-s"><span lang="ta">எழுத்து</span> <span class="brand-en">Ezhuthu</span></h1>
       <p class="facts">
         <span id="lang-badge" class="pill"></span>
         <span id="mode" class="pill mode"></span>
@@ -73,7 +71,7 @@
         <ol id="answer" class="answer hw"></ol>
       </section>
 
-      <aside class="side">
+      <aside class="side" aria-label="Settings and help">
         <div id="wispr-panel" class="wispr" hidden>
           <label for="wispr-box">Wispr Flow writes here
             <small id="wispr-how">Hold your Wispr Flow key (fn on Mac) and speak.</small>

@@ -86,7 +86,11 @@ export const L = {
     en: n === 1 ? "Ezhuthu. One exam is ready for you." : `Ezhuthu. ${n} exams are ready for you.`,
     ta: n === 1 ? "எழுத்து. உங்களுக்கு ஒரு தேர்வு தயாராக உள்ளது." : `எழுத்து. உங்களுக்கு ${n} தேர்வுகள் தயாராக உள்ளன.`,
   }),
-  item: (i, e) => ({ en: `Press ${i}: ${e.title}. ${facts(e).en}.`, ta: `${i} அழுத்துங்கள்: ${e.title}. ${facts(e).ta}.` }),
+  // the number, the title and the language, then the facts ("Press 2: Class 10 Science. English exam. 5 questions, ...")
+  item: (i, e) => ({
+    en: `Press ${i}: ${e.title}. ${e.lang === "en" ? "English" : "Tamil"} exam. ${facts(e).en}.`,
+    ta: `${i} அழுத்துங்கள்: ${e.title}. ${e.lang === "en" ? "ஆங்கிலத் தேர்வு" : "தமிழ்த் தேர்வு"}. ${facts(e).ta}.`,
+  }),
   listEnd: {
     en: "Press the number of your exam, or say it. To hear the list again, press R.",
     ta: "உங்கள் தேர்வின் எண்ணை அழுத்துங்கள், அல்லது சொல்லுங்கள். பட்டியலை மீண்டும் கேட்க R அழுத்துங்கள்.",

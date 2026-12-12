@@ -18,10 +18,8 @@ STUDENT_LIVE = ["#paused-note"]  # the one region app.js shows without speaking 
 KNOWN_TEACHER = []  # R53-A-2 and R53-A-8 are fixed
 KNOWN_CHECK = []  # R53-A-6 is fixed
 KNOWN_SHEET = ["headings: 0 visible h1", "headings: h3 follows no heading"]  # R53-A-7
-KNOWN_STUDENT_CHOOSER = ["lang: Tamil text without lang=ta  <h1.brand", "lang: Tamil text without lang=ta  <label.choose-say",
-                         "lang: Tamil text without lang=ta  <p.hint"]
-KNOWN_STUDENT_EXAM = ["headings: 0 visible h1", "headings: h2 follows no heading", "lang: Tamil text without lang=ta  <p.brand-s",
-                      "[dark] contrast: contrast 2.97:1"]  # R53-A-5: the empty “—” lines (dark); the EXAM pill (light) is fixed
+KNOWN_STUDENT_CHOOSER = []  # R53-A-3 fixed by the student redesign (lang=ta on every Tamil run)
+KNOWN_STUDENT_EXAM = []  # R53-A-3, A-4, A-5 fixed by the student redesign
 
 
 def split(violations, known):
@@ -189,10 +187,6 @@ def test_student_page_exam_pinned(new_page, base):
     api(base, "DELETE", f"/api/session/{ex['id']}")
 
 
-@pytest.mark.xfail(strict=True, reason="R53-A-3: on the student page the language chooser (static/index.html:20-36) and the exam header "
-                   "(index.html:49) show Tamil words with no lang=ta: <h1 class=brand> “எழுத்து”, the label “…say English or "
-                   "தமிழ்”, the hint “…· ஏதேனும் ஒரு விசையை…”, and <p class=brand-s> “எழுத்து”. Exam path (read-only finding). "
-                   "Fix: wrap each Tamil run in <span lang=ta>.")
 def test_R53_A3_student_page_marks_tamil_with_lang(new_page, base):
     page = new_page()
     page.goto(f"{base}/")
@@ -200,10 +194,6 @@ def test_R53_A3_student_page_marks_tamil_with_lang(new_page, base):
     assert [v for v in run_rules(page, STUDENT_LIVE) if v.startswith("lang")] == []
 
 
-@pytest.mark.xfail(strict=True, reason="R53-A-4: the student's exam view has no visible h1 (the only h1 is in the hidden chooser, "
-                   "index.html:21) and its first heading is the h2 question (#qta, index.html:63): a screen reader's heading "
-                   "list has no page title and starts at level 2. Exam path (read-only finding). Fix: an h1 (the paper title) "
-                   "in the exam header.")
 def test_R53_A4_student_exam_view_has_one_h1(new_page, base):
     ex = new_exam(base, unique("A11y"), lang="en")
     page = new_page()
@@ -214,10 +204,6 @@ def test_R53_A4_student_exam_view_has_one_h1(new_page, base):
         api(base, "DELETE", f"/api/session/{ex['id']}")
 
 
-@pytest.mark.xfail(strict=True, reason="R53-A-5: on the student page the EXAM pill (#mode, text colour --live #ff5a4f) is 2.82:1 on the "
-                   "light theme's pale background, and the empty “—” in #heard and #understood is #666 on the dark theme's "
-                   "#191c23, 2.97:1 (need 4.5:1; static/style.css). Exam path (read-only finding). Fix: a darker red for the "
-                   "light scheme, a lighter grey for the dark one.")
 def test_R53_A5_student_mode_pill_contrast(new_page, base):
     ex = new_exam(base, unique("A11y"), lang="en")
     page = new_page()
