@@ -84,6 +84,8 @@ a { color: var(--accent); }
   .pq-row-opt { flex-wrap: wrap; }
   .pq-row-opt select { min-width: 0; flex: 1 1 100%; }
   .tabs button { padding: 0 10px; font-size: .92rem; }
+  .tabs { flex-wrap: wrap; overflow: visible; min-height: 0; }
+  .tabs button { flex: 1 1 auto; justify-content: center; text-align: center; white-space: normal; min-height: 44px; }
   .head-actions { width: 100%; }
   .head-actions .btn { flex: 1; }
   #sitting { max-width: 100%; min-width: 0; width: 100%; flex: 1 1 100%; white-space: normal; text-overflow: ellipsis; }
@@ -98,6 +100,8 @@ a { color: var(--accent); }
   .results tr:hover td { background: none; }
   .results .c-who { grid-column: 1; }
   .results .c-status { grid-column: 2; grid-row: 1; text-align: right; }
+  .results tr .act { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+  .results tr .act .btn, .results tr .act .link { white-space: normal; }
   .results .c-paper, .results .c-date, .results .c-marks { grid-column: 1 / -1; }
   .results .c-date { display: flex; gap: 6px; color: var(--muted); font-size: .9rem; }
   .results .c-date .sub { font-size: inherit; }

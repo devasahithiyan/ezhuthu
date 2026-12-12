@@ -85,6 +85,15 @@
     </section>
 
     <section>
+      <h2>An exam list <span lang="ta">தேர்வுப் பட்டியல்</span></h2>
+      <ol>
+        <li>On <b class="ui">Start an exam</b> choose <b class="ui">Exam list</b>, the paper, the language and timed or practice, then press <b class="ui">Publish</b>. Up to 9 exams can be open at once.</li>
+        <li>Students open <code>/exams</code> on their laptop. They hear only the exams you have published, check in by name or roll number, and say “start”.</li>
+        <li><b class="ui">Close</b> stops an exam, <b class="ui">Open again</b> brings it back and <b class="ui">Remove</b> takes it off the list. Answers already written are kept under Answer papers.</li>
+      </ol>
+    </section>
+
+    <section>
       <h2>During the exam <span lang="ta">தேர்வின் போது</span></h2>
       <ul>
         <li>On <b class="ui">Answer papers</b> choose <b class="ui">Live</b>. Each student has a card: the question, how many are answered, when they last spoke and the time left. It never shows the answer text.</li>
@@ -99,6 +108,14 @@
         <li>On <b class="ui">Answer papers</b> open a paper to read the answers and hear the student's recordings. The app marks blanks and choices provisionally. You mark written answers: type the marks in the boxes, and each is saved when you leave the box.</li>
         <li><b class="ui">Download marks</b>, then <b class="ui">Download for Excel</b>: for every paper, or for one paper or one class exam (that gives a column for each question). Only for one paper or one class exam can you <b class="ui">Print the mark list</b>.</li>
         <li><b class="ui">Save a backup copy</b> downloads a ZIP. Offline, <code class="cmd">python tools/verify_backup.py backup.zip</code> (use the name of your file) rebuilds every paper from the record kept during the exam and checks that cleanup added no word. It cannot show who was speaking.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Answer sheets with name and roll number <span lang="ta">பெயர், பதிவெண்</span></h2>
+      <ul>
+        <li>On <b class="ui">Answer papers</b> press <b class="ui">Download</b> on a student's row. Their answer sheet opens for printing. Choose Save as PDF to keep it.</li>
+        <li>The top box holds the name, roll number, class and date, like a school answer booklet. Give the roll number in the <b class="ui">Roll number</b> box, or in the class list before or after the name (“12 Meena” or “Meena (12)”). If there is none, the box keeps a line to write it on.</li>
       </ul>
     </section>
 

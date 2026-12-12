@@ -1519,6 +1519,9 @@ def sessions(response: Response, q: str = Query("", max_length=80), limit: int =
         if roll_:
             row.update(name=nm_, roll=roll_)
         row["paused"] = bool(cfg.get("paused_at"))
+        pid_ = cfg.get("paper_id") or ""
+        if not any((f / f"{pid_}.json").exists() for f in (BUILTIN_PAPERS, USER_PAPERS)):
+            row["title"] = _paper_title(cfg)  # the paper was deleted: its title is still in this answer paper's own copy
         row.update(sitting=cfg.get("sitting"), class_name=cfg.get("class_name", ""), joined=bool(cfg.get("joined")),
                    code=codes.get(cfg["id"]), lang=cfg.get("lang", "ta"))  # lang too before the paper is started
         if (d / "focus.json").exists():

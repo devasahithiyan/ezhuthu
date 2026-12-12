@@ -33,3 +33,20 @@ def test_no(said):
 @pytest.mark.parametrize("action", ["delete", "maybeCommand"])
 def test_other_actions_unchanged(action):
     assert reply("சப்மிட் பண்ணுங்க", action) == "move"
+
+
+@pytest.mark.parametrize("said", ["ok", "okay", "sure", "okay go ahead", "yeah", "correct", "alright", "right", "that is right"])
+def test_only_a_plain_yes_submits(said):
+    assert reply(said) == "unclear"
+
+
+@pytest.mark.parametrize("said", ["yes", "Yes.", "yes sir", "Yes, that is correct.", "yes please", "ஆமாம்", "ஆம்", "ஆமாம், சப்மிட் பண்ணுங்க"])
+def test_plain_yes_still_submits(said):
+    assert reply(said) == "yes"
+
+
+@pytest.mark.parametrize("said", ["அடுத்த கேள்விக்குச் செல்லுங்கள்", "அடுத்த கேள்விக்குச் செல்லவும்", "மூன்றாவது கேள்விக்குச் செல்",
+                                  "கேள்வி மூன்றுக்குப் போங்கள்", "கேள்வி நான்குக்குப் போ"])
+def test_formal_tamil_go(said):
+    from app.scribe_core import parse_intent
+    assert parse_intent(said, "answer")["intent"] in ("next", "goto")

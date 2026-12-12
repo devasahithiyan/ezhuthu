@@ -40,6 +40,11 @@ for (const t of ["no", "No.", "nope", "no, I am Arun", "wrong", "இல்லை
 for (const t of ["", "Meena", "maybe", "I don't know", "என் பெயர் மீனா", "nobody", "yesterday", "okra", "சரியா"])
   eq(`yesNo(${t})`, yesNo(t), null);
 
+for (const t of ["It is not me.", "ஆமா இல்ல", "Correct, no wait", "yes no", "ஆமாம் இல்லை"])
+  eq(`yesNo(${t})`, yesNo(t), "no");
+for (const t of ["Yes, one minute", "Ready? Not yet.", "சரி கொஞ்சம் இருங்க", "ஆமா ஒரு நிமிஷம் இருங்க", "yes wait"])
+  eq(`isStart(${t})`, isStart(t), false);
+
 // ---- start, repeat, back
 for (const t of ["start", "Start.", "Start the exam", "begin", "I'm ready", "ready", "let's start", "go", "yes", "ok start",
   "தொடங்கு", "தொடங்கு.", "தொடங்குங்கள்", "தொடங்கலாம்", "ஆரம்பி", "ஆரம்பிக்கலாம்", "ஸ்டார்ட்", "ரெடி", "தயார்", "சரி"])
@@ -152,6 +157,11 @@ r = await run(ta, ["WAKE", "1", "ராமேஷ்", "ராமேஷ்", "ர
 eq("not on list stays on name", r.states.slice(2).map((x) => x[1]), ["name", "name", "name"]);
 eq("third miss calls the teacher", /ஆசிரியர/.test(r.states[4][3]), true);
 // back to the list from the instructions
+for (const [said, want] of [["go back", "list"], ["go to the list", "list"], ["yes, one minute", "ready"], ["Ready? Not yet.", "ready"], ["சரி கொஞ்சம் இருங்க", "ready"], ["ஆமா ஒரு நிமிஷம் இருங்க", "ready"]]) {
+  r = await run(mixed, ["WAKE", "1", "Meena", "yes", "hello there", "yes", said], server);
+  eq(`ready step ${said}`, r.states[6][1], want);
+  eq(`ready step ${said} did not start`, r.went, null);
+}
 r = await run(mixed, ["WAKE", "1", "Meena", "yes", "hello there", "yes", "change exam", "2"], server);
 eq("back from ready", r.states[6][1], "list");
 eq("pick again after back", r.states[7][1], "name");

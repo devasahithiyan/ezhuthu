@@ -1,0 +1,51 @@
+"""Finale fixes: Tamil singular for 1, 423 on a sentence, clock re-sync after time is up, E/T keys."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+STATIC = Path(__file__).resolve().parent.parent / "static"
+APP = (STATIC / "app.js").read_text(encoding="utf-8")
+URL = (STATIC / "prompts_ta.js").as_uri()
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+
+
+def node(js: str):
+    out = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_tamil_singular_for_one():
+    js = f"""import {{ P }} from {json.dumps(URL)};
+const t = [P.timeWarn(1).ta, P.status(1, 1, 1, 1, null).ta, P.descCleared(1).ta, P.noSuchSentence(5, 1).ta,
+  P.finished(1, null).ta, P.finished(1, true).ta, P.reviewAll ? "" : ""].join(" | ");
+console.log(JSON.stringify(t));"""
+    t = node(js)
+    for bad in ("1 சொற்கள்", "1 கேள்விகளுக்கு", "1 வாக்கியங்கள்", "1 விநாடிகள்", "1 கேள்விகள்"):
+        assert bad not in t, bad
+    assert "1 சொல்" in t and "1 வாக்கியம்" in t
+    plural = node(f"""import {{ P }} from {json.dumps(URL)};
+console.log(JSON.stringify(P.status(3, 5, 2, 4, null).ta));""")
+    assert "5 கேள்விகள்" in plural and "2 கேள்விகளுக்கு" in plural and "4 வாக்கியங்கள்" in plural
+
+
+def test_423_on_sentence_says_not_written():
+    i = APP.index("async function handle(")
+    body = APP[i:APP.index("\n}\n", i)]
+    k = body.index("e.status === 423")
+    seg = body[k:k + 200]
+    assert "setPaused(true)" in seg and "P.stillPaused" in seg
+
+
+def test_clock_does_not_pull_deadline_back_after_time_up():
+    i = APP.index("async function checkClock(")
+    body = APP[i:APP.index("\n}\n", i)]
+    assert "c.seconds_left <= 0 && S.deadline <= Date.now()" in body
+
+
+def test_e_t_keys_always_choose():
+    i = APP.index("const onKey = (e) => {")
+    body = APP[i:APP.index("readChoices();", i)]
+    assert 'choose-box").value' not in body

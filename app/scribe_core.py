@@ -212,7 +212,7 @@ for _stem, _tens in _TA_TENS.items():
 CARD = {nfc(k): v for k, v in CARD.items()}
 
 
-CASE_ENDINGS = ("க்கு", "ஐ", "ல", "ல்")
+CASE_ENDINGS = ("க்கு", "க்குப்", "க்குச்", "ஐ", "ல", "ல்")
 
 
 def token_number(tok: str):
@@ -291,14 +291,14 @@ INTENT_WORDS = {
     "faster": {"வேகமா", "வேகமாக", "ஃபாஸ்ட்", "fast", "faster"},
     "prev": {"முந்தைய", "முந்தின", "பிரீவியஸ்", "previous"},
     "next": {"அடுத்த", "அடுத்தது", "நெக்ஸ்ட்", "next"},
-    "goto": {"கேள்வி", "கேள்விக்கு", "கேள்விக்குப்", "கேள்வியை", "கேள்விக்", "கொஸ்டின்", "குவெஸ்டின்", "question"},
+    "goto": {"கேள்வி", "கேள்விக்கு", "கேள்விக்குப்", "கேள்விக்குச்", "கேள்வியை", "கேள்விக்", "கொஸ்டின்", "குவெஸ்டின்", "question"},
     "no": {"இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "தப்பு", "ரத்து", "வெளியே", "போதும்", "நோ",
            "no", "cancel", "exit", "wrong"},
     "yes": {"ஆமாம்", "ஆமா", "ஆம்", "சரி", "சரியே", "ஓகே", "ஓக்கே", "எஸ்", "yes", "ok", "okay"},
 }
 PRIORITY = ["start", "stop", "brief", "full", "wait", "finish", "unflag", "flag", "review", "edit", "undo", "spell", "status", "time", "help", "readback",
             "repeat", "slower", "faster", "prev", "next", "goto", "no", "yes"]
-FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "போ", "போகலாம்", "போய்", "please", "go", "to", "the",
+FILLER_WORDS = {"கேள்வி", "கேள்விக்கு", "கேள்விக்குச்", "போ", "போங்கள்", "செல்", "செல்லுங்கள்", "செல்லவும்", "போகலாம்", "போய்", "please", "go", "to", "the",
                 "my", "answer", "answers", "பதில்", "பதிலை", "நான்", "என்", "என்னுடைய", "என்னோட", "கொஞ்சம்",
                 "sentence", "வாக்கியம்", "வாக்கியத்தை", "கடைசி", "last", "காட்டு", "now", "இப்போ",
                 "இப்ப", "தயவுசெய்து", "a", "is", "of", "it", "this", "இந்த", "எவ்வளவு", "எத்தனை",
@@ -497,7 +497,7 @@ def phrase_intent(toks):
     return hit
 
 
-GO_WORDS = {"போ", "போங்க", "போகலாம்", "போலாம்", "போகணும்", "போங்கள்", "போய்"}
+GO_WORDS = {"போ", "போங்க", "போகலாம்", "போலாம்", "போகணும்", "போங்கள்", "போய்", "செல்", "செல்லுங்கள்", "செல்லவும்"}
 
 
 def number_goto(toks):
@@ -697,6 +697,11 @@ def is_negative(w: str) -> bool:
     return bool(strip_polite(w) & NO_WORDS) or w.endswith(NEG_ENDINGS)
 
 
+# at "Finish and submit?" these are not a plain yes (a student may say "okay" about anything)
+FINISH_WEAK_YES = {"ok", "okay", "sure", "yeah", "yep", "yup", "correct", "alright", "right", "ahead", "sir", "சார்"}
+FINISH_PLAIN_YES = {"yes", "ஆமாம்", "ஆம்", "ஆமா", "எஸ்"}  # a reply that opens with one of these is a plain yes ("Yes, that is correct.")
+
+
 def confirm_reply(text: str, action: str = ""):
     """Read a reply to a yes/no question. Returns {"reply": yes|no|move|unclear, "rest": words}.
 
@@ -762,6 +767,8 @@ def confirm_reply(text: str, action: str = ""):
             or (action in ("delete", "replace", "insert", "undo", "clear") and (
                 direct_edit(rest) is not None or (parse_intent(rest, "answer") or {}).get("intent") in ("undo", "edit", "clear")))):
         rest = ""  # "Yes, next question" to "did you mean next?", "Yes, delete it": just yes
+    if is_yes and action == "finish" and head and head[0] not in FINISH_PLAIN_YES and any(t in FINISH_WEAK_YES for t in head):
+        return {"reply": "unclear", "rest": ""}  # "okay", "sure", "that is right": not a plain yes, ask again
     if is_yes:
         if action == "finish" and rest:
             return {"reply": "unclear", "rest": ""}  # never submit on a reply that says more than yes

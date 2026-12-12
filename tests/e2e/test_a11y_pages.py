@@ -21,7 +21,7 @@ KNOWN_SHEET = ["headings: 0 visible h1", "headings: h3 follows no heading"]  # R
 KNOWN_STUDENT_CHOOSER = ["lang: Tamil text without lang=ta  <h1.brand", "lang: Tamil text without lang=ta  <label.choose-say",
                          "lang: Tamil text without lang=ta  <p.hint"]
 KNOWN_STUDENT_EXAM = ["headings: 0 visible h1", "headings: h2 follows no heading", "lang: Tamil text without lang=ta  <p.brand-s",
-                      "contrast: contrast 2.82:1", "[dark] contrast: contrast 2.97:1"]  # R53-A-5: the EXAM pill (light), the empty “—” lines (dark)
+                      "[dark] contrast: contrast 2.97:1"]  # R53-A-5: the empty “—” lines (dark); the EXAM pill (light) is fixed
 
 
 def split(violations, known):

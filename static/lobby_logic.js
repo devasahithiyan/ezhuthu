@@ -20,8 +20,13 @@ const REPEAT = re("repeat|again|say it again|say again|once more|what|pardon|sor
 const BACK = re("back|go back|change exam|change the exam|other exam|another exam|exam list|list|பின்னால்|பின்|வேறு தேர்வு|தேர்வு பட்டியல்|பட்டியல்");
 const PRACTICE = /practi[cs]e|பயிற்சி/i;
 
-export const yesNo = (t) => (YES.test(norm(t)) ? "yes" : NO.test(norm(t)) ? "no" : null);
-export const isStart = (t) => START.test(norm(t));
+// a negative anywhere in a yes ("It is not me", "ஆமா இல்ல", "Correct, no wait") is not a yes
+const NEG_ANY = /(?:^|\s)(?:no|not|nope|wait|never|dont|இல்ல|இல்லை|இல்லீங்க|வேண்டாம்|வேணாம்)(?=\s|$)/i;
+// "yes, one minute", "Ready? Not yet.", "சரி கொஞ்சம் இருங்க": a start word with a hold word is not a start
+const HOLD_ANY = /(?:^|\s)(?:no|not|nope|wait|hold|yet|later|minute|moment|never|dont|இல்ல|இல்லை|வேண்டாம்|வேணாம்|கொஞ்சம்|நிமிஷம்|நிமிடம்|இருங்க|இருங்கள்|பொறுங்க|பொறுங்கள்|காத்திருங்க|நிறுத்து)(?=\s|$)/i;
+const BACK_ANY = /(?:^|\s)(?:back|list)(?=\s|$)|பட்டியல்|பின்னால்/i;
+export const yesNo = (t) => (YES.test(norm(t)) ? (NEG_ANY.test(norm(t)) ? "no" : "yes") : NO.test(norm(t)) ? "no" : null);
+export const isStart = (t) => START.test(norm(t)) && !HOLD_ANY.test(norm(t));
 export const isRepeat = (t) => REPEAT.test(norm(t));
 export const isBack = (t) => BACK.test(norm(t));
 
@@ -385,9 +390,9 @@ export function createLobby(io) {
         return sayOne(L.yesOrNo);
       }
       case "ready":
+        if (isBack(t) || BACK_ANY.test(norm(t))) return back();
         if (isStart(t)) return countdown();
         if (isRepeat(t)) return sayOne(L.instructions(lb.exam));
-        if (isBack(t)) return back();
         return sayOne(L.readyAgain);
       default:
         return undefined;

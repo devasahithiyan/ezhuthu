@@ -1021,7 +1021,7 @@ async function loadSessions() {
       el("td", { class: "c-who" }, el("div", { class: "who" }, r.roll ? r.name : who),
         r.roll ? el("div", { class: "sub roll-line" }, `Roll number ${r.roll}`) : null,
         r.code ? el("div", { class: "sub code-line" }, `Code ${r.code}`) : null),
-      el("td", { class: "c-paper" }, el("div", p ? taProps(paperTitle(p, r.lang)) : {}, p ? paperTitle(p, r.lang) : "A paper that was deleted"),
+      el("td", { class: "c-paper" }, el("div", p ? taProps(paperTitle(p, r.lang)) : {}, p ? paperTitle(p, r.lang) : (r.title ? `${r.title} (paper deleted)` : "A paper that was deleted")),
         el("div", { class: "sub" }, `${r.lang === "en" ? "English" : "Tamil"} · ${r.mode === "exam" ? "Timed exam" : "Practice"}` + (r.class_name && !sit ? ` · ${r.class_name}` : ""))),
       el("td", { class: "c-date" }, el("div", {}, fmt.format(d)), el("div", { class: "sub" }, fmtT.format(d))),
       el("td", { class: "c-status" }, el("span", { class: `pill ${cls}` }, st),

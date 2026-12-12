@@ -18,7 +18,7 @@ function leftEn(secs) {
 }
 function leftTa(secs) {
   if (secs <= 0) return "நேரம் முடிந்துவிட்டது.";
-  if (secs < 90) return secs < 50 ? `இன்னும் ${secs} விநாடிகள் உள்ளன.` : "இன்னும் ஒரு நிமிடம் உள்ளது.";
+  if (secs < 90) return secs < 50 ? `இன்னும் ${secs} ${secs === 1 ? "விநாடி உள்ளது" : "விநாடிகள் உள்ளன"}.` : "இன்னும் ஒரு நிமிடம் உள்ளது.";
   return `இன்னும் ${Math.round(secs / 60)} நிமிடங்கள் உள்ளன.`;
 }
 
@@ -220,7 +220,7 @@ export const P = {
     en: "Three tries without understanding. I'll keep the answer as it is. Say 'edit' to try again.",
   },
   noSuchSentence: (n, total) => ({
-    ta: `வாக்கியம் ${n} இல்லை. இந்தப் பதிலில் ${total} வாக்கியங்கள் உள்ளன.`,
+    ta: `வாக்கியம் ${n} இல்லை. இந்தப் பதிலில் ${total} ${total === 1 ? "வாக்கியம் உள்ளது" : "வாக்கியங்கள் உள்ளன"}.`,
     en: `There is no sentence ${n}. This answer has ${total} sentences.`,
   }),
   emptyAnswer: {
@@ -309,7 +309,7 @@ export const P = {
     const r = removed.replace(/[.\s]+$/, "");
     if (kept && n > 6) return { // a long stretch of the question: name it briefly, keep moving
       student: true,
-      ta: `நான் வாசித்த கேள்வியின் ${n} சொற்களை விட்டுவிட்டேன், அவை தொடங்கியது: ${removed.split(/\s+/).slice(0, 3).join(" ")}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள்.`,
+      ta: `நான் வாசித்த கேள்வியின் ${n} ${n === 1 ? "சொல்லை" : "சொற்களை"} விட்டுவிட்டேன், அவை தொடங்கியது: ${removed.split(/\s+/).slice(0, 3).join(" ")}. அவை உங்கள் சொற்கள் என்றால் மீண்டும் சொல்லுங்கள்.`,
       en: `I left out ${n} words of my own voice, starting "${removed.split(/\s+/).slice(0, 3).join(" ")}". If they were yours, say them again.`,
     };
     return {
@@ -407,7 +407,7 @@ export const P = {
     ta: `கேள்வி ${q} க்கான பதில் நீக்கப்பட்டது. இப்போது புதிய பதிலைச் சொல்லுங்கள்.`,
     en: `Your answer to question ${q} is deleted. Say your new answer now.`,
   }),
-  descCleared: (n) => ({ ta: `முழு பதிலும் நீக்கியது, ${n} வாக்கியங்கள்`, en: `deleted the whole answer, ${n} sentences` }),
+  descCleared: (n) => ({ ta: `முழு பதிலும் நீக்கியது, ${n} ${n === 1 ? "வாக்கியம்" : "வாக்கியங்கள்"}`, en: `deleted the whole answer, ${n} sentences` }),
   cancelled: { ta: "சரி, எதையும் மாற்றவில்லை.", en: "OK, nothing changed." },
   nothingToUndo: { ta: "திரும்பப் பெற மாற்றம் எதுவும் இல்லை.", en: "There is no change to undo." },
   readAnswer: (i, sents) => ({
@@ -455,8 +455,8 @@ export const P = {
     en: "Your time may be over, but I cannot reach the exam computer to check. Your answers are kept on this computer. Please call your teacher.",
   },
   status: (q, total, answered, sents, mins) => ({
-    ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} கேள்விகள். ${answered} கேள்விகளுக்குப் பதில் உள்ளது. ` +
-      `இந்தப் பதிலில் ${sents} வாக்கியங்கள்.` + (mins !== null ? ` ${leftTa(mins)}` : ""),
+    ta: `நீங்கள் கேள்வி ${q} இல் இருக்கிறீர்கள். மொத்தம் ${total} ${total === 1 ? "கேள்வி" : "கேள்விகள்"}. ${answered} ${answered === 1 ? "கேள்விக்கு" : "கேள்விகளுக்கு"}ப் பதில் உள்ளது. ` +
+      `இந்தப் பதிலில் ${sents} ${sents === 1 ? "வாக்கியம்" : "வாக்கியங்கள்"}.` + (mins !== null ? ` ${leftTa(mins)}` : ""),
     en: `You are on question ${q} of ${total}. ${answered} answered. This answer has ${sents} ${sents === 1 ? "sentence" : "sentences"}.` +
       (mins !== null ? ` ${leftEn(mins)}` : ""),
   }),
@@ -467,7 +467,7 @@ export const P = {
       ? { important: true, ta: `இன்னும் ${m} நிமிடங்கள் மட்டுமே உள்ளன.`, en: `Only ${m} minutes left.` }
       : secs >= 50
         ? { important: true, ta: "இன்னும் ஒரு நிமிடம் மட்டுமே உள்ளது.", en: "Only 1 minute left." }
-        : { important: true, ta: `இன்னும் ${secs} விநாடிகள் மட்டுமே உள்ளன.`, en: `Only ${secs} seconds left.` };
+        : { important: true, ta: `இன்னும் ${secs} ${secs === 1 ? "விநாடி மட்டுமே உள்ளது" : "விநாடிகள் மட்டுமே உள்ளன"}.`, en: `Only ${secs} seconds left.` };
   },
   paused: {
     important: true,
@@ -498,7 +498,7 @@ export const P = {
   confirmFinish: (answered, total, empty = [], flagged = []) => {
     const list = (xs, and) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + ` ${and} ` + xs[xs.length - 1] : String(xs[0]));
     return {
-      ta: `${total} கேள்விகளில் ${answered} கேள்விகளுக்குப் பதில் சொல்லியுள்ளீர்கள். ` +
+      ta: `${total} ${total === 1 ? "கேள்வியில்" : "கேள்விகளில்"} ${answered} ${answered === 1 ? "கேள்விக்கு" : "கேள்விகளுக்கு"}ப் பதில் சொல்லியுள்ளீர்கள். ` +
         (empty.length ? `கேள்வி ${list(empty, "மற்றும்")} க்கு இன்னும் விடை இல்லை. ` : "") +
         (flagged.length ? `கேள்வி ${list(flagged, "மற்றும்")} குறியிடப்பட்டுள்ளது. ` : "") +
         "தேர்வை முடித்துச் சமர்ப்பிக்கவா? சமர்ப்பிக்க 'ஆமாம்', தொடர்ந்து எழுத 'இல்லை' என்று சொல்லுங்கள்.",
@@ -532,10 +532,10 @@ export const P = {
     };
   },
   finished: (words, ok) => ok === null ? ({
-    ta: `தேர்வு முடிந்தது. மொத்தம் ${words} சொற்கள். உங்கள் விடைத்தாளைச் சரிபார்க்க ஆசிரியரிடம் தெரிவியுங்கள்.`,
+    ta: `தேர்வு முடிந்தது. மொத்தம் ${words} ${words === 1 ? "சொல்" : "சொற்கள்"}. உங்கள் விடைத்தாளைச் சரிபார்க்க ஆசிரியரிடம் தெரிவியுங்கள்.`,
     en: `The exam is closed. ${words} ${words === 1 ? "word" : "words"} in total. Please tell your teacher, so they can check your answer paper.`,
   }) : ({
-    ta: `தேர்வு சமர்ப்பிக்கப்பட்டது. மொத்தம் ${words} சொற்கள். ` +
+    ta: `தேர்வு சமர்ப்பிக்கப்பட்டது. மொத்தம் ${words} ${words === 1 ? "சொல்" : "சொற்கள்"}. ` +
       (ok ? "உங்கள் பதில்கள் சரியாகச் சேமிக்கப்பட்டன. முடித்துவிட்டதை ஆசிரியரிடம் தெரிவியுங்கள்." : "சேமிப்பில் சிக்கல் உள்ளது. ஆசிரியரிடம் தெரிவியுங்கள்."),
     en: `Exam submitted. ${words} ${words === 1 ? "word" : "words"} in total. ` +
       (ok ? "Your answers were saved correctly. Please tell your teacher that you have finished." : "There was a problem saving. Tell your teacher."),

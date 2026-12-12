@@ -851,7 +851,9 @@ async function handle(text) {
     if ($("understood").textContent === "…") $("understood").textContent = "—"; // nothing was decided
   } catch (e) {
     console.error(e);
-    if (e.status === 423) { setPaused(true); return; }
+    if (e.status === 423) { // paused since the last 5-second clock check: this sentence was NOT written
+      cue("error"); setPaused(true); await say(P.stillPaused); return;
+    }
     if (e.status === 403) { await say(P.openedElsewhere); return; }
     if (e.status === 404) { await say(P.examRemoved); return; }
     await say(e.status === 409 ? P.closed : P.connection);
@@ -1481,7 +1483,7 @@ async function checkClock() {
     if (c.finished) { if (S.state !== "finished") await showFinished(null); return; }
     if (c.paused) { setPaused(true); return; }
     if (S.paused) setPaused(false, c.seconds_left);
-    else if (c.seconds_left !== null && Math.abs(S.deadline - Date.now() - c.seconds_left * 1000) > 3000) {
+    else if (c.seconds_left !== null && !(c.seconds_left <= 0 && S.deadline <= Date.now()) && Math.abs(S.deadline - Date.now() - c.seconds_left * 1000) > 3000) {
       S.deadline = Date.now() + c.seconds_left * 1000; // the server's clock is the one that counts
     }
     await sayTimeBack(c.offline_s, c.seconds_left);
@@ -1823,7 +1825,7 @@ function chooseLanguage() {
       if (focused && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return done(focused.dataset.lang); }
       if (["Tab", "Shift", "Control", "Alt", "Meta", "Fn", "CapsLock", "Escape"].includes(e.key)) return; // not a choice
       const k = (e.key || "").toLowerCase();
-      if ((k === "e" || k === "t" || k === "த") && !$("choose-box").value) {
+      if (k === "e" || k === "t" || k === "த") { // always starts, even after a stray key left text in the box
         e.preventDefault();
         return done(k === "e" ? "en" : "ta");
       }
