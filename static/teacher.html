@@ -9,7 +9,7 @@
 <body>
   <header class="bar">
     <div class="bar-in">
-      <div class="brand"><span class="brand-ta" lang="ta">எழுத்து</span> <span class="brand-sub">Ezhuthu · for teachers</span></div>
+      <div class="brand"><span class="brand-mark" lang="ta" aria-hidden="true">எ</span><span class="brand-name"><span class="brand-ta" lang="ta">எழுத்து</span> <span class="brand-sub">Ezhuthu · for teachers</span></span></div>
       <nav class="tabs" role="tablist" aria-label="Teacher sections">
         <button role="tab" id="tab-exam" aria-controls="view-exam" aria-selected="true">Start an exam</button>
         <button role="tab" id="tab-papers" aria-controls="view-papers" aria-selected="false" tabindex="-1">Question papers</button>
@@ -324,7 +324,7 @@
         <table class="results">
           <caption class="sr-only">Answer papers, newest first</caption>
           <thead><tr><th>Student</th><th>Paper</th><th>Date</th><th>Status</th><th>Marks</th><th><span class="sr-only">Actions</span></th></tr></thead>
-          <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+          <tbody id="rows"><tr><td colspan="6" class="empty loading">Loading…</td></tr></tbody>
         </table>
       </div>
       <p class="help">Blanks and choices are marked by the app; you can change any mark on the paper. Written answers are marked by you.</p>
