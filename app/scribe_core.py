@@ -421,6 +421,18 @@ PHRASE_INTENTS["readback"] += ["நான் எழுதியதைப் ப�
                                "என் பதிலைப் படி", "நான் எழுதியதைப் படிச்சுக் காட்டு", "ரீட் மை ஆன்சர்"]
 PHRASE_INTENTS["status"] += ["நான் எந்த கேள்வியில் இருக்கேன்", "எந்த கேள்வியில் இருக்கேன்", "நான் எந்த கேள்வியில இருக்கேன்",
                              "இது எந்த கேள்வி", "நான் எங்கே இருக்கேன்"]
+# "Did I attend all the questions?" was written as an answer sentence (owner's exam, 12 Dec): a student asking
+# whether they have answered everything gets the status, which says how many are answered.
+PHRASE_INTENTS["status"] += ["did i attend all the questions", "did i answer all the questions", "did i answer all questions",
+                             "did i attend all questions", "have i answered all the questions", "have i answered all questions",
+                             "have i attended all the questions", "did i answer every question", "have i answered every question",
+                             "have i answered everything", "did i answer everything", "did i finish all the questions",
+                             "how many questions have i answered", "how many have i answered", "how many questions did i answer",
+                             "did i miss any question", "did i miss any questions", "have i missed any question",
+                             "have i missed any questions", "did i leave any question", "did i skip any question",
+                             "எல்லா கேள்விக்கும் பதில் சொல்லிட்டேனா", "எல்லா கேள்விக்கும் பதில் சொல்லியிருக்கேனா",
+                             "எல்லா கேள்விக்கும் பதில் எழுதிட்டேனா", "எத்தனை கேள்விக்கு பதில் சொல்லியிருக்கேன்",
+                             "எத்தனை கேள்விக்கு பதில் சொல்லிருக்கேன்", "ஏதாவது கேள்வி விட்டுட்டேனா", "எல்லா கேள்வியும் முடிஞ்சுதா"]
 PHRASE_INTENTS["finish"] += ["ஐ ஆம் டன்", "ஐ அம் டன்", "ஐ ம் டன்", "ஐ ஆம் ஃபினிஷ்ட்", "தேர்வை முடிச்சிடலாம்",
                              "தேர்வை முடிக்கலாம்", "தேர்வை முடிச்சுடலாம்", "முடிச்சிடலாம்", "தேர்வை சமர்ப்பி",
                              "சப்மிட் பண்ணு", "சப்மிட் பண்ணிடு"]

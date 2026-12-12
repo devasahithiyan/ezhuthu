@@ -49,3 +49,20 @@ def test_e_t_keys_always_choose():
     i = APP.index("const onKey = (e) => {")
     body = APP[i:APP.index("readChoices();", i)]
     assert 'choose-box").value' not in body
+
+
+import pytest  # noqa: E402
+from app.scribe_core import parse_intent  # noqa: E402
+
+
+@pytest.mark.parametrize("said", ["Did I attend all the questions?", "Have I answered all the questions?", "How many have I answered?",
+                                  "Did I miss any question?", "எல்லா கேள்விக்கும் பதில் சொல்லிட்டேனா?",
+                                  "எத்தனை கேள்விக்கு பதில் சொல்லியிருக்கேன்"])
+def test_have_i_answered_everything_is_status(said):
+    """Owner's exam, 12 Dec: "Did I attend all the questions?" was written as an answer sentence."""
+    assert (parse_intent(said, "answer") or {}).get("intent") == "status"
+
+
+@pytest.mark.parametrize("said", ["I attended all the questions in the lab.", "Did I miss the bus?"])
+def test_answer_sentences_stay_answers(said):
+    assert (parse_intent(said, "answer") or {}).get("intent") is None
