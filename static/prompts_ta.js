@@ -36,7 +36,7 @@ export const HELP_COMMANDS = {
 export const P = {
   // said once before a timed exam that did not start from the exam list (round 59)
   photoNotice: {
-    ta: "இந்தத் தேர்வின்போது, கணினியின் கேமரா சீரற்ற நேரங்களில் மூன்று புகைப்படங்களை எடுக்கும். அது நீங்கள்தான் என்று உங்கள் ஆசிரியர் அறிவதற்காக.",
+    ta: "இந்தத் தேர்வின்போது, கணினியின் கேமரா சீரற்ற நேரங்களில் மூன்று புகைப்படங்களை எடுக்கும். தேர்வு எழுதுவது நீங்கள்தான் என்று உங்கள் ஆசிரியருக்குத் தெரிவதற்காக இது.",
     en: "During this exam, the computer's camera takes 3 photos at random times, so your teacher knows it is you.",
   },
   welcome: (mode, input, key) => ({

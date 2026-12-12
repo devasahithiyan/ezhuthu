@@ -74,7 +74,7 @@ const howEn = (input, key) => (input === "voice" ? "Hold the space bar"
 // said once before a timed exam (round 59): the camera takes 3 photos, which only the teacher sees
 export const PHOTO_NOTICE = {
   en: "During this exam, the computer's camera takes 3 photos at random times, so your teacher knows it is you.",
-  ta: "இந்தத் தேர்வின்போது, கணினியின் கேமரா சீரற்ற நேரங்களில் மூன்று புகைப்படங்களை எடுக்கும். அது நீங்கள்தான் என்று உங்கள் ஆசிரியர் அறிவதற்காக.",
+  ta: "இந்தத் தேர்வின்போது, கணினியின் கேமரா சீரற்ற நேரங்களில் மூன்று புகைப்படங்களை எடுக்கும். தேர்வு எழுதுவது நீங்கள்தான் என்று உங்கள் ஆசிரியருக்குத் தெரிவதற்காக இது.",
 };
 const facts = (e) => ({
   en: `${e.questions} ${e.questions === 1 ? "question" : "questions"}, ${e.marks} ${e.marks === 1 ? "mark" : "marks"}` +
