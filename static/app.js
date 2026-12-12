@@ -8,6 +8,7 @@ import { P, COMMAND_WORDS, HOME } from "./prompts_ta.js";
 import { Speaker, BrowserSTT } from "./voice.js";
 import { WavRecorder, beep, cue, setCues } from "./recorder.js";
 import { diag, setSession, flush as flushDiag } from "./diag.js";
+import { createPhotos } from "./exam_photos.js";
 
 const $ = (id) => document.getElementById(id);
 const speaker = new Speaker();
@@ -1400,6 +1401,7 @@ function apply(p) {
 
 async function finish(timeUp = false) {
   if (S.state === "finished") return;
+  if (!timeUp && typeof photos !== "undefined" && photos) await photos.last(); // "I am done" with no photo yet: one now, at most about 2 seconds
   if (timeUp && S.pending && S.pending.kind === "maybeCommand") {
     const held = S.pending.text;
     S.pending = null;
@@ -1729,11 +1731,32 @@ async function doBegin() {
   $("wispr-box").value = "";
   S.welcomed = true;
   await say(P.welcomeGo(S.mode, S.input, platformKey()));
+  if (S.mode === "exam" && !S.fromList) { // timed exams: the camera notice, once (the exam list reads it in its instructions)
+    showNote(S.lang === "en" ? P.photoNotice.en : P.photoNotice.ta);
+    await say(P.photoNotice);
+  }
   // no microphone recordings matters to the teacher, not the student: shown, not spoken
   if (S.noticeRecOff) showNote("Microphone access is off, so no recordings are kept. The exam works as normal.");
   S.starting = false;
   if (!S.prefs.practiced) return offerPractice();
   return startExam();
+}
+
+// ---------------------------------------------------------------- three photos in a timed exam (exam_photos.js)
+let photos = null;
+function initPhotos() {
+  const q = new URLSearchParams(location.search);
+  const plan = q.get("debug") === "1" && q.get("photoplan") ? q.get("photoplan").split(",").map(Number).filter((n) => n >= 0).slice(0, 3) : null;
+  photos = createPhotos({
+    sid: S.sid, token: S.token, minutes: S.minutes, plan: plan && plan.length === 3 ? plan : undefined, spacingMs: plan && plan.length === 3 ? 300 : undefined,
+    state: () => ({
+      running: S.mode === "exam" && S.begun && !S.paused && !["welcome", "practice", "finished"].includes(S.state) && S.events.some((e) => e.type === "start"),
+      elapsed: S.minutes && S.deadline ? S.minutes * 60 - (S.deadline - Date.now()) / 1000 : null,
+    }),
+    focus: () => { const b = $("wispr-box"); if (b && S.state !== "finished" && document.activeElement !== b) b.focus({ preventScroll: true }); },
+  });
+  S.photoState = photos.ph;
+  setInterval(() => photos.tick(), 1000);
 }
 
 // ---------------------------------------------------------------- practice round
@@ -1948,8 +1971,10 @@ async function boot() {
   setSession(ses.id);
   diag("session", { mode: ses.mode, input: ses.input, minutes: ses.minutes, resumed_events: (ses.events || []).length });
   S.mode = ses.mode;
+  S.fromList = !!ses.lobby; // came from the exam list: the photo notice was in the instructions it read
   for (const x of document.querySelectorAll(".exam-hide")) x.hidden = S.mode === "exam";
   S.minutes = ses.minutes;
+  if (S.mode === "exam" && !ses.finished) initPhotos();
   S.paper = ses.paper || await api(`/api/papers/${ses.paper_id}`); // the copy taken when the exam started
   S.answers = ses.answers || S.paper.questions.map(() => []);
   S.history = S.paper.questions.map(() => []); // undo covers changes made in this tab

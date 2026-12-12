@@ -120,18 +120,28 @@ def server(data_dir):
 
 
 @pytest.fixture(scope="session")
-def browser():
+def pw():
+    """One Playwright for the whole run (a second one cannot start in the same process)."""
     with sync_playwright() as p:
-        args = ["--autoplay-policy=no-user-gesture-required"]
+        yield p
+
+
+def launch_chrome(p, extra_args=()):
+    args = ["--autoplay-policy=no-user-gesture-required", *extra_args]
+    try:
+        return p.chromium.launch(channel="chrome", headless=True, args=args)
+    except Exception:
         try:
-            b = p.chromium.launch(channel="chrome", headless=True, args=args)
-        except Exception:
-            try:
-                b = p.chromium.launch(headless=True, args=args)
-            except Exception as e:  # no browser at all: skip, never download one
-                pytest.skip(f"no Chrome available for the end-to-end tests: {e}")
-        yield b
-        b.close()
+            return p.chromium.launch(headless=True, args=args)
+        except Exception as e:  # no browser at all: skip, never download one
+            pytest.skip(f"no Chrome available for the end-to-end tests: {e}")
+
+
+@pytest.fixture(scope="session")
+def browser(pw):
+    b = launch_chrome(pw)
+    yield b
+    b.close()
 
 
 @pytest.fixture
