@@ -234,6 +234,8 @@ body.student .talk { width: 100%; min-height: 64px; font-size: 1rem; }
 .cmds b { color: var(--accent); }
 .paper-wrap { padding: 0 22px 40px; }
 .choose-say { margin-top: 18px; color: var(--muted); font-size: .95rem; display: grid; gap: 6px; justify-items: center; }
+.choose-say > span { justify-self: stretch; text-align: center; }
+.choose-say > span [lang="ta"] { white-space: nowrap; }
 .choose-say textarea { width: min(420px, 90vw); font: inherit; font-size: 1.1rem; text-align: center; padding: 10px;
   border-radius: 12px; border: 2px dashed var(--line); background: var(--panel); color: var(--ink); }
 
