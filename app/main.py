@@ -2997,7 +2997,8 @@ def sheet(sid: str, k: str | None = Query(None)):
 {''.join(parts["rows"])}{talk_html}</main>
 {MARKING_JS.replace("__SID__", e(sid)) if marking else ""}{results_html}
 <script type="application/json" id="read-data">{blob}</script>
-<script type="module" src="/static/sheet_read.js?v={rv}"></script></body></html>"""
+<script type="module" src="/static/sheet_read.js?v={rv}"></script>
+<script type="module" src="/static/sheet_photos.js"></script></body></html>"""
 
 
 def _talk_section(sid: str, cfg: dict) -> str:
@@ -3450,3 +3451,7 @@ def results_page():
     if not results_enabled():
         raise HTTPException(404, "spoken results are off on this computer")
     return _versioned("results.html")
+
+
+from . import secure  # noqa: E402  (round 59: photos during a timed exam; after everything above exists)
+app.include_router(secure.router)

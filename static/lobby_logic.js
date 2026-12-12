@@ -71,6 +71,11 @@ const howTa = (input, key) => (input === "voice" ? "ஸ்பேஸ் பட்
   : key === "mac" ? "fn விசையை அழுத்திப் பிடித்தபடி" : key === "windows" ? "Ctrl மற்றும் Windows விசைகளை அழுத்திப் பிடித்தபடி" : "விஸ்பர் விசையை அழுத்திப் பிடித்தபடி");
 const howEn = (input, key) => (input === "voice" ? "Hold the space bar"
   : key === "mac" ? "Hold the fn key" : key === "windows" ? "Hold Ctrl and the Windows key" : "Hold the Wispr key");
+// said once before a timed exam (round 59): the camera takes 3 photos, which only the teacher sees
+export const PHOTO_NOTICE = {
+  en: "During this exam, the computer's camera takes 3 photos at random times, so your teacher knows it is you.",
+  ta: "இந்தத் தேர்வின்போது, கணினியின் கேமரா சீரற்ற நேரங்களில் மூன்று புகைப்படங்களை எடுக்கும். அது நீங்கள்தான் என்று உங்கள் ஆசிரியர் அறிவதற்காக.",
+};
 const facts = (e) => ({
   en: `${e.questions} ${e.questions === 1 ? "question" : "questions"}, ${e.marks} ${e.marks === 1 ? "mark" : "marks"}` +
     (e.minutes ? `, ${e.minutes} minutes` : ", no time limit"),
@@ -133,11 +138,13 @@ export const L = {
       (e.minutes ? `You have ${e.minutes} minutes. The clock starts after you say start, and your answers are submitted by themselves when time is up. `
         : e.mode === "practice" ? "This is a practice exam, with no time limit. " : "There is no time limit. ") +
       "While you write, you can say: repeat the question, next question, read my answer, where am I, and help. " +
+      (e.mode === "exam" ? PHOTO_NOTICE.en + " " : "") +
       "When you are ready, say start.",
     ta: `நல்லது. உங்கள் தேர்வு: ${e.title}. மொத்தம் ${e.questions} கேள்விகள், ${e.marks} மதிப்பெண்கள். ` +
       (e.minutes ? `உங்களுக்கு ${e.minutes} நிமிடங்கள் உள்ளன. நீங்கள் தொடங்கு என்று சொன்ன பிறகுதான் நேரம் தொடங்கும். நேரம் முடிந்ததும் பதில்கள் தானாகச் சமர்ப்பிக்கப்படும். `
         : e.mode === "practice" ? "இது ஒரு பயிற்சித் தேர்வு, நேரக் கட்டுப்பாடு இல்லை. " : "நேரக் கட்டுப்பாடு இல்லை. ") +
       "எழுதும்போது நீங்கள் சொல்லலாம்: கேள்வியை மீண்டும் படி, அடுத்த கேள்வி, என் பதிலைப் படி, நான் எங்கே இருக்கேன், உதவி. " +
+      (e.mode === "exam" ? PHOTO_NOTICE.ta + " " : "") +
       "தயாரானதும், தொடங்கு என்று சொல்லுங்கள்.",
   }),
   readyAgain: {

@@ -34,6 +34,11 @@ export const HELP_COMMANDS = {
 };
 
 export const P = {
+  // said once before a timed exam that did not start from the exam list (round 59)
+  photoNotice: {
+    ta: "இந்தத் தேர்வின்போது, கணினியின் கேமரா சீரற்ற நேரங்களில் மூன்று புகைப்படங்களை எடுக்கும். அது நீங்கள்தான் என்று உங்கள் ஆசிரியர் அறிவதற்காக.",
+    en: "During this exam, the computer's camera takes 3 photos at random times, so your teacher knows it is you.",
+  },
   welcome: (mode, input, key) => ({
     ta: "வணக்கம். இது எழுத்து. உங்கள் குரலால், யாருடைய உதவியும் இல்லாமல் தேர்வு எழுதலாம். " +
       (mode === "exam" ? "இது தேர்வு முறை. " : "இது பயிற்சி முறை. ") +

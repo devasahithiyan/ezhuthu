@@ -43,8 +43,16 @@
       <button type="button" id="check-again">Test again</button>
       <a href="/join">Join an exam</a> · <a href="/teacher">Teacher page</a>
     </p>
+    <section id="camera-step" aria-labelledby="camera-h">
+      <h2 id="camera-h">Camera <span lang="ta">· கேமரா</span></h2>
+      <p class="hint">During a timed exam the computer's camera takes 3 photos at random times, so the teacher knows who wrote it. The browser asks for the camera once on each laptop: press the button here and choose Allow, so it does not ask in the exam. The picture is shown here only and is not saved or sent.</p>
+      <p><button type="button" id="camera-test">Test the camera</button></p>
+      <p id="camera-result" role="status"></p>
+      <img id="camera-shot" alt="" hidden width="240">
+    </section>
     <p class="hint">Also in Wispr Flow's settings: turn styles and auto-edits off, so it types exactly what the student says.</p>
   </main>
   <script type="module" src="/static/check.js"></script>
+  <script type="module" src="/static/check_camera.js"></script>
 </body>
 </html>
