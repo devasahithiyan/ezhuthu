@@ -81,7 +81,15 @@ def test_import_map_comes_before_any_module_script(client):
         assert html.index('type="importmap"') < html.index('type="module"')
 
 
-def test_prebaked_only_server_keeps_the_natural_voices(tmp_path, monkeypatch):
+@pytest.fixture
+def fresh_engine():
+    """tts.engine() is cached for the life of the process; an earlier test may have cached "macos" on this Mac."""
+    tts.engine.cache_clear()
+    yield
+    tts.engine.cache_clear()
+
+
+def test_prebaked_only_server_keeps_the_natural_voices(tmp_path, monkeypatch, fresh_engine):
     """Vercel: no macOS say and no espeak-ng, but the pre-made natural-voice audio ships with the app. The page is told
     to use the server's audio, and a line without pre-made audio gets a 404 (that line only goes to the browser's
     voice) instead of a 204 (which switches the server's audio off for the rest of the exam: Tamil then came out

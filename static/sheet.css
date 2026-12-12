@@ -47,7 +47,7 @@ body.sheet .noans { color: #595959; }
 .talk-en { color: #555; font-size: .9rem; }
 
 /* spoken results: the teacher's note and the release button, under the marks */
-.results-bar { max-width: 52rem; margin: 1.5rem auto; padding: 1rem 1.2rem; border: 1px solid #ccd; border-radius: 8px; background: #f7f8fc; }
+.results-bar { max-width: 52rem; margin: 1.5rem auto; padding: 1rem 1.2rem; border: 1px solid #ccd; border-radius: 8px; background: #f7f8fc; color: #1f2430; }  /* own text colour: in dark mode the page text is near-white */
 .results-bar h2 { font-size: 1.1rem; margin-top: 0; }
 .results-bar textarea { width: 100%; font: inherit; }
 .results-bar .res-actions button { margin-right: .5rem; }
