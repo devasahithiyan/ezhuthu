@@ -436,7 +436,8 @@ function paperCard(p) {
 function drawPaperList() {
   const mine = papers.filter((p) => p.by_teacher), samples = papers.filter((p) => !p.by_teacher);
   $("my-papers").replaceChildren(...(mine.length ? mine.map(paperCard)
-    : [el("div", { class: "empty-card" }, el("p", {}, "You have not made a question paper yet. Press “+ New question paper” to make one, or paste one you already have.")) ]));
+    : [el("div", { class: "empty-card" }, el("p", {}, "You have not made a question paper yet. Press “+ New question paper” to make one, or paste one you already have."),
+      cfg.paper_builder ? el("button", { type: "button", class: "btn primary", onclick: () => openEditor() }, "+ New question paper") : null) ]));
   $("sample-papers").replaceChildren(...samples.map(paperCard));
 }
 async function loadPapers(keep) {
@@ -1088,7 +1089,8 @@ function liveCard(r) {
   const noContact = !r.finished && r.mode === "exam" && r.minutes && r.started && !r.paused && r.seen_ago >= 90;
   const [spoke, fresh] = spokeText(r);
   const card = el("article", { class: "live-card" + (noContact || r.integrity === false ? " warn" : r.finished ? " done" : ""), "aria-label": who },
-    el("h2", { class: "lname" }, who, r.code ? el("span", { class: "lcode" }, r.code) : null),
+    el("div", { class: "lhead" }, el("h2", { class: "lname" }, who, r.code ? el("span", { class: "lcode" }, r.code) : null),
+      liveLine(r) === rowStatus(r)[0] ? null : el("span", { class: `pill ${rowStatus(r)[1]}` }, rowStatus(r)[0])),
     el("p", { class: "lq" }, liveLine(r)),
     r.total ? el("p", { class: "lmeta" }, `${r.answered ?? 0} of ${r.total} answered`) : null,
     el("p", { class: "lmeta" + (fresh ? " fresh" : "") }, spoke),
