@@ -253,6 +253,7 @@ def test_class_exam_on_the_teacher_page(new_page, base):
     t.wait_for_function(f"() => [...document.querySelectorAll('#sitting option')].some(o => o.value === '{sit}')")
     t.select_option("#sitting", sit)
     t.wait_for_function("() => !document.getElementById('sitting-bar').hidden")
+    t.click("#sit-more > summary")  # class exam actions sit in a menu since round 59
     t.click("#sit-codes")
     t.wait_for_function(f"() => document.getElementById('code-grid').textContent.includes('{sessions[2]['code']}')")
     grid = t.inner_text("#code-grid")

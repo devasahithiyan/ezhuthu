@@ -40,6 +40,7 @@ def test_tamil_corrections_and_colloquial_commands(new_page, base):
     assert session_row(base, ex["id"])["finished"]
 
     page.goto(f"{base}/sheet/{ex['id']}")
+    page.click("details.sheet-details > summary")  # the records are under Details since round 59
     body = page.inner_text("body")
     assert "கேட்டது:" in body and "இல்ல இல்ல" in body and "Answers verified" in body
     assert "ஆக்சிஜன்" in page.locator(".qp-item").first.inner_text()

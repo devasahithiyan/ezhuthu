@@ -7,7 +7,7 @@
 import httpx
 import pytest
 
-from .conftest import begin, new_exam, open_exam, speak, unique
+from .conftest import begin, new_exam, open_exam, open_more, speak, unique
 
 pytestmark = pytest.mark.e2e
 
@@ -29,7 +29,7 @@ def test_dialog_is_named_by_its_title_and_body(new_page, base):
     speak(s, "oxygen")
     t = new_page()
     t.goto(f"{base}/teacher#results")
-    t.locator(f'[aria-label="Pause the exam of {name}"]').click()
+    open_more(t, name).locator(f'[aria-label="Pause the exam of {name}"]').click()
     t.wait_for_selector("#dlg-ok", state="visible")
     assert t.evaluate("document.getElementById('dlg').getAttribute('aria-labelledby')") == "dlg-h"
     assert t.evaluate("document.getElementById('dlg').getAttribute('aria-describedby')") == "dlg-body"
@@ -74,6 +74,7 @@ def test_answer_papers_list_fits_1366x768(new_page, base):
     t = new_page()
     t.set_viewport_size({"width": 1366, "height": 768})
     t.goto(f"{base}/teacher#results")
+    open_more(t, name)
     btn = t.locator(f'[aria-label="Delete the answer paper of {name}"]')
     btn.wait_for(state="visible")
     m = t.evaluate("() => { const w = document.querySelector('#view-results .table-wrap'); return [w.scrollWidth, w.clientWidth]; }")

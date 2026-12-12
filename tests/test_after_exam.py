@@ -31,8 +31,8 @@ def test_sheet_keeps_its_parts(client):
     assert "Answers verified" in t and 'class="give-in"' in t and 'data-q="2"' in t
     assert 'id="give-total"' in t and 'id="join' not in t
     assert '<details class="no-print">' in t and "Answer paper as text" in t
-    assert 'class="qpaper sheet-paper"' in t and "Print / Save as PDF" in t and "/teacher#results" in t
-    assert "Press Enter to go to the next answer." in t
+    assert 'class="qpaper sheet-paper"' in t and "Download PDF" in t and "/teacher#results" in t
+    assert 'class="qp-audio"' in t or "<audio" not in t
     # a paper still being written has no marking boxes, no next-paper line
     ses = c.post("/api/setup", json={"paper_id": PAPER, "lang": "en", "student": "W", "mode": "exam"}).json()
     write(c, ses["id"], {"X-Session-Token": ses["token"]}, finished=False)
@@ -113,7 +113,7 @@ def test_the_sheet_script_has_the_enter_handler(client):
     t = c.get(f"/sheet/{people[0][1]}").text
     assert 'ev.key !== "Enter"' in t and "ev.preventDefault()" in t and '.next-mark' in t
     assert "give-in" in t and "api/session/" + people[0][1] + "/grades" in t
-    assert "Press Enter to go to the next answer." in m.MARKING_JS
+    assert "q-set" in m.MARKING_JS and "setTimeout" in m.MARKING_JS  # Full / Zero buttons and autosave
 
 
 # ---------------------------------------------------------------- print every answer paper
@@ -133,7 +133,7 @@ def test_print_all_answer_papers(client):
         assert n in t
     assert "Dev" not in t and "3 answer papers" in t and "Class 10 A" in t
     assert t.index("Arun") < t.index("Kavin") < t.index("Meena")  # by name
-    assert "Answers verified" in t and "Marks: " in t and "Print / Save as PDF" in t
+    assert "Answers verified" not in t and "Marks: " in t and "Print / Save as PDF" in t
     assert "no recording" not in t
 
 
@@ -173,11 +173,11 @@ def test_print_papers_show_the_marks_given(client):
     sid = people[0][1]
     grade(c, sid, {"2": 1.5})
     t = c.get("/print/answer-papers", params={"sitting": sit}).text
-    assert "Marks: 1.5/" in t and "Marks: <b>2.5 / " in t
+    assert "Marks: 1.5 / " in t and "2.5 / 9" in t and "Total" in t
     assert "still to mark" not in t
     sit2, p2 = class_of(c, ["Bala"], class_name="Other")
     t2 = c.get("/print/answer-papers", params={"sitting": sit2}).text
-    assert "to mark" in t2 and "still to mark" in t2
+    assert "still to mark" not in t2 and "___ / " not in t2  # Bala has app marks, so a total is printed
 
 
 # ---------------------------------------------------------------- the printable mark list

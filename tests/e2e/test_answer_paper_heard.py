@@ -22,6 +22,7 @@ def test_sheet_shows_as_heard_under_a_corrected_blank_and_a_cleaned_sentence(new
     assert session_row(base, ex["id"])["integrity"] is True
 
     page.goto(f"{base}/sheet/{ex['id']}")
+    page.click("details.sheet-details > summary")  # the records are under Details since round 59
     body = page.inner_text("body")
     assert "Answers verified" in body
     assert "oxygen" in page.locator(".qp-item").first.inner_text()

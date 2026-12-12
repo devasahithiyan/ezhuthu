@@ -57,7 +57,8 @@ def cells(t):
     assert box, "no name box"
     out = {}
     for lab, val in re.findall(r'<span class="id-l">(.*?)</span> <span class="id-v hw">(.*?)</span>', box.group(0)):
-        out[html.unescape(lab)] = html.unescape(val).replace("\xa0", "")
+        if html.unescape(lab) not in ("Total", "மொத்தம்"):  # the total box (round 59) is tested in test_r59_teacher2
+            out[html.unescape(lab)] = html.unescape(val).replace("\xa0", "")
     return out
 
 

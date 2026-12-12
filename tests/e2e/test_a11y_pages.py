@@ -17,7 +17,7 @@ STUDENT_LIVE = ["#paused-note"]  # the one region app.js shows without speaking 
 # what is known to be wrong today (substrings of the rule's messages); see the strict-xfail tests below
 KNOWN_TEACHER = []  # R53-A-2 and R53-A-8 are fixed
 KNOWN_CHECK = []  # R53-A-6 is fixed
-KNOWN_SHEET = ["headings: 0 visible h1", "headings: h3 follows no heading"]  # R53-A-7
+KNOWN_SHEET = []  # R53-A-7 fixed by the round 59 answer paper (an h1 title, h2 sections, darker greys)
 KNOWN_STUDENT_CHOOSER = []  # R53-A-3 fixed by the student redesign (lang=ta on every Tamil run)
 KNOWN_STUDENT_EXAM = []  # R53-A-3, A-4, A-5 fixed by the student redesign
 
@@ -90,23 +90,18 @@ def test_answer_paper_page_pinned(new_page, base):
     ex = finished_exam(base)
     page = new_page()
     page.goto(f"{base}/sheet/{ex['id']}?k={ex['token']}")
-    page.wait_for_selector("text=Answers verified")
+    page.wait_for_selector("#mk-paper .give-in")
     pinned(both_schemes(page, ["#give-msg"]), KNOWN_SHEET, "the answer paper")
     assert page.errors == []
     api(base, "DELETE", f"/api/session/{ex['id']}")
 
 
-@pytest.mark.xfail(strict=True, reason="R53-A-7: the answer paper (/sheet/<id>) has grey text that is too faint on its cream paper: "
-                   "“No answer” #999 is 2.80:1 and the .en glosses #777 are 4.40:1 (need 4.5:1; app/main.py sheet CSS / "
-                   "static/sheet.css), it has no h1 (the title is a <p class=qp-title>), and its first heading is an h3 "
-                   "(.qp-sec). Teacher side, not exam path. Fix: darker greys (#6b6b6b or darker), an h1 for the paper title, "
-                   "and h2 for the sections.")
 def test_R53_A7_answer_paper_is_readable_and_has_headings(new_page, base):
     ex = finished_exam(base)
     try:
         page = new_page()
         page.goto(f"{base}/sheet/{ex['id']}?k={ex['token']}")
-        page.wait_for_selector("text=Answers verified")
+        page.wait_for_selector("#mk-paper .give-in")
         assert both_schemes(page, ["#give-msg"]) == []
     finally:
         api(base, "DELETE", f"/api/session/{ex['id']}")

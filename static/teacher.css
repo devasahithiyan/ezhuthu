@@ -348,7 +348,6 @@ dialog .big-code { font: 700 var(--t-32)/1.3 var(--mono); letter-spacing: .1em; 
 .toolbar .seg.small:last-child { margin-left: auto; }
 .sitting-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin: var(--s-1) 0; padding: 12px var(--s-2); }
 .sitting-bar p { margin: 0; font-weight: 600; }
-.sitting-actions { display: flex; gap: var(--s-1); flex-wrap: wrap; }
 .count-line { font-size: var(--t-14); margin: var(--s-2) 0 var(--s-1); }
 #updated { font-size: var(--t-14); margin-left: var(--s-1); }
 #updated.stale { color: var(--bad); font-weight: 600; }
@@ -356,8 +355,7 @@ dialog .big-code { font: 700 var(--t-32)/1.3 var(--mono); letter-spacing: .1em; 
 .table-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow-x: auto; box-shadow: var(--shadow-1); }
 table.results { width: 100%; border-collapse: collapse; }
 .results th { text-align: left; font-size: .8125rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; padding: 12px var(--s-2); border-bottom: 1px solid var(--line); background: var(--surface-2); }
-.results td { padding: 14px var(--s-2); border-bottom: 1px solid var(--line); vertical-align: middle; }
-.results tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.results td { padding: 18px var(--s-2); border-bottom: 1px solid var(--line); vertical-align: middle; }
 .results tbody tr:hover td { background: var(--surface-3); }
 .results tr:last-child td { border-bottom: 0; }
 .results .who { font-weight: 600; }
@@ -373,7 +371,7 @@ table.results { width: 100%; border-collapse: collapse; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .m-only { display: none; }
 /* numbers line up on the right */
-.results th:nth-child(5), .results td.c-marks { text-align: right; }
+.results th:nth-child(4), .results td.c-marks { text-align: right; }
 
 /* live view: a card for each student */
 .live-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--s-2); margin-top: var(--s-1); }
@@ -420,7 +418,6 @@ table.results { width: 100%; border-collapse: collapse; }
   .head-actions { width: 100%; }
   .head-actions .btn { flex: 1; }
   #sitting { max-width: 100%; min-width: 0; width: 100%; flex: 1 1 100%; white-space: normal; text-overflow: ellipsis; }
-  .sitting-actions .btn { flex: 1 1 auto; }
   /* answer papers: each row becomes a small card */
   .table-wrap { background: none; border: 0; overflow: visible; box-shadow: none; }
   table.results, .results tbody { display: block; }
@@ -454,4 +451,29 @@ table.results { width: 100%; border-collapse: collapse; }
   body { background: #fff; color: #000; }
   .panel { border: 0; box-shadow: none; padding: 0; }
   .code-card { break-inside: avoid; }
+}
+
+/* round 2: calmer lists and a "More" menu for the actions a teacher rarely needs */
+.more-menu { position: relative; display: inline-block; vertical-align: middle; }
+.more-menu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu > summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); }
+.more-menu[open] > summary { background: var(--surface-3); border-color: var(--muted); }
+.more-menu .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 12rem; padding: 4px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow-2); display: grid; gap: 2px; text-align: left; white-space: normal; }
+.more-menu .menu-item { font: inherit; font-size: var(--t-14); text-align: left; min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); cursor: pointer; }
+.more-menu .menu-item:hover { background: var(--surface-3); }
+.more-menu .menu-item.danger { color: var(--bad); }
+.more-menu .menu-item.danger:hover { background: var(--bad-soft); }
+.more-menu .menu-item[aria-busy="true"] { opacity: .5; cursor: progress; }
+.sitting-actions .menu { right: auto; left: 0; }
+.results td.act { overflow: visible; }
+.table-wrap { overflow: visible; }
+.foot-line { margin: var(--s-3) 0 0; font-size: var(--t-14); }
+.results .c-who .who { font-size: var(--t-16); }
+.view { padding-bottom: var(--s-4); }
+.view-head h1 { margin-bottom: var(--s-half); }
+@media (max-width: 900px) { .results tr .act .more-menu .menu { right: auto; left: 0; } }
+@media (max-width: 900px) {
+  .results td.act { white-space: normal; }
+  .results td.act > * { margin: 2px 0 2px 6px; }
 }

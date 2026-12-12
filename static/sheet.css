@@ -68,3 +68,104 @@ body.sheet .noans { color: #595959; }
   .id-box { break-inside: avoid; }
   .id-v { border-bottom-color: #555; }
 }
+
+/* =================================================================== teacher round 2: the marking page */
+@page { size: A4; margin: 16mm 15mm; }
+body.sheet { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Tamil", "Tamil Sangam MN", sans-serif; }
+.no-print-head .tools { justify-content: space-between; }
+.tools-r { display: flex; gap: 10px; align-items: center; }
+body.sheet .no-print-head a, body.sheet .no-print-head button { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
+  border: 1.5px solid #1d3f9e; border-radius: 8px; font: 600 .95rem/1 inherit; background: #fff; color: #1d3f9e; text-decoration: none; cursor: pointer; }
+body.sheet .no-print-head a.back { border-color: transparent; background: transparent; padding-left: 0; }
+body.sheet .no-print-head a:hover, body.sheet .no-print-head button:hover { background: #eef1fb; }
+:focus-visible { outline: 3px solid #1d3f9e; outline-offset: 2px; }
+
+/* the sticky bar: total, progress, saved, previous / next student */
+body.sheet .give-bar { position: sticky; top: 0; bottom: auto; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px;
+  max-width: 860px; margin: 6px auto 12px; padding: 10px 18px; background: #fff; color: #1b1b1b; border: 1px solid #d9d2bd; border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+.give-bar p { margin: 0; }
+.gb-total { font-size: 1.05rem; }
+.gb-total b { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+#give-left { color: #595959; font-size: .9rem; }
+.gb-prog { color: #333; }
+#give-msg { color: #1f6a35; flex: 1 1 14rem; }
+.gb-nav { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; font-size: .92rem; }
+.gb-nav a { min-height: 32px; display: inline-flex; align-items: center; padding: 0 10px; border: 1.5px solid #1d3f9e; border-radius: 8px; text-decoration: none; font-weight: 600; }
+.gb-pos { color: #595959; }
+
+/* one question: the question, the answer, the marks */
+body.sheet main#mk-paper { padding: 26px 34px 30px; }
+body.sheet #mk-paper .qp-head { text-align: left; border-bottom: 0; padding-bottom: 0; }
+body.sheet #mk-paper .qp-title { font-size: 1.4rem; font-family: inherit; }
+body.sheet #mk-paper .qp-item { display: block; padding: 18px 0 16px; border-bottom: 1px solid #e6dfcb; }
+.mk-q { display: grid; grid-template-columns: 2em 1fr auto; gap: 4px; align-items: baseline; }
+.mk-text { margin: 0; line-height: 1.55; font-size: 1.05rem; font-weight: 600; }
+.mk-a { margin: 8px 0 0 2em; }
+.mk-ans { margin: 4px 0 0; font-size: 1.2rem; line-height: 1.5; }
+.mk-opts { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 0 4px; padding: 0; color: #595959; font-size: .95rem; }
+.mk-opts li.chosen { color: #1d3f9e; font-weight: 700; }
+body.sheet .noans { margin: 4px 0; }
+.mk-give { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 12px 0 0 2em; }
+.mk-give .give { margin: 0; font-weight: 600; }
+.mk-give .give-in { width: 4.5rem; min-height: 38px; font-size: 1.05rem; text-align: center; border: 1.5px solid #6b6b6b; border-radius: 8px; background: #fff; color: #1b1b1b; }
+.give-of { font-weight: 400; color: #595959; }
+.q-set { min-height: 32px; padding: 0 12px; font: 600 .9rem/1 inherit; background: #fff; color: #1d3f9e; border: 1.5px solid #9aa7d6; border-radius: 8px; cursor: pointer; }
+.q-set:hover { background: #eef1fb; }
+.mk-src { font-size: .82rem; color: #595959; }
+.cmt { margin: 8px 0 0 2em; font-size: .92rem; }
+.cmt summary { cursor: pointer; color: #1d3f9e; width: fit-content; min-height: 24px; }
+.cmt-in { display: block; width: 100%; max-width: 34rem; margin-top: 6px; min-height: 36px; padding: 0 10px; font: inherit; border: 1.5px solid #8d8d8d; border-radius: 8px; background: #fff; color: #1b1b1b; }
+#mk-paper .suggest { margin: 0; }
+#mk-paper .suggest-btn { margin: 0; min-height: 32px; border: 1.5px solid #9aa7d6; border-radius: 8px; background: #fff; color: #1d3f9e; font-weight: 600; font-size: .9rem; }
+#mk-paper .suggest-out { margin-top: 6px; }
+
+/* the records, out of the way */
+.sheet-details { margin-top: 26px; font-size: .92rem; border-top: 1px solid #d9d2bd; padding-top: 10px; }
+.sheet-details > summary { cursor: pointer; color: #1d3f9e; font-weight: 600; min-height: 24px; }
+.mk-meta { color: #595959; margin: 8px 0; }
+.next-line { margin: 22px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+body.sheet a.next-mark { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 10px; background: #1d3f9e; color: #fff; font-weight: 700; text-decoration: none; }
+body.sheet a.next-mark:hover { background: #163283; }
+.results-bar summary { cursor: pointer; font-weight: 600; min-height: 24px; }
+.results-bar { max-width: 860px; }
+@media screen and (max-width: 760px) {
+  body.sheet main#mk-paper { padding: 18px 14px 24px; }
+  body.sheet .give-bar { padding: 4px 10px; gap: 0 12px; font-size: .85rem; line-height: 1.3; margin-bottom: 8px; }
+  .gb-total { font-size: .95rem; }
+  .gb-total b { font-size: 1.05rem; }
+  #give-msg { flex: 1 1 8rem; font-size: .82rem; }
+  .gb-nav { margin-left: auto; gap: 6px; font-size: .82rem; }
+  .gb-nav a { min-height: 26px; padding: 0 8px; }
+  .mk-a, .mk-give, .cmt { margin-left: 0; }
+  .id-name { grid-column: auto; }
+}
+
+/* =================================================================== the clean answer sheet (print and PDF) */
+body.clean { background: #fff; color: #111; }
+body.clean main.sheet-paper { max-width: 800px; margin: 0 auto 30px; padding: 30px 40px; border: 0; border-radius: 0; box-shadow: none; background: #fff; color: #111;
+  font-family: Georgia, "Times New Roman", "Noto Serif Tamil", "Tamil Sangam MN", "Nirmala UI", Latha, serif; font-size: 12pt; line-height: 1.5; }
+body.clean .hw { font-family: inherit; color: #111; }
+.cp-head { text-align: center; margin-bottom: 14px; }
+.cp-school { margin: 0; font-size: .85rem; letter-spacing: .12em; text-transform: uppercase; color: #444; }
+.cp-title { margin: 4px 0 12px; font-size: 1.45rem; font-weight: 700; }
+body.clean .id-box { text-align: left; border: 1px solid #111; }
+body.clean .id-cell { border-right-color: #111; }
+body.clean .id-l { color: #333; }
+body.clean .id-v { font-size: 1.05rem; border-bottom: 1px dotted #666; }
+.cp-total { margin: 10px 0 0; text-align: right; font-size: 1.05rem; }
+.cp-sec { margin: 20px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #111; font-size: 1.05rem; break-after: avoid; }
+.cp-q { margin: 0; padding: 10px 0; border-bottom: 1px solid #ddd; break-inside: avoid; }
+.cp-qt { margin: 0; display: flex; gap: .5em; align-items: baseline; font-weight: 700; }
+.cp-n { flex: none; min-width: 1.6em; }
+.cp-t { flex: 1; }
+.cp-m { flex: none; font-weight: 400; color: #333; }
+.cp-ans { margin: 4px 0 0 2.1em; }
+.cp-none { color: #555; font-style: italic; }
+.cp-got { margin: 6px 0 0 2.1em; text-align: right; font-weight: 700; }
+@media print {
+  body.clean main.sheet-paper { max-width: none; padding: 0; margin: 0; }
+  .cp-sec, .cp-head { break-after: avoid; }
+}
+.cp-opts { margin: 4px 0 0 2.1em; color: #333; }
+body.clean .id-total .id-v { font-weight: 700; }

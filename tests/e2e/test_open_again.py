@@ -1,7 +1,7 @@
 """Round 42, item 5: the teacher opens a one-student exam again with one click and a confirm."""
 import pytest
 
-from .conftest import begin, new_exam, open_exam, speak, st, unique, wait_boot, wait_heard
+from .conftest import begin, new_exam, open_exam, open_more, speak, st, unique, wait_boot, wait_heard
 
 pytestmark = pytest.mark.e2e
 
@@ -17,6 +17,7 @@ def test_open_again_continues_the_exam(new_page, base):
 
     t = new_page()
     t.goto(f"{base}/teacher#results")
+    open_more(t, name)  # "Open again" sits in the row's More menu since round 59
     btn = t.locator(f'[aria-label="Open the exam of {name} again on this computer"]')
     btn.wait_for(state="visible")
     btn.click()

@@ -25,7 +25,7 @@
     <section id="view-exam" role="tabpanel" aria-labelledby="tab-exam" class="view">
       <div class="view-head">
         <h1>Start an exam</h1>
-        <p class="lead">Choose the paper, then hand the laptop to the student. The app reads the questions aloud and the student answers by voice.</p>
+        <p class="lead">Choose the paper and who is writing, then press Start.</p>
       </div>
 
       <div class="layout-2">
@@ -78,8 +78,7 @@
             </div>
             <div class="field">
               <label for="roll">Roll number <span class="opt">(optional)</span></label>
-              <input id="roll" maxlength="24" autocomplete="off" class="short" placeholder="e.g. 12" aria-describedby="roll-help">
-              <p class="help" id="roll-help">Printed on the answer sheet next to the name.</p>
+              <input id="roll" maxlength="24" autocomplete="off" class="short" placeholder="e.g. 12">
             </div>
           </div>
 
@@ -111,12 +110,11 @@
                 <label><input type="radio" name="readback" value="full" checked><span>Every word (recommended)</span></label>
                 <label><input type="radio" name="readback" value="brief"><span>A short note</span></label>
               </div>
-              <p class="help">With a short note the student hears “sentence 2 added” and can ask to hear the whole answer.</p>
             </fieldset>
             <fieldset class="field" id="talk-field" hidden>
               <legend>Talk mode</legend>
               <label><input type="checkbox" id="talk-on" checked> The student can ask the app about the exam in their own words</label>
-              <p class="help">For example “what did I write for question 2?” or “how many questions are left?”. The app answers only from the question paper, the student's own answers, the marks and the time. It never says whether an answer is right: “is it correct?” is politely refused. Every question asked is listed on the answer paper.</p>
+              <p class="help">The app answers only from the paper and the student's own answers. It never says whether an answer is right.</p>
             </fieldset>
           </details>
 
@@ -129,9 +127,9 @@
         <aside class="panel soft how" id="how">
           <h2>How it works</h2>
           <ol class="steps" id="how-one">
-            <li><b>Press Start</b> (below the form). The student's screen opens on this computer.</li>
-            <li><b>Hand it over.</b> The student presses any key once. Everything else is by voice, using the Wispr Flow app.</li>
-            <li><b>Read the answers.</b> When the student finishes, the paper appears under <em>Answer papers</em>.</li>
+            <li><b>Press Start.</b> The student's screen opens.</li>
+            <li><b>Hand it over.</b> The student answers by voice.</li>
+            <li><b>Read the answers</b> under <em>Answer papers</em>.</li>
           </ol>
           <ol class="steps" id="how-list" hidden>
             <li><b>Press Publish.</b> The exam goes on the exam list. Publish more than one if you like; students hear only what you publish.</li>
@@ -143,9 +141,7 @@
             <li><b>On each laptop</b> open <b class="join-url">/join</b> and type that student's code.</li>
             <li><b>Read the answers.</b> Each paper appears under <em>Answer papers</em>.</li>
           </ol>
-          <p class="help">Student laptops need to be on the same Wi-Fi as this computer.</p>
-          <p class="help"><a href="/static/check.html" id="check-open">Test this computer</a> before an exam: the speakers, the Tamil voice, Wispr Flow and the microphone, in about a minute. On a student's laptop, open <b class="join-url">/join</b> and press “Test this laptop first”.</p>
-          <p class="help"><a href="/static/guide.html" id="guide-open" target="_blank">Printable setup guide</a> (one or two pages)</p>
+          <p class="help"><a href="/static/check.html" id="check-open">Test this computer</a> before an exam (about a minute) · <a href="/static/guide.html" id="guide-open" target="_blank">Printable setup guide</a></p>
           <p class="help" id="addr-saved" hidden>Using the address you saved. <button type="button" class="link" id="addr-forget">Type it again</button></p>
           <div id="addr-box" class="addr-box" hidden>
             <h3 id="addr-h">This computer's address on the Wi-Fi</h3>
@@ -188,7 +184,7 @@
         <div class="view-head row">
           <div>
             <h1>Question papers</h1>
-            <p class="lead">Make your own papers, or use a sample. Students only hear the questions, never your answers.</p>
+            <p class="lead">Make your own papers, or use a sample.</p>
           </div>
           <button type="button" class="btn primary" id="new-paper">+ New question paper</button>
         </div>
@@ -202,7 +198,7 @@
         <p><button type="button" class="link" id="back-to-papers">← All question papers</button></p>
         <div class="view-head">
           <h1 id="editor-h">New question paper</h1>
-          <p class="lead">Type the questions below, or paste a paper you already have. Add the answers so the app can give marks for blanks and choices.</p>
+          <p class="lead">Type the questions, or upload a paper you already have. Add the answers so the app can mark blanks and choices.</p>
         </div>
 
         <div class="panel">
@@ -274,11 +270,10 @@
       <div class="view-head row">
         <div>
           <h1>Answer papers</h1>
-          <p class="lead">Every exam taken here. Open one to read the answers, hear the student's voice, give marks and print it.</p>
+          <p class="lead">Open a paper to read the answers and give marks.</p>
         </div>
         <div class="head-actions">
           <button type="button" class="btn" id="marks-open" aria-expanded="false" aria-controls="marks-box">Download marks</button>
-          <button type="button" class="btn" id="export">Save a backup copy</button>
         </div>
       </div>
 
@@ -311,23 +306,26 @@
       </div>
       <div id="sitting-bar" class="panel soft sitting-bar" hidden>
         <p id="sitting-sum" role="status"></p>
-        <div class="sitting-actions">
-          <button type="button" class="btn small" id="sit-codes">Show the codes not used yet</button>
-          <button type="button" class="btn small" id="sit-csv">Download marks</button>
-          <button type="button" class="btn small" id="sit-marks">Print the mark list</button>
-          <button type="button" class="btn small" id="sit-papers">Print every answer paper</button>
-        </div>
+        <details class="more-menu sitting-actions" id="sit-more">
+          <summary class="btn small">Class exam actions</summary>
+          <div class="menu">
+            <button type="button" class="menu-item" id="sit-codes">Show the codes not used yet</button>
+            <button type="button" class="menu-item" id="sit-csv">Download marks</button>
+            <button type="button" class="menu-item" id="sit-marks">Print the mark list</button>
+            <button type="button" class="menu-item" id="sit-papers">Print every answer paper</button>
+          </div>
+        </details>
       </div>
       <p class="muted count-line"><span id="count" aria-live="polite"></span> <span id="updated"></span></p>
       <div id="live" class="live-grid" hidden aria-label="Students in this exam, live"></div>
       <div class="table-wrap">
         <table class="results">
           <caption class="sr-only">Answer papers, newest first</caption>
-          <thead><tr><th>Student</th><th>Paper</th><th>Date</th><th>Status</th><th>Marks</th><th><span class="sr-only">Actions</span></th></tr></thead>
-          <tbody id="rows"><tr><td colspan="6" class="empty loading">Loading…</td></tr></tbody>
+          <thead><tr><th>Student</th><th>Paper</th><th>Status</th><th>Marks</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody id="rows"><tr><td colspan="5" class="empty loading">Loading…</td></tr></tbody>
         </table>
       </div>
-      <p class="help">Blanks and choices are marked by the app; you can change any mark on the paper. Written answers are marked by you.</p>
+      <p class="foot-line"><button type="button" class="link" id="export">Save a backup copy</button></p>
     </section>
   </main>
 

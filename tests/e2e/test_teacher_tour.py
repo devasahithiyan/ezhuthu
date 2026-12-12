@@ -12,7 +12,7 @@ import pytest
 
 from tests import upload_fixtures as F
 
-from .conftest import FAST, api, new_exam, unique
+from .conftest import FAST, api, new_exam, open_sit_menu, unique
 
 pytestmark = pytest.mark.e2e
 
@@ -124,7 +124,13 @@ def start_clock(base, ex, say="oxygen"):
 
 
 def row(page, name):
-    return page.locator("#rows tr", has_text=name)
+    r = page.locator("#rows tr", has_text=name)
+    r.first.wait_for(state="attached")
+    page.wait_for_function("(n) => !document.getElementById('find').value || [...document.querySelectorAll('#rows tr')].every(r => r.textContent.includes(n))", arg=name)  # a search has finished redrawing the list
+    summary = r.locator("details.more-menu > summary")  # Pause, Open again, New code and Delete sit in the row's "More" menu
+    if summary.count() and not summary.first.evaluate("s => s.parentElement.open"):
+        summary.first.click()
+    return r
 
 
 # ------------------------------------------------------------------ 1. start an exam, tabs, class lists, address
@@ -461,6 +467,7 @@ def test_answer_papers_tab(new_page, base, tmp_path):
     says(page, "#sitting-sum", "3 students")
     sum_ = page.inner_text("#sitting-sum")
     assert "1 code not used yet" in sum_ and "1 writing" in sum_ and "1 submitted" in sum_, sum_
+    open_sit_menu(page)  # class exam actions sit in a menu since round 59
     codes_btn = page.locator("#sit-codes")
     codes_btn.click()
     page.wait_for_function("!document.getElementById('view-exam').hidden && !document.getElementById('codes').hidden")
@@ -468,15 +475,16 @@ def test_answer_papers_tab(new_page, base, tmp_path):
     assert page.locator("#code-grid .who").inner_text() == names[2]
     page.click("#tab-results")
     with page.expect_download() as dl:
+        open_sit_menu(page)
         page.click("#sit-csv")
     assert dl.value.suggested_filename.endswith(".csv")
     marks = open(dl.value.path(), encoding="utf-8-sig").read()
     assert names[1] in marks and "Answers verified" in marks.splitlines()[0]
-    pop = new_popup(page, lambda: page.click("#sit-marks"))
+    pop = new_popup(page, lambda: (open_sit_menu(page), page.click("#sit-marks")))
     assert "/print/marks?sitting=" in pop.url and names[1] in pop.inner_text("body")
     clean(pop)
     pop.close()
-    pop = new_popup(page, lambda: page.click("#sit-papers"))
+    pop = new_popup(page, lambda: (open_sit_menu(page), page.click("#sit-papers")))
     assert "/print/answer-papers?sitting=" in pop.url and pop.inner_text("body").strip()
     clean(pop)
     pop.close()
@@ -542,7 +550,7 @@ def test_answer_papers_tab(new_page, base, tmp_path):
     page.fill("#find", names[1])
     row(page, names[1]).get_by_role("link", name=f"Open the answer paper of {names[1]}").click()
     page.wait_for_url(re.compile(r"/sheet/[0-9a-f]{16}"))
-    page.wait_for_selector("text=Answers verified")
+    page.wait_for_selector("text=Answers verified", state="attached")  # under Details since round 59
     page.go_back()
     page.wait_for_function("document.querySelectorAll('#paper option').length > 0")
 
