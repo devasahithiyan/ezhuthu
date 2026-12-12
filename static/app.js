@@ -4,7 +4,7 @@
 // Every step is spoken; every utterance is acknowledged with a tone; every change is read back
 // and confirmed with yes/no; the student can always say "help" (உதவி) or "status" (நிலை).
 
-import { P, COMMAND_WORDS } from "./prompts_ta.js";
+import { P, COMMAND_WORDS, HOME } from "./prompts_ta.js";
 import { Speaker, BrowserSTT } from "./voice.js";
 import { WavRecorder, beep, cue, setCues } from "./recorder.js";
 import { diag, setSession, flush as flushDiag } from "./diag.js";
@@ -1839,6 +1839,8 @@ function chooseLanguage() {
   return new Promise((resolve) => {
     let talking = false;
     const done = (lang) => {
+      clearTimeout(timer);
+      talking = false;
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onPointer, true);
       speaker.cancel();
@@ -1847,17 +1849,43 @@ function chooseLanguage() {
       $("chooser").hidden = true;
       resolve(lang);
     };
+    // The voice-first start. Any key wakes it (Chrome lets a page speak only after one); 5 seconds
+    // after the page opens it speaks by itself when the student has already pressed or tapped
+    // something. With no exam open it says so and how to practise. If a teacher has opened an exam
+    // in the meantime, the exam list (/exams) takes over: it reads the exams and takes the number.
+    const practiceLink = new URLSearchParams(location.search).has("practice");
+    const woke = () => !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    let timer = null;
+    const say2 = async (line) => {
+      speaker.lang = "en";
+      await speaker.speak({ en: line.en, ta: "" });
+      speaker.lang = "ta";
+      await speaker.speak({ ta: line.ta, en: line.en });
+    };
     const readChoices = async () => {
       if (talking) return;
       talking = true;
+      clearTimeout(timer);
       speaker.server = S.cfg.tts && S.cfg.tts !== "browser";
       await speaker.ready;
-      speaker.lang = "en";
-      await speaker.speak({ en: "Ezhuthu. For an English exam, press E.", ta: "" });
-      speaker.lang = "ta";
-      await speaker.speak({ ta: "தமிழ் தேர்வுக்கு T அழுத்துங்கள்.", en: "For a Tamil exam, press T." });
+      let line = practiceLink ? HOME.choices : HOME.none;
+      if (!practiceLink) {
+        let open = [];
+        try { open = await api("/api/exams"); } catch (_) { open = []; }
+        if (open.length && talking) { // an exam was opened since this page loaded: the list reads it out
+          window.removeEventListener("keydown", onKey, true);
+          window.removeEventListener("pointerdown", onPointer, true);
+          location.replace("/exams" + (new URLSearchParams(location.search).get("debug") === "1" ? "?debug=1&awake=1" : "?awake=1"));
+          return;
+        }
+      }
+      diag("home_announce", { practice_link: practiceLink });
+      await say2(line);
       talking = false;
     };
+    timer = setTimeout(() => { if (woke()) readChoices(); }, 5000);
+    const wl = $("home-wake");
+    wl.replaceChildren(HOME.wake.en + " · ", Object.assign(document.createElement("span"), { lang: "ta", textContent: HOME.wake.ta }));
     const onKey = (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest(".choice");
@@ -1881,6 +1909,7 @@ function chooseLanguage() {
       const t = box.value.toLowerCase();
       if (/english|inglish|ஆங்கில|இங்கிலீஷ்/.test(t)) done("en");
       else if (/tamil|thamizh|tamizh|thamil|தமிழ்/.test(t)) done("ta");
+      else if (/practi[cs]e|பயிற்சி/.test(t)) done("en"); // "practice" alone: English practice (E or T picks the language)
       else if (t.trim().length > 2) { box.value = ""; readChoices(); }
     });
     window.addEventListener("keydown", onKey, true);

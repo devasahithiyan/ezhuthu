@@ -1,9 +1,10 @@
 /* Spoken results (/results): big, plain, readable for a helper looking over the student's shoulder. */
-.results #code { font-size: 1.6rem; letter-spacing: .15em; text-transform: uppercase; width: 12ch; padding: .3em .5em; }
+.results #code { font-size: 1.2em; letter-spacing: .15em; text-transform: uppercase; width: 12ch; padding: .3em .5em; border: 3px solid var(--edge); background: var(--panel); color: var(--ink); border-radius: 10px; }
 .results label { display: block; margin: 1rem 0 .4rem; font-weight: 600; }
-.results .now { font-size: 1.4rem; line-height: 1.5; min-height: 3em; }
-.results .now-en { color: #555; }
-.results .keys { color: #444; }
-.results .all { margin-top: 1.5rem; padding-left: 1.4rem; }
-.results .all li { margin: .4rem 0; }
-.results .all li.on { font-weight: 700; }
+.results .now { font-size: 1.1em; line-height: 1.6; min-height: 3em; }
+.results .now-en { color: var(--ink); }
+.results .keys { color: var(--ink); }
+.results .all { margin-top: 1.5rem; padding-left: 1.6rem; }
+.results .all li { margin: .5rem 0; }
+.results .all li.on { font-weight: 800; border-left: 6px solid var(--accent); padding-left: .5rem; margin-left: -.9rem; }
+.results .form-error { color: var(--bad); font-weight: 700; }

@@ -582,3 +582,17 @@ export const COMMAND_WORDS = [
   "வேகமா", "முடிஞ்சது", "ஆமாம்", "இல்லை", "பழையபடி", "மாற்று", "நீக்கு", "சேர்", "வாக்கியம்", "உதவி",
   "எழுத்துக்கூட்டு", "நிலை",
 ];
+
+// The voice-first start (the home page with no exam open, and the exam list's wake line): spoken
+// in English and then in Tamil, as the language chooser is.
+export const HOME = {
+  wake: { en: "Press any key to begin.", ta: "தொடங்க ஏதேனும் ஒரு விசையை அழுத்துங்கள்." },
+  none: {
+    en: "Ezhuthu. No exam is open right now. To practise, say practice, English or Tamil, or press E or T.",
+    ta: "எழுத்து. இப்போது தேர்வு எதுவும் திறக்கப்படவில்லை. பயிற்சி செய்ய, பயிற்சி, ஆங்கிலம் அல்லது தமிழ் என்று சொல்லுங்கள், அல்லது E அல்லது T அழுத்துங்கள்.",
+  },
+  choices: {
+    en: "Ezhuthu. For an English exam, press E. For a Tamil exam, press T.",
+    ta: "எழுத்து. ஆங்கிலத் தேர்வுக்கு E அழுத்துங்கள். தமிழ்த் தேர்வுக்கு T அழுத்துங்கள்.",
+  },
+};

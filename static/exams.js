@@ -5,6 +5,8 @@
 import "./say_as.js"; // how the voices say "Ezhuthu" (speech only)
 import { Speaker, BrowserSTT } from "./voice.js";
 import { createLobby } from "./lobby_logic.js";
+import { HOME } from "./prompts_ta.js";
+const WAKE = HOME.wake;
 
 const $ = (id) => document.getElementById(id);
 const debug = new URLSearchParams(location.search).get("debug") === "1";
@@ -214,4 +216,17 @@ window.addEventListener("pointerdown", (e) => {
   box.focus();
 });
 
-lobby.start().then(() => { drawList(); box.focus(); });
+// The voice-first start: the first key (above) reads the exams. Without one, 5 seconds after the page
+// opens it reads them by itself when the student has already pressed or tapped something here or on
+// the page before (Chrome keeps that across the redirect from /), and says nothing until a key otherwise.
+const woke = () => !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+const wakeLine = $("wake");
+lobby.start().then(() => {
+  drawList();
+  box.focus();
+  const idle = () => lobby.state === "idle" || lobby.state === "idle-none";
+  if (new URLSearchParams(location.search).get("awake") === "1" && woke() && idle()) lobby.wake();
+  setTimeout(() => { if (idle() && woke()) lobby.wake(); }, 5000);
+  // the wake line is announced once the page is ready (a live region speaks changes, not what was there at load)
+  if (idle()) wakeLine.replaceChildren(WAKE.en + " · ", Object.assign(document.createElement("span"), { lang: "ta", textContent: WAKE.ta }));
+});
