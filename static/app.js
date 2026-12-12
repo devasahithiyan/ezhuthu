@@ -1121,9 +1121,7 @@ async function command(it) {
     case "review":
       return say(P.review(emptyList(), [...S.flags].sort((a, b) => a - b), n, S.q + 1));
     case "finish":
-      return askConfirm({ kind: "finish" },
-        P.confirmFinish(S.answers.filter((a) => a.length).length, n, emptyList(),
-          [...S.flags].sort((a, b) => a - b)));
+      return screenThenFinish();
     case "start":
       return say(P.alreadyStarted);
     case "help": {
@@ -1238,10 +1236,50 @@ async function askConfirm(pending, line) {
   if (pending.kind === "maybeCommand" || pending.kind === "write") showUnderstood("asked");
   S.pending = pending;
   S.pendingLine = line;
-  pending.q = S.q; // a pending change always belongs to the question it was asked on
+  if (pending.q === undefined) pending.q = S.q; // a pending change always belongs to the question it was asked on
   try { localStorage.setItem(`ezhuthu:${S.sid}:pending`, JSON.stringify({ pending, line })); } catch (_) { /* off */ }
   setState("confirm");
   await say(line);
+}
+
+// Before "Finish and submit?": ask about written sentences that sound like talk to the app, one by
+// one. Nothing is deleted without a yes. Any failure or a slow server means no screening at all.
+function askFinish() {
+  return askConfirm({ kind: "finish" },
+    P.confirmFinish(S.answers.filter((a) => a.length).length, S.paper.questions.length, emptyList(),
+      [...S.flags].sort((a, b) => a - b)));
+}
+async function screenThenFinish() {
+  let found = [];
+  try {
+    await save();
+    const r = await api(`/api/session/${S.sid}/screen`, {}, 5000, true);
+    if (Array.isArray(r)) found = r.filter((f) => f && Number.isInteger(f.q) && Number.isInteger(f.n) && typeof f.text === "string");
+  } catch (_) { found = []; }
+  found = found.filter((f) => (S.answers[f.q - 1] || [])[f.n - 1] === f.text); // still what the server saw
+  S.screenQueue = found;
+  return nextScreen();
+}
+function nextScreen() {
+  const f = (S.screenQueue || [])[0];
+  if (!f) { S.screenQueue = null; return askFinish(); }
+  diag("screen_ask", { q: f.q, n: f.n });
+  return askConfirm({ kind: "screen", q: f.q - 1, n: f.n, text: f.text }, P.screenTalk(f.q, f.n, f.text));
+}
+async function onScreenReply(p, reply) {
+  clearPendingCopy();
+  const f = S.screenQueue.shift();
+  const back = S.q;
+  if (reply === "yes" && f) {
+    S.q = f.q - 1;
+    if (S.answers[S.q][f.n - 1] === f.text) apply({ kind: "delete", n: f.n });
+    S.q = back;
+    for (const g of S.screenQueue) if (g.q === f.q && g.n > f.n) g.n--;
+    render();
+    save();
+    await say(P.applied);
+  }
+  return nextScreen();
 }
 
 async function onConfirm(text) {
@@ -1275,6 +1313,7 @@ async function onConfirm(text) {
     setState("answer");
     return say(P.cancelled);
   }
+  if (p.kind === "screen" && S.screenQueue && S.screenQueue.length) { S.afterConfirm = null; return onScreenReply(p, reply); }
   if (p.q !== undefined) S.q = p.q;
   clearPendingCopy();
   if (reply === "no") {
@@ -1667,7 +1706,7 @@ async function doBegin() {
     try {
       const saved = JSON.parse(localStorage.getItem(`ezhuthu:${S.sid}:pending`) || "null");
       // undo needs this tab's history, which a reload does not keep: drop it rather than guess
-      if (saved && saved.pending && !["finish", "undo"].includes(saved.pending.kind)) {
+      if (saved && saved.pending && !["finish", "undo", "screen"].includes(saved.pending.kind)) {
         // whatever the student said to wake the page must not answer a question they have
         // not heard yet: drop it, then ask
         $("wispr-box").value = "";
