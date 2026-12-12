@@ -440,6 +440,8 @@ table.results { width: 100%; border-collapse: collapse; }
   .results td.act > * + * { margin-left: 0; }
   .results .empty { grid-column: 1 / -1; }
   .m-only { display: inline; }
+  /* the zebra rule (tr:nth-child(even) td) must not undo the wrapping of the row buttons on even rows */
+  .results tbody tr td.act, .results tbody tr:nth-child(even) td.act { display: flex; flex-wrap: wrap; gap: var(--s-1); white-space: normal; }
 }
 /* 1366x768: a timed one-student row has up to five buttons; let them wrap instead of scrolling the table sideways */
 @media (min-width: 901px) {
