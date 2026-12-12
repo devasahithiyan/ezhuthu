@@ -58,7 +58,7 @@ from . import results as spoken  # noqa: E402
 from .extract import UPLOAD_MAX, TOO_BIG, read_upload
 from .papers import (PaperError, slugify, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
                      save_new_paper)
-from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, resolve_choice_any, option_texts, clean_utterance, confirm_reply, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, resolve_choice_any, option_texts, clean_utterance, confirm_reply, looks_like_talk, repeats_question, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1392,6 +1392,35 @@ def session_clock(sid: str, x_session_token: str | None = Header(None)):
     return {"paused": bool(cfg.get("paused_at")), "seconds_left": max(0, round(dl - time.time())) if dl else None,
             "offline_s": round(offline_seconds(cfg)), "offline_long": bool(cfg.get("offline_long")),
             "finished": bool(sp.exists() and (read_json_safe(sp) or {}).get("finished"))}
+
+
+@app.post("/api/session/{sid}/screen")
+def screen_answers(sid: str, x_session_token: str | None = Header(None)):
+    """Before the student submits: the written sentences (long answers and blanks) that look like
+    talk to the app, as [{q, n, text}] with q and n counted from 1. Rules first; with a Groq key
+    the same sentences are also checked by the model. Nothing is changed here."""
+    cfg = authorised(sid, x_session_token)
+    sp = session_dir(sid) / "session.json"
+    s = read_json_safe(sp) if sp.exists() else None
+    if not isinstance(s, dict) or s.get("finished") or not isinstance(s.get("answers"), list):
+        return []
+    lang = cfg.get("lang", "ta")
+    try:
+        qs = exam_paper(sid)["questions"]
+    except HTTPException:
+        return []
+    cand = []  # (q, n, text, question text)
+    for qi, q in enumerate(qs):
+        a = s["answers"][qi] if qi < len(s["answers"]) and isinstance(s["answers"][qi], list) else []
+        if q.get("type") in ("long", "blank"):
+            qt = q_text(q, lang) + " " + q_text(q, "en" if lang != "en" else "ta")
+            cand += [(qi + 1, n + 1, t, qt) for n, t in enumerate(a) if isinstance(t, str) and t.strip()]
+    flagged = {i for i, c in enumerate(cand) if looks_like_talk(c[2], lang, c[3])}
+    if engines.groq_enabled() and cand:
+        extra = engines.groq_screen([c[2] for c in cand], lang)
+        if extra:
+            flagged |= {i for i in extra if i < len(cand) and not repeats_question(cand[i][2], cand[i][3])}
+    return [{"q": cand[i][0], "n": cand[i][1], "text": cand[i][2]} for i in sorted(flagged)]
 
 
 class FocusIn(NoLoneSurrogate):

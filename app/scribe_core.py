@@ -1532,3 +1532,47 @@ def verify_session(session: dict, utterances: dict) -> dict:
     except ReplayError as ex:
         problems.append(str(ex))
     return {"ok": not problems, "problems": problems, "events": len(session.get("events", []))}
+
+
+# ---------------------------------------------------------------- talk written into an answer
+# A student can talk to the app and have it written down as an answer sentence ("Did I attend all
+# the questions?"). Before submitting, the app asks about such sentences. The rules are
+# deliberately narrow: a missed one costs nothing, a wrong flag only costs one yes/no question.
+_TALK_STARTS = ("did i ", "have i ", "am i ", "can you ", "could you ", "will you ", "should i ", "do i ",
+                "is it time", "how much time", "how many ")
+_TALK_META = {"question", "questions", "answer", "answers", "exam", "time", "submit", "minutes", "marks",
+              "finish", "done", "me", "you"}
+_TALK_TA_META = ("கேள்வி", "பதில்", "நேரம்", "தேர்வு", "முடி", "சப்மிட்")
+_TALK_TA_Q = ("என்ன", "எவ்வளவு", "எத்தனை")
+_NOT_CONTENT = _TALK_META | {"what", "this", "that", "with", "have", "does", "from", "your", "about", "which",
+                             "there", "their", "these", "those", "were", "when", "where", "into", "also"}
+
+
+def _content_words(s: str) -> set:
+    return {w for w in words(s) if len(w) >= 4 and w not in _NOT_CONTENT}
+
+
+def repeats_question(sentence: str, question: str) -> bool:
+    """The sentence shares two or more content words with the question: it is an answer."""
+    return bool(question) and len(_content_words(sentence) & _content_words(question)) >= 2
+
+
+def looks_like_talk(sentence: str, lang: str = "en", question: str = "") -> bool:
+    """True if an answer sentence looks like talk to the app rather than answer content.
+    Never true for a sentence sharing two or more content words with the question."""
+    s = (sentence or "").strip()
+    if not s or len(words(s)) > 14:
+        return False
+    if repeats_question(s, question):
+        return False
+    if parse_intent(s, "answer"):
+        return True
+    low = " ".join(words(s))
+    toks = set(low.split())
+    if any(low.startswith(p) for p in _TALK_STARTS) and toks & _TALK_META:
+        return True
+    plain = s.rstrip(" ?.!।")
+    if re.search(r"[஀-௿]", s) and any(m in s for m in _TALK_TA_META):
+        if plain.endswith(("ா", "ஆ")) or any(q in s for q in _TALK_TA_Q):
+            return True
+    return False

@@ -246,6 +246,11 @@ export const P = {
     ta: `வாக்கியம் ${n}: ${bare(s)}. இதை நீக்கவா?`,
     en: `Sentence ${n}: ${bare(s)}. Delete it?`,
   }),
+  screenTalk: (q, n, s) => ({
+    student: true,
+    ta: `சமர்ப்பிக்கும் முன்: கேள்வி ${q}, வாக்கியம் ${n}: ${bare(s)}. இது பதில் இல்லாமல் என்னிடம் பேசியது போல் இருக்கிறது. இதை நீக்கவா? ஆமாம் அல்லது இல்லை என்று சொல்லுங்கள்.`,
+    en: `Before you submit: question ${q}, sentence ${n} says: '${bare(s)}'. That sounds like you were talking to me, not answering. Shall I delete it? Say yes or no.`,
+  }),
   confirmInsert: (s) => ({
     student: true,
     ta: `இதைச் சேர்க்கவா: ${bare(s)}?`,

@@ -205,6 +205,37 @@ def groq_understand(text: str, situation: str, question: str = "", pending: str 
 _GROQ_CACHE: dict = {}
 
 
+SCREEN_SYSTEM = """You check the written answers of a blind student's exam. The student dictates answers by voice and
+sometimes talks to the app or the examiner by mistake, and the words are written down as an answer sentence.
+You get a JSON list of {"i": index, "text": sentence}. Return {"talk": [indexes]} with ONLY the sentences that are
+clearly addressed to the app or the examiner (asking about time, marks, questions left, whether answers were
+saved, asking the app to do something). Never flag a weak, wrong, short or odd answer, and never a sentence that
+is about the subject of the exam. When unsure, leave it out."""
+
+
+def groq_screen(sentences: list, lang: str = "ta"):
+    """Indexes (into `sentences`) Groq thinks are talk to the app, or None on any failure or timeout.
+    One call, one attempt, never longer than about 3.5 s: the student is waiting to hear the next line."""
+    key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not key or not sentences:
+        return None
+    user = json.dumps({"exam_language": "English" if lang == "en" else "Tamil",
+                       "sentences": [{"i": i, "text": t[:300]} for i, t in enumerate(sentences[:80])]}, ensure_ascii=False)
+    body = {"model": os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b"),
+            "messages": [{"role": "system", "content": SCREEN_SYSTEM}, {"role": "user", "content": user}],
+            "temperature": 0, "max_tokens": 200, "response_format": {"type": "json_object"}}
+    req = urllib.request.Request(GROQ_URL, json.dumps(body).encode(), {
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ezhuthu/0.4"})
+    try:
+        with urllib.request.urlopen(req, timeout=min(3.5, float(os.environ.get("GROQ_TIMEOUT", "4")))) as r:
+            data = json.load(r)
+        out = json.loads(data["choices"][0]["message"]["content"])
+        idx = out["talk"]
+        return {i for i in idx if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < min(len(sentences), 80)}
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):
+        return None
+
+
 def _valid_groq(out):
     if not isinstance(out, dict) or out.get("kind") not in ("answer", "chatter", "command", "edit", "reply", "unclear"):
         return None
