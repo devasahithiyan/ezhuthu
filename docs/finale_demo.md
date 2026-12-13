@@ -1,7 +1,7 @@
 # Finale demo: the new moments (round 55c)
 
 This build is the finale build. Talk mode and spoken results are **on by default** (set `EZHUTHU_TALK=0` or
-`EZHUTHU_RESULTS=0` to turn one off). The voices now say the name as "Eh-loo-thoo"; the screen still shows "Ezhuthu".
+`EZHUTHU_RESULTS=0` to turn one off). The voices now say the name as "Eluthu"; the screen still shows "Ezhuthu".
 
 Everything in the existing run sheet (`finale_run_sheet.md`) and video script (`demo_video_script.md`) stays as it
 is and behaves exactly as before: `tests/test_r55_finale.py` runs every one of those lines in a live exam with talk

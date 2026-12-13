@@ -120,7 +120,7 @@ PREBAKED_SARVAM = PREBAKED.parent / "tts_sarvam"
 
 # How the voices should say a few words they get wrong (speech only; the screen keeps the written word).
 # English voices read "Ezhuthu" as something like "Isvadur". Kept the same as static/say_as.js.
-SAY_AS = [(re.compile(r"\bEzhuthu\b", re.I), "Eh-loo-thoo")]
+SAY_AS = [(re.compile(r"\bEzhuthu\b", re.I), "Eluthu")]
 
 
 engine.cache_clear = local_engine.cache_clear  # tests reset the cached local engine through engine()

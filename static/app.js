@@ -1735,7 +1735,8 @@ async function doBegin() {
   await new Promise((r) => setTimeout(r, 400));
   $("wispr-box").value = "";
   S.welcomed = true;
-  await say(P.welcomeGo(S.mode, S.input, platformKey()));
+  // From the exam list the student has just heard the instructions: no second welcome (13 Dec).
+  if (!S.fromList) await say(P.welcomeGo(S.mode, S.input, platformKey()));
   if (S.mode === "exam" && !S.fromList) { // timed exams: the camera notice, once (the exam list reads it in its instructions)
     showNote(S.lang === "en" ? P.photoNotice.en : P.photoNotice.ta);
     await say(P.photoNotice);

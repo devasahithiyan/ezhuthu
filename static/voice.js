@@ -7,6 +7,11 @@ export class Speaker {
   static BACKGROUND_MS = 30000; // prefetch
   static START_MS = 8000; // audio that never starts playing
   static TAIL_MS = 3000; // audio that plays but never reports its end
+  // The server's voice (Sarvam, pre-made at normal pace) is slow for a student who listens all day, so it is
+  // played this much faster in the browser, pitch kept. The student's own speed (faster/slower) multiplies it.
+  // The server is always asked for normal pace: that is the speed its pre-made lines are made at, so a student
+  // who sets another speed still hears the same voice (a different pace used to fall back to the default voice).
+  static SERVER_SPEED = 1.35;
 
   constructor() {
     this.rate = 1.0;
@@ -82,14 +87,14 @@ export class Speaker {
   // Fetch one piece of audio (memory cache, then server). Returns a Blob or null.
   _audio(piece, urgent = true) {
     this.cache = this.cache || new Map();
-    const key = `${this.lang}|${this.rate}|${piece}`;
+    const key = `${this.lang}|${piece}`;
     if (this.cache.has(key)) return this.cache.get(key);
     const job = this._slot(urgent).then(() => {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), urgent ? Speaker.URGENT_MS : Speaker.BACKGROUND_MS);
       return fetch("/api/tts", {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
-        body: JSON.stringify({ text: piece, rate: this.rate, lang: this.lang }),
+        body: JSON.stringify({ text: piece, rate: 1.0, lang: this.lang }),
       }).then(async (r) => {
         // the body counts too: a stalled download is aborted by the same timer
         if (r.status === 204) { this.server = false; return null; }
@@ -159,6 +164,8 @@ export class Speaker {
       if (gen !== this._gen) return resolve(true);
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
+      audio.preservesPitch = true;
+      audio.defaultPlaybackRate = audio.playbackRate = Math.min(2, Speaker.SERVER_SPEED * this.rate);
       this.audio = audio;
       let done = false;
       let startGuard = null;
