@@ -922,9 +922,11 @@ def parse_command(text: str):
 # ---------------------------------------------------------------- choose-the-answer questions
 LETTERS_EN = ["a", "b", "c", "d", "e", "f"]  # papers built here allow 6 options (a match with 6 pairs)
 LETTERS_TA = ["அ", "ஆ", "இ", "ஈ", "உ", "ஊ"]  # the letters Tamil Nadu papers use for options
-LETTER_SOUNDS = {"ay": 0, "eh": 0, "bee": 1, "be": 1, "bi": 1, "see": 2, "sea": 2, "cee": 2, "si": 2, "she": 2,
-                 "dee": 3, "di": 3, "ee": 4, "ef": 5, "eff": 5,
+LETTER_SOUNDS = {"ay": 0, "eh": 0, "hey": 0, "aye": 0, "ae": 0, "bee": 1, "be": 1, "bi": 1, "bea": 1,
+                 "see": 2, "sea": 2, "cee": 2, "si": 2, "she": 2, "ce": 2, "sie": 2, "sy": 2, "es": 2, "ess": 2,
+                 "dee": 3, "di": 3, "thee": 3, "dhee": 3, "ee": 4, "ef": 5, "eff": 5,
                  "ஏ": 0, "பி": 1, "சி": 2, "டி": 3, "எஃப்": 5}
+BARE_LETTER = {"s": 2, "es": 2, "ess": 2, "the": 3}
 CHOICE_FILLERS = {"option", "options", "answer", "is", "the", "my", "it", "its", "it's", "choice", "letter",
                   "i", "choose", "pick", "select", "think", "one", "விடை", "என்", "பதில்", "ஆப்ஷன்",
                   "தேர்வு", "சரியான", "எழுத்து", "சொல்கிறேன்", "is", "number", "எண்", "correct", "that",
@@ -1318,6 +1320,10 @@ def resolve_choice(text: str, options: list):
     if len(inside) == 1 and len(toks) <= 8:
         return inside[0]
     core = [w for w in toks if w not in CHOICE_FILLERS]
+    # A letter heard as a filler word, said alone (owner's test, 13 Dec): "C" typed as "S" / "es", "D" as "The".
+    # Only when it is the whole answer, and S is never one of the options.
+    if not core and len(toks) == 1 and toks[0] in BARE_LETTER and BARE_LETTER[toks[0]] < len(options):
+        return BARE_LETTER[toks[0]]
     if not core and len(toks) >= 2 and toks[-1] == "one" and toks[-2] in ("option", "number", "choice"):
         if not any(token_number(x) is not None for o in options for x in words(o)):
             return 0  # "option one" (when no option is itself a number)

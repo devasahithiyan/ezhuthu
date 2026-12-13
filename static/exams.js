@@ -83,7 +83,32 @@ const io = {
   show(state, line, lang) {
     document.body.dataset.state = state;
     document.documentElement.lang = lang;
-    $("now").textContent = lang === "en" ? line.en : line.ta;
+    const text = lang === "en" ? line.en : line.ta;
+    // the instructions (step 4) are long: on screen, one point per sentence; the voice reads the same words
+    let pts = state === "ready" ? text.split(/(?<=[.?!।])\s+(?=\S)/).filter((p) => p.trim()) : [];
+    if (/^(good|நல்லது)\.?$/i.test(pts[0] || "")) pts = pts.slice(1); // "Good." needs no line of its own
+    if (/^here is your exam\.?$/i.test(pts[0] || "") && pts[1]) pts = [`Here is your exam: ${pts[1]}`, ...pts.slice(2)];
+    if (pts.length > 2) {
+      const ul = document.createElement("ul");
+      ul.className = "points";
+      for (const p of pts) {
+        const li = document.createElement("li");
+        const m = p.match(/^(.*?:)\s*(.+?,.+?)\.?$/); // "While you write, you can say: a, b, and c."
+        if (m && li !== null && !/^here is your exam/i.test(p)) {
+          li.append(m[1] + " ");
+          for (const c of m[2].split(/,\s*(?:and\s+|மற்றும்\s+)?/)) {
+            const k = document.createElement("span");
+            k.className = "say-chip";
+            k.textContent = c.trim();
+            li.append(k, " ");
+          }
+        } else li.textContent = p;
+        ul.append(li);
+      }
+      $("now").replaceChildren(ul);
+    } else {
+      $("now").textContent = text;
+    }
     $("now").lang = lang;
     const st = STEP[state];
     $("step").hidden = !st;

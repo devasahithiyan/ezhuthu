@@ -17,3 +17,36 @@
 .exams .say-row label { font-size: .85em; }
 .exams .none a { display: inline-block; margin-top: .6rem; padding: .5rem .2rem; color: var(--accent); font-weight: 700; }
 .exams[data-state="countdown"] .now, .exams[data-state="gone"] .now { font-size: 2em; font-weight: 800; }
+
+/* ---- UI polish (13 Dec): one calm column; the exam page's two-column grid never applies here */
+.exams main.check-box { display: block; max-width: 44rem; margin: 6vh auto 4rem; padding: 0 1.5rem; }
+.exams h1 { font-size: 2rem; letter-spacing: -.01em; margin: 0 0 1.6rem; }
+.exams .wake { display: block; margin: 0 0 1.2rem; text-align: center; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.exams .now { padding: 1.1rem 1.3rem; border-radius: 14px; background: var(--panel); border: 1px solid var(--edge);
+  min-height: 0; margin: 0 0 1rem; }
+.exams .now:empty { display: none; }
+.exams .step { margin: 0 0 .5rem; font-size: .85rem; }
+.exams .exam-list button { border-radius: 14px; border-width: 2px; padding: 1.1rem 1.3rem; transition: border-color .15s, transform .15s; cursor: pointer; }
+.exams .exam-list button:hover { border-color: var(--accent); transform: translateY(-1px); }
+.exams .exam-list button:focus-visible { outline: 4px solid var(--accent); outline-offset: 3px; }
+.exams .exam-list .t { font-size: 1.25em; line-height: 1.3; }
+.exams .exam-list .f { color: var(--muted); margin-top: .2rem; }
+.exams #skip { display: block; width: 100%; margin: .2rem 0 1rem; padding: .8rem 1rem; font-size: 1.05rem; font-weight: 700;
+  border-radius: 12px; border: 2px dashed var(--accent); background: transparent; color: var(--accent); cursor: pointer; }
+.exams #skip[hidden] { display: none; }
+.exams #skip:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.exams .say-row { margin-top: 1.4rem; padding: 1.1rem 1.3rem; border-radius: 14px; border: 1px solid var(--edge); background: var(--panel); }
+.exams .say-row label { display: block; font-weight: 700; color: var(--ink); margin-bottom: .5rem; }
+.exams .say-row textarea { border-radius: 10px; }
+.exams .say-row .hint { margin: .6rem 0 0; font-size: .9rem; }
+/* step 4: the instructions as points */
+.exams .now .points { margin: 0; padding: 0; list-style: none; display: grid; gap: .55rem; }
+.exams .now .points li { position: relative; padding-left: 1.6rem; line-height: 1.5; }
+.exams .now .points li::before { content: ""; position: absolute; left: .2rem; top: .62em; width: .5rem; height: .5rem;
+  border-radius: 50%; background: var(--accent); }
+.exams .now .points li:first-child { font-weight: 700; }
+.exams .now .points li:last-child { font-weight: 700; color: var(--accent); }
+.exams .now .points li:first-child::before, .exams .now .points li:last-child::before { display: none; }
+.exams .now .points li:first-child, .exams .now .points li:last-child { padding-left: 0; }
+.exams .now .say-chip { display: inline-block; margin: .25rem .15rem 0 0; padding: .1rem .6rem; border-radius: 999px;
+  border: 1px solid var(--accent); font-size: .9em; white-space: nowrap; }

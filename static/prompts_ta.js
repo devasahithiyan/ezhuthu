@@ -154,7 +154,7 @@ export const P = {
   }),
   whichOption: (n) => ({
     ta: `எந்த விடை என்று புரியவில்லை. ${LETTERS_TA.slice(0, n).join(", ")} என்று ஒரு எழுத்தைச் சொல்லுங்கள்.`,
-    en: `I did not catch which option. Say one letter: ${LETTERS_EN.slice(0, n).join(", ")}.`,
+    en: `I did not catch which option. Say one letter: ${LETTERS_EN.slice(0, n).join(", ")}. Or say 'option C', or the answer's own words.`,
   }),
   // One English word: its letters too, so a word the speech engine heard wrongly ("ice" for "eyes") is caught
   // by ear. The student can then say the letters to correct it: "E, Y, E, S".

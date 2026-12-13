@@ -278,7 +278,7 @@ def test_class_exam_on_the_teacher_page(new_page, base):
     pa = new_page()
     pa.goto(f"{base}/print/answer-papers?sitting={sit}")
     body = pa.inner_text("body")
-    assert names[0] in body and names[1] in body
+    assert names[0] not in body and names[1] not in body  # no student name on the printed papers (13 Dec)
     assert "Not submitted" in body and names[2] in body
     assert pa.locator(".page-break").count() == 1
     assert pa.locator("audio, .give-in").count() == 0
