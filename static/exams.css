@@ -39,3 +39,14 @@
 .exams .say-row label { display: block; font-weight: 700; color: var(--ink); margin-bottom: .5rem; }
 .exams .say-row textarea { border-radius: 10px; }
 .exams .say-row .hint { margin: .6rem 0 0; font-size: .9rem; }
+/* step 4: the instructions as points */
+.exams .now .points { margin: 0; padding: 0; list-style: none; display: grid; gap: .55rem; }
+.exams .now .points li { position: relative; padding-left: 1.6rem; line-height: 1.5; }
+.exams .now .points li::before { content: ""; position: absolute; left: .2rem; top: .62em; width: .5rem; height: .5rem;
+  border-radius: 50%; background: var(--accent); }
+.exams .now .points li:first-child { font-weight: 700; }
+.exams .now .points li:last-child { font-weight: 700; color: var(--accent); }
+.exams .now .points li:first-child::before, .exams .now .points li:last-child::before { display: none; }
+.exams .now .points li:first-child, .exams .now .points li:last-child { padding-left: 0; }
+.exams .now .say-chip { display: inline-block; margin: .25rem .15rem 0 0; padding: .1rem .6rem; border-radius: 999px;
+  border: 1px solid var(--accent); font-size: .9em; white-space: nowrap; }
