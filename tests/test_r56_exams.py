@@ -231,6 +231,10 @@ def test_no_class_list_takes_the_roll_number_said(client):
     assert c.post(f"/api/exams/{eid}/checkin", json={"said": "My name is Deva."}).json()["name"] is None
     j = c.post(f"/api/exams/{eid}/join", json={"student": "7"}).json()
     assert j["student"] == "7" and j["mode"] == "practice"
+    # the teacher sees "roll number 7", never a name: the answer paper and the PDF's name say so too
+    row7 = next(r for r in c.get("/api/sessions").json() if r["id"] == j["id"])
+    assert row7["roll"] == "7" and row7["name"] == ""
+    assert m._sheet_file_name(setup_of(m, j["id"]), "Science") == "Answer sheet - 7 - Science"
     # a practice exam that has not written yet is still listed for the teacher
     row = next(r for r in c.get("/api/sessions").json() if r["id"] == j["id"])
     assert row["lobby"] == "joined"
