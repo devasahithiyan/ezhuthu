@@ -7,3 +7,7 @@ venv/
 sessions/
 .DS_Store
 .claude/
+
+desktop/node_modules
+desktop/build
+desktop/dist

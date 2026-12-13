@@ -1,0 +1,36 @@
+{
+  "name": "ezhuthu-desktop",
+  "productName": "Ezhuthu",
+  "version": "1.0.0",
+  "description": "Ezhuthu voice exam app for macOS",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prep": "bash prep.sh",
+    "start": "electron .",
+    "dist": "npm run prep && electron-builder --mac dir && codesign --force --deep -s - dist/mac-arm64/Ezhuthu.app"
+  },
+  "devDependencies": {
+    "electron": "latest",
+    "electron-builder": "latest"
+  },
+  "build": {
+    "appId": "org.ezhuthu.app",
+    "productName": "Ezhuthu",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "*.html", "*.css", "*-preload.js", "package.json"],
+    "extraResources": [
+      { "from": "build/python", "to": "python" },
+      { "from": "build/server", "to": "server" }
+    ],
+    "mac": {
+      "target": [{ "target": "dir", "arch": ["arm64"] }],
+      "identity": null,
+      "category": "public.app-category.education",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Ezhuthu listens to the student's spoken answers during an exam.",
+        "NSCameraUsageDescription": "Ezhuthu can take a photo at check-in so the teacher knows who sat the exam."
+      }
+    }
+  }
+}

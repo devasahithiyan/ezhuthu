@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self' 'unsafe-inline'">
+<title>Ezhuthu</title>
+<link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+<header class="brand"><span class="ta" lang="ta">எழுத்து</span><span class="dot">·</span><span class="en">Ezhuthu</span></header>
+<main>
+  <section class="cards" aria-label="Choose who you are">
+    <button id="teacher" class="card" aria-label="Teacher. Set papers, open exams, see answer papers. Shortcut T or 1." autofocus>
+      <span class="card-title">Teacher <kbd>T</kbd></span>
+      <span class="card-sub">Set papers, open exams, see answer papers</span>
+    </button>
+    <button id="student" class="card" aria-label="Student. Take an exam by voice. Shortcut S or 2.">
+      <span class="card-title">Student <kbd>S</kbd></span>
+      <span class="card-sub">Take an exam by voice</span>
+    </button>
+  </section>
+
+  <section class="panel" aria-labelledby="lan-h">
+    <div class="row">
+      <h2 id="lan-h">Student laptops join over Wi-Fi</h2>
+      <label class="switch"><input type="checkbox" id="lan" role="switch" aria-labelledby="lan-h"><span class="track"></span></label>
+    </div>
+    <div id="lan-addr" class="addr" hidden aria-live="polite"></div>
+    <p id="lan-note" class="note" hidden></p>
+  </section>
+
+  <section class="panel" aria-labelledby="join-h">
+    <h2 id="join-h">On a student's Mac: join a teacher's Mac</h2>
+    <form id="join" class="row gap">
+      <label class="sr" for="addr">Teacher address</label>
+      <input id="addr" type="text" inputmode="url" placeholder="e.g. 192.168.1.20" autocomplete="off" spellcheck="false">
+      <button type="submit" class="btn">Join</button>
+    </form>
+    <p id="join-msg" class="note" role="status"></p>
+  </section>
+</main>
+<footer>
+  <button id="data" class="link">Open data folder</button>
+  <span id="ver" class="ver"></span>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+async function refresh() {
+  const s = await window.ezhuthu.getState();
+  $('lan').checked = s.lan;
+  $('lan-addr').hidden = !s.lan;
+  $('lan-addr').textContent = s.lan ? (s.lanUrl ? s.lanUrl + '/join' : 'Wi-Fi address not found') : '';
+  $('lan-note').hidden = !s.lan;
+  $('lan-note').textContent = 'Type this address on the student laptop.';
+  $('ver').textContent = 'Version ' + s.version;
+  if (s.teacherAddr && !$('addr').value) $('addr').value = s.teacherAddr.replace(/^https?:\/\//, '');
+}
+$('teacher').onclick = () => window.ezhuthu.openTeacher();
+$('student').onclick = () => window.ezhuthu.openStudent();
+$('data').onclick = () => window.ezhuthu.openData();
+$('lan').onchange = async e => {
+  e.target.disabled = true; $('lan-note').hidden = false; $('lan-note').textContent = 'Restarting the server…';
+  try { await window.ezhuthu.setLan(e.target.checked); } finally { e.target.disabled = false; await refresh(); }
+};
+$('join').onsubmit = async e => {
+  e.preventDefault();
+  const r = await window.ezhuthu.joinTeacher($('addr').value);
+  if (r && !r.ok) $('join-msg').textContent = r.error; else $('join-msg').textContent = 'Saving and restarting…';
+};
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target; if (t && (t.tagName === 'INPUT' && t.type === 'text')) return;
+  const k = e.key.toLowerCase();
+  if (k === 't' || k === '1') { e.preventDefault(); $('teacher').click(); }
+  else if (k === 's' || k === '2') { e.preventDefault(); $('student').click(); }
+});
+refresh(); $('teacher').focus();
+</script>
+</body>
+</html>
