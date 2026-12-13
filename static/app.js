@@ -232,6 +232,8 @@ async function speakNow(line) {
 function setState(st) {
   if (S.state !== st) diag("state", { from: S.state, to: st, q: S.q + 1 });
   S.state = st;
+  const skipBtn = $("skip-practice");
+  if (skipBtn) skipBtn.hidden = st !== "practice" || !S.practice;
   const labels = S.lang === "en" ? {
     welcome: "Press any key to begin", answer: "Your turn: speak your answer", edit: "Say what to change",
     payload: "Say the new words", confirm: "Say yes or no", finished: "Submitted", practice: "Practice: nothing is recorded",
@@ -1801,6 +1803,8 @@ async function offerPractice() {
   diag("practice", { step: "offer" });
   await say(P.practiceOffer);
 }
+
+$("skip-practice")?.addEventListener("click", () => { if (S.practice) endPractice(false); });
 
 async function endPractice(done) {
   diag("practice", { step: done ? "done" : "skipped", at: S.practice ? S.practice.step : null });

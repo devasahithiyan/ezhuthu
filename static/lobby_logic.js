@@ -19,6 +19,8 @@ const START = re("start|begin|ready|i am ready|i'm ready|im ready|let's start|le
 const REPEAT = re("repeat|again|say it again|say again|once more|what|pardon|sorry|மீண்டும்|திரும்ப|மறுபடியும்|ரிப்பீட்|என்ன");
 const BACK = re("back|go back|change exam|change the exam|other exam|another exam|exam list|list|பின்னால்|பின்|வேறு தேர்வு|தேர்வு பட்டியல்|பட்டியல்");
 const PRACTICE = /practi[cs]e|பயிற்சி/i;
+const SKIP = /^(?:(?:ok|okay|please)\s+)?(?:skip|skip (?:this|it|ahead)|next|move on|ஸ்கிப்|அடுத்து|தாண்டு)(?=\s|$)/i;
+export const isSkip = (t) => SKIP.test(norm(t));
 
 // a negative anywhere in a yes ("It is not me", "ஆமா இல்ல", "Correct, no wait") is not a yes
 const NEG_ANY = /(?:^|\s)(?:no|not|nope|wait|never|dont|இல்ல|இல்லை|இல்லீங்க|வேண்டாம்|வேணாம்)(?=\s|$)/i;
@@ -296,11 +298,40 @@ export function createLobby(io) {
       await io.wait(600);
     }
     if (g !== lb.gen) return;
+    return enter();
+  }
+
+  function enter() {
+    lb.gen++;
     lb.state = "gone";
     io.practised && io.practised(lb.student);
     io.handoff && io.handoff(lb.session.id);
     io.go(`/?session=${encodeURIComponent(lb.session.id)}&k=${encodeURIComponent(lb.session.token)}`);
   }
+
+  // "Skip": move on one step without waiting for the lines (the demo has no 4 minutes). Check-in is the one step
+  // that cannot be skipped: the exam needs a roll number. Returns true when it did something.
+  lb.canSkip = () => (["confirm", "sound", "heard", "ready", "countdown"].includes(lb.state)
+    || (["idle", "list"].includes(lb.state) && lb.exams.length === 1));
+  lb.skip = () => {
+    switch (lb.state) {
+      case "idle": case "list":
+        if (lb.exams.length !== 1) return false; // which exam? only the student can say
+        choose(0);
+        return true;
+      case "confirm": join(); return true;
+      case "sound": case "heard": instructions(); return true;
+      case "ready": // straight in: the teacher is still told the exam started
+        lb.state = "countdown";
+        (async () => {
+          try { await io.api("POST", `/api/session/${lb.session.id}/lobby`, { stage: "started" }, lb.session.token); } catch (_) { /* the teacher's view only */ }
+          enter();
+        })();
+        return true;
+      case "countdown": enter(); return true;
+      default: return false;
+    }
+  };
 
   function back() {
     lb.exam = null;
@@ -355,6 +386,7 @@ export function createLobby(io) {
     if (one === "y" || one === "n") t = one === "y" ? "yes" : "no";
     else if (one === "r" && ["list", "none", "idle", "idle-none"].includes(lb.state)) return readList();
     else if (one === "p" && ["none", "idle-none"].includes(lb.state)) return io.go("/?practice=1");
+    if (isSkip(t) && !["name", "none", "idle-none", "loading", "gone"].includes(lb.state) && lb.skip()) return undefined;
     switch (lb.state) {
       case "idle": case "idle-none": {
         const i = lb.state === "idle" ? pickFrom(t, lb.exams) : null;

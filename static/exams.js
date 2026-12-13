@@ -89,10 +89,12 @@ const io = {
     $("step").hidden = !st;
     if (st) $("step").textContent = st[lang === "en" ? "en" : "ta"];
     drawList();
+    $("skip").hidden = !lobby.canSkip();
   },
 };
 
 const lobby = createLobby(io);
+$("skip").addEventListener("click", () => lobby.skip());
 if (debug) window.__lobby = lobby;
 
 function drawList() {

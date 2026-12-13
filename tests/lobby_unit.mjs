@@ -1,6 +1,6 @@
 // Unit checks of static/lobby_logic.js (the exam list's words), run by tests/test_r56_exams.py.
 // Prints one JSON line: {"failed": [...], "checked": n}. Not a test module by itself.
-import { norm, yesNo, isStart, isRepeat, isBack, pickFrom, L, createLobby } from "../static/lobby_logic.js";
+import { isSkip, norm, yesNo, isStart, isRepeat, isBack, pickFrom, L, createLobby } from "../static/lobby_logic.js";
 
 const failed = [];
 let checked = 0;
@@ -180,5 +180,17 @@ eq("no exams: p opens practice", r.went, "/?practice=1");
 // a closed exam (409) says so and reads the list again
 r = await run(ta, ["WAKE", "1", "மீனா"], (m, path, b) => (path.endsWith("/checkin") ? { error: { status: 409, detail: "this exam is closed; ask your teacher" } } : server(m, path, b)));
 eq("closed exam back to list", r.states[2][1], "list");
+
+// Skip (13 Dec): each step after the check-in moves on at once, by the word or the button
+for (const t of ["skip", "Skip.", "skip this", "next", "ஸ்கிப்"]) eq(`isSkip(${t})`, isSkip(t), true);
+for (const t of ["skipper", "Meena", "yes", "start", "nextdoor"]) eq(`isSkip(${t})`, isSkip(t), false);
+r = await run(mixed, ["WAKE", "1", "Meena", "skip", "skip", "skip"], server);
+eq("skip: confirm, sound, ready", r.states.map((x) => x[1]).slice(0, 6), ["list", "name", "confirm", "sound", "ready", "gone"]);
+r = await run(mixed, ["WAKE", "1", "skip"], server);
+eq("skip cannot pass the check-in", r.states.map((x) => x[1]), ["list", "name", "name"]);
+r = await run(mixed, ["WAKE", "skip"], server);
+eq("skip cannot pick one of several exams", r.states.map((x) => x[1]), ["list", "list"]);
+r = await run([three[0]], ["WAKE", "skip"], server);
+eq("skip picks the only exam", r.states.map((x) => x[1]), ["list", "name"]);
 
 console.log(JSON.stringify({ failed, checked }));
