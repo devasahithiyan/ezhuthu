@@ -477,3 +477,28 @@ table.results { width: 100%; border-collapse: collapse; }
   .results td.act { white-space: normal; }
   .results td.act > * { margin: 2px 0 2px 6px; }
 }
+
+/* ================================================================ UI polish (13 Dec) */
+/* milestone 3: the start-an-exam form reads as three clear steps, with one strong action */
+.bar { backdrop-filter: saturate(1.2) blur(8px); }
+.wrap > h1, .page-head h1 { font-size: 1.75rem; }
+.panel { border-radius: 16px; padding: 28px; }
+.choice span { border-radius: 14px; padding: 16px 18px; min-height: 84px; }
+.choice b { font-size: 1.05rem; margin-bottom: 2px; }
+.choice input:checked + span { box-shadow: inset 0 0 0 2px var(--brand); }
+.seg { border-radius: 12px; }
+.field { margin-bottom: 26px; }
+.field > label, .field > legend { font-size: .95rem; letter-spacing: .01em; }
+select, input[type="text"], input[type="number"], input[type="search"], textarea { border-radius: 10px; }
+.btn { border-radius: 10px; }
+.btn.primary { font-weight: 700; box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 35%, transparent); }
+.btn.primary:hover { transform: translateY(-1px); }
+/* milestone 4: paper cards and the answer-papers table */
+.paper-grid { gap: 20px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.paper-card { border-radius: 16px; padding: 22px 24px; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.paper-card:hover { transform: translateY(-2px); border-color: var(--brand); }
+.paper-card h3 { font-size: 1.1rem; line-height: 1.35; }
+.paper-card .card-actions { gap: 8px; padding-top: 14px; }
+table.results th { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+table.results tbody tr { transition: background-color .12s; }
+table.results tbody tr:hover { background: var(--surface-2); }
