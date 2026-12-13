@@ -130,9 +130,8 @@ def test_print_all_answer_papers(client):
     assert t.count('class="qpaper sheet-paper"') == 3
     assert "<audio" not in t and "give-in" not in t and "give-total" not in t and "<details" not in t
     for n in ("Meena", "Arun", "Kavin"):
-        assert n in t
+        assert n not in t  # no student name on a printed answer paper (13 Dec): the roll number only
     assert "Dev" not in t and "3 answer papers" in t and "Class 10 A" in t
-    assert t.index("Arun") < t.index("Kavin") < t.index("Meena")  # by name
     assert "Answers verified" not in t and "Marks: " in t and "Print / Save as PDF" in t
     assert "no recording" not in t
 
@@ -162,7 +161,7 @@ def test_print_by_paper_covers_every_class_exam(client):
     class_of(c, ["Meena"], class_name="A")
     class_of(c, ["Arun"], class_name="B")
     t = c.get("/print/answer-papers", params={"paper_id": PAPER}).text
-    assert "Meena" in t and "Arun" in t and t.count('class="page-break"') == 1
+    assert "Meena" not in t and "Arun" not in t and t.count('class="page-break"') == 1
     mk = c.get("/print/marks", params={"paper_id": PAPER}).text
     assert "Meena" in mk and "Arun" in mk
 
@@ -214,7 +213,7 @@ def test_marks_list_escapes_and_keeps_tamil_names(client):
     assert "<img src=x" not in t and "&lt;img src=x onerror=1&gt;" in t
     assert "வகுப்பு &lt;b&gt;10&lt;/b&gt;" in t and "<b>10</b>" not in t
     pa = c.get("/print/answer-papers", params={"sitting": sit}).text
-    assert "<script>alert" not in pa and "<img src=x" not in pa and "மீனா" in pa
+    assert "<script>alert" not in pa and "<img src=x" not in pa and "மீனா" not in pa
 
 
 # ---------------------------------------------------------------- marks.csv did not change
