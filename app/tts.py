@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from functools import lru_cache
 from pathlib import Path
@@ -68,7 +69,9 @@ def _sarvam(text: str, rate: float, lang: str) -> bytes:
 
 
 def media_type(audio: bytes) -> str:
-    return "audio/wav" if audio[:4] == b"RIFF" else "audio/mpeg"
+    if audio[:4] == b"RIFF":
+        return "audio/wav"
+    return "audio/mp4" if audio[4:8] == b"ftyp" else "audio/mpeg"
 
 
 @lru_cache(maxsize=1)
@@ -112,6 +115,8 @@ def local_engine():
 
 
 PREBAKED = Path(__file__).resolve().parent.parent / "data" / "tts"
+# the same fixed lines in the Sarvam voice (tools/prebake_sarvam.py): data/tts_sarvam/<voice>/<key>.mp3
+PREBAKED_SARVAM = PREBAKED.parent / "tts_sarvam"
 
 # How the voices should say a few words they get wrong (speech only; the screen keeps the written word).
 # English voices read "Ezhuthu" as something like "Isvadur". Kept the same as static/say_as.js.
@@ -149,7 +154,13 @@ def prebaked(text: str, rate: float, lang: str):
     tools/prebake_tts.py), used at normal speed so even a Docker run (espeak-ng only) sounds natural."""
     if abs(float(rate) - 1.0) > 0.01 or os.environ.get("TTS_PREBAKED", "1") == "0":
         return None
-    p = PREBAKED / lang / f"{prebaked_key(lang, text)}.m4a"
+    key = prebaked_key(lang, text)
+    p = PREBAKED_SARVAM / sarvam_voice(lang) / f"{key}.mp3"  # the Sarvam voice first: one voice for the whole exam
+    if p.exists():
+        return p.read_bytes()
+    if engine() == "sarvam":
+        return None  # a line not pre-made in this voice: made live by Sarvam, never Vani in between
+    p = PREBAKED / lang / f"{key}.m4a"
     return p.read_bytes() if p.exists() else None
 
 
@@ -167,9 +178,13 @@ def synth(text: str, rate: float, cache_dir: Path, lang: str = "ta") -> bytes:
         out = cache_dir / f"{key}.mp3"
         if out.exists():
             return out.read_bytes()
-        if time.time() >= _sarvam_down_until:
+        if time.time() >= _sarvam_down_until and re.search(r"\w", text):  # "." alone: nothing to say
             try:
                 data = _sarvam(text, rate, lang)
+            except urllib.error.HTTPError as e:
+                if e.code not in (400, 422):  # Sarvam refused only this text: the network is fine, no rest
+                    _sarvam_down_until = time.time() + SARVAM_REST_S
+                log.warning("Ezhuthu: Sarvam voice failed (%s), local voice: %s", e.code, e)
             except Exception as e:  # any failure: this line goes to the local engine or the browser's voice
                 _sarvam_down_until = time.time() + SARVAM_REST_S
                 log.warning("Ezhuthu: Sarvam voice failed, local voice for %.0f s: %s", SARVAM_REST_S, e)

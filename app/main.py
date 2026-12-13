@@ -1866,7 +1866,7 @@ def speak(body: TtsIn):
         return Response(audio, media_type=tts.media_type(audio), headers={"Cache-Control": "private, max-age=86400"})
     ready = tts.prebaked(body.text, body.rate, body.lang)
     if ready:
-        return Response(ready, media_type="audio/mp4", headers={"Cache-Control": "private, max-age=86400"})
+        return Response(ready, media_type=tts.media_type(ready), headers={"Cache-Control": "private, max-age=86400"})
     if tts.engine() is None:
         return missing
     try:

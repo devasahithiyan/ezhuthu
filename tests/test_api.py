@@ -468,10 +468,11 @@ def test_intent_returns_the_answer_before_a_command(client):
 def test_prebaked_natural_voice_for_fixed_lines(client, monkeypatch):
     c, m = client
     monkeypatch.setattr(m.tts, "engine", lambda: None)  # even with no live engine (no espeak, no say)
+    # pre-made in the Sarvam voice (13 Dec), so the whole exam speaks in one voice
     r = c.post("/api/tts", json={"text": "Question 1.", "lang": "en"})
-    assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4" and len(r.content) > 1000
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg" and len(r.content) > 1000
     r = c.post("/api/tts", json={"text": "கேள்வி 1.", "lang": "ta"})
-    assert r.status_code == 200 and r.headers["content-type"] == "audio/mp4"
+    assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg" and len(r.content) > 1000
     # other speeds and other lines: that line only goes to the browser's voice (404; round 55c)
     assert c.post("/api/tts", json={"text": "Question 1.", "lang": "en", "rate": 1.2}).status_code == 404
     assert c.post("/api/tts", json={"text": "a sentence nobody pre-made", "lang": "en"}).status_code == 404

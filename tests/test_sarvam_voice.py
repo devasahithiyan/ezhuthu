@@ -6,6 +6,7 @@ import base64
 import importlib
 import io
 import json
+import re
 import subprocess
 
 import pytest
@@ -121,7 +122,38 @@ def test_premade_lines_and_the_browser_switch_still_win(sarvam, monkeypatch):
                                       capture_output=True, text=True, check=True).stdout)
     text = next(t for t in lines["ta"] if (tts.PREBAKED / "ta" / f"{tts.prebaked_key('ta', t)}.m4a").exists())
     r = c.post("/api/tts", json={"text": text, "lang": "ta"})
-    assert r.headers["content-type"] == "audio/mp4" and fake.calls == []  # the pre-made audio, no call
+    assert r.headers["content-type"] == "audio/mpeg" and fake.calls == []  # pre-made in the Sarvam voice, no call
+    assert r.content == (tts.PREBAKED_SARVAM / "gokul_ta_narration" / f"{tts.prebaked_key('ta', text)}.mp3").read_bytes()
+    # another voice chosen: that line is made live in it, never Apple's Vani in between
+    monkeypatch.setenv("SARVAM_VOICE_TA", "vijay_ta_narration")
+    r = c.post("/api/tts", json={"text": text, "lang": "ta"})
+    assert r.content == MP3 and fake.calls[-1]["body"]["speaker"] == "vijay_ta_narration"
+    monkeypatch.delenv("SARVAM_VOICE_TA")
+    made = len(fake.calls)
     monkeypatch.setenv("TTS_ENGINE", "browser")
     assert tts.engine() is None and c.post("/api/tts", json={"text": "Hello.", "lang": "en"}).status_code == 204
-    assert fake.calls == []
+    assert len(fake.calls) == made  # the browser switch: no call
+
+
+def test_every_fixed_line_is_pre_made_in_the_sarvam_voice():
+    """tools/prebake_sarvam.py was run for every fixed line, in both languages: one voice, no live call."""
+    lines = json.loads(subprocess.run(["node", str(tts.PREBAKED.parent.parent / "tools" / "prebake_lines.mjs")],
+                                      capture_output=True, text=True, check=True).stdout)
+    for lang, texts in lines.items():
+        d = tts.PREBAKED_SARVAM / tts.SARVAM_VOICES[lang]
+        missing = [t for t in texts if re.search(r"\w", t) and not (d / f"{tts.prebaked_key(lang, t.strip())}.mp3").exists()]
+        assert not missing, f"{len(missing)} {lang} lines not pre-made; run tools/prebake_sarvam.py: {missing[:3]}"
+
+
+def test_a_refused_line_does_not_rest_sarvam(sarvam, monkeypatch):
+    """A 400 is about that text only (Sarvam will not say it); the next line still gets the natural voice."""
+    import urllib.error
+    c, fake = sarvam
+
+    def refuse(req, timeout=None):
+        fake.calls.append(json.loads(req.data))
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, None)
+    monkeypatch.setattr(tts.urllib.request, "urlopen", refuse)
+    assert c.post("/api/tts", json={"text": "Odd line.", "lang": "en"}).status_code == 404
+    assert tts._sarvam_down_until == 0.0
+    assert c.post("/api/tts", json={"text": ".", "lang": "en"}).status_code == 404 and len(fake.calls) == 1  # never sent

@@ -103,7 +103,7 @@ def test_prebaked_only_server_keeps_the_natural_voices(tmp_path, monkeypatch, fr
     c = TestClient(m.app)
     assert tts.mode() == "prebaked" and c.get("/api/config").json()["tts"] == "prebaked"
     ta = c.post("/api/tts", json={"text": "எழுத்துக்கு வருக.", "lang": "ta"})
-    assert ta.status_code == 200 and ta.headers["content-type"] == "audio/mp4"
+    assert ta.status_code == 200 and ta.headers["content-type"] == "audio/mpeg"  # pre-made in the Sarvam voice (13 Dec)
     assert c.post("/api/tts", json={"text": "Welcome to Ezhuthu.", "lang": "en"}).status_code == 404  # respelled
     assert c.post("/api/tts", json={"text": "Something never made ahead.", "lang": "en"}).status_code == 404
     monkeypatch.setenv("TTS_PREBAKED", "0")
