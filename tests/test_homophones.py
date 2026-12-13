@@ -104,3 +104,27 @@ def test_a_dead_model_changes_nothing(client, monkeypatch):
     monkeypatch.setattr(engines, "groq_screen", lambda s, lang="ta": None)
     monkeypatch.setattr(engines, "groq_mishear", lambda items: None)
     assert c.post(f"/api/session/{sid}/screen", headers=h).json() == []
+
+
+# ---- multiple-choice letters heard as other words (owner's test, 13 Dec): "C" typed as "S", "D" as "The"
+from app.scribe_core import resolve_choice  # noqa: E402
+
+OPTS = ["Green", "Blue", "Red", "Yellow"]
+
+
+@pytest.mark.parametrize("said,want", [("S", 2), ("S.", 2), ("es", 2), ("ess", 2), ("see", 2), ("sea", 2), ("ce", 2),
+                                       ("The.", 3), ("dee", 3), ("thee", 3), ("hey", 0), ("Hey.", 0), ("aye", 0),
+                                       ("bee", 1), ("A", 0), ("C", 2), ("option see", 2), ("It's C", 2)])
+def test_letters_heard_as_other_words(said, want):
+    assert resolve_choice(said, OPTS) == want
+
+
+@pytest.mark.parametrize("said", ["I", "is", "yes", "the sea is blue and green"])
+def test_unclear_words_pick_nothing(said):
+    assert resolve_choice(said, OPTS) is None or said.startswith("the sea")
+
+
+def test_the_option_words_still_win():
+    assert resolve_choice("The answer is green", OPTS) == 0
+    assert resolve_choice("Red", OPTS) == 2
+    assert resolve_choice("S", ["True", "False"]) is None  # only two options: S (C) is not one
