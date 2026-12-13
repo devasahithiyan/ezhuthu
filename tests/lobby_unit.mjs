@@ -79,7 +79,12 @@ eq("one mark singular", /1 question, 1 mark in all/.test(L.instructions({ ...sam
 eq("every line checked", lines.length >= 30, true);
 eq("read-back has one full stop", L.heardBack("இன்று மழை பெய்கிறது.").ta.startsWith("நான் கேட்டது: இன்று மழை பெய்கிறது. சரியாக"), true);
 eq("read-back en has one full stop", L.heardBack("Hello there!").en.startsWith("I heard: Hello there. If"), true);
-eq("not-on-list has one full stop", L.notOnList("Ramesh.").en.startsWith("I could not find Ramesh on"), true);
+eq("not-on-list has one full stop", L.notOnList("12.").en.startsWith("Roll number 12 is not on"), true);
+// roll number only (13 Dec): no line asks for or says a name
+for (const [k, v] of [["askName", L.askName(sample, "wispr-app", "mac")], ["noName", L.noName], ["nameAgain", L.nameAgain], ["confirm", L.confirm("12")], ["sound", L.sound("12", "wispr-app", "mac")]]) {
+  eq(`${k} has no name`, /\bname\b|பெயர்/i.test(v.en + v.ta), false);
+}
+eq("confirm says the roll number", L.confirm("12").en, "Roll number 12. Is that right? Say yes or no.");
 for (const [k, x] of lines) {
   eq(`line ${k} has en`, typeof x?.en === "string" && x.en.trim().length > 0 && !/undefined|NaN|null|\[object/.test(x.en), true);
   eq(`line ${k} has ta`, typeof x?.ta === "string" && x.ta.trim().length > 0 && !/undefined|NaN|null|\[object/.test(x.ta), true);

@@ -24,7 +24,7 @@ from tests.test_sittings import PAPER, join, start_class, write
     ("12 மீனா", ("மீனா", "12")), ("மீனா (12)", ("மீனா", "12")), ("அருண் குமார், 7", ("அருண் குமார்", "7")),
     ("Meena", ("Meena", "")), ("Arun Kumar", ("Arun Kumar", "")), ("மீனா", ("மீனா", "")),
     ("Meena, 10 A", ("Meena, 10 A", "")), ("10 A Meena", ("10 A Meena", "")), ("", ("", "")),
-    ("12", ("12", "")), ("  12   Kavin  ", ("Kavin", "12")),
+    ("12", ("", "12")), ("  12   Kavin  ", ("Kavin", "12")),
 ])
 def test_split_roll(entry, want):
     assert lobby.split_roll(entry) == want

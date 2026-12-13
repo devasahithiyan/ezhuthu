@@ -162,14 +162,14 @@ function scheduleTurnTone() {
   }, 700);
 }
 
-function hush() {
+function hush(fadeMs = 0) {
   // keep what was cut off, so "repeat" can bring it back
   const cut = [nowLine, ...waiting].filter(Boolean);
   if (cut.length) { S.cut = cut; S.cutTurn = S.turns || 0; }
   waiting.length = 0;
   nowLine = null;
   sayGen++;
-  speaker.cancel();
+  speaker.stop(fadeMs);
 }
 
 // ---------------------------------------------------------------- interrupting the app
@@ -179,11 +179,16 @@ function hush() {
 // 2. speaking: while the app talks, the microphone first learns how loud the app's own voice
 //    leaks into it, then stops the app when it hears something clearly louder for ~1/3 s.
 // "repeat" brings back anything that was cut off.
-function interrupt(how) {
+// The voice fades out over INTERRUPT_FADE_MS rather than stopping mid-syllable. A modifier key
+// (Option, Ctrl, Cmd, fn: the keys a dictation shortcut is made of) stops it with no beep, so the
+// beep is not recorded into the dictation that key is starting.
+const INTERRUPT_FADE_MS = 150;
+const SHORTCUT_KEYS = new Set(["Alt", "AltGraph", "Control", "Meta", "Fn", "FnLock", "Shift", "OS", "Hyper", "Super"]);
+function interrupt(how, key) {
   if (!speaker.speaking && sayQueued === 0) return;
   diag("barge_in", { how });
-  hush();
-  cue("stop"); // a cut sounds different from a line that finished
+  hush(INTERRUPT_FADE_MS);
+  if (!SHORTCUT_KEYS.has(key)) cue("stop"); // a cut sounds different from a line that finished
 }
 const barge = { n: 0, base: 0, loud: 0 };
 recorder.onLevel = (lvl) => {
@@ -193,11 +198,11 @@ recorder.onLevel = (lvl) => {
   if (barge.n <= 6) { barge.base = Math.max(barge.base, lvl); return; } // ~0.5 s: learn the leak
   if (lvl > Math.max(barge.base * 4, 0.05)) barge.loud++;
   else { barge.loud = 0; barge.base = Math.max(barge.base * 0.98, lvl); } // keep learning the app's own level
-  if (barge.loud >= 6) { barge.loud = 0; barge.n = 0; interrupt("voice"); } // ~0.5 s of clearly louder sound
+  if (barge.loud >= 4) { barge.loud = 0; barge.n = 0; interrupt("voice"); } // ~1/3 s of clearly louder sound
 };
 document.addEventListener("keydown", (e) => {
   if (!S.begun || e.repeat) return;
-  if (speaker.speaking || sayQueued > 0) interrupt("key:" + (e.key.length === 1 ? "char" : e.key));
+  if (speaker.speaking || sayQueued > 0) interrupt("key:" + (e.key.length === 1 ? "char" : e.key), e.key);
 }, true);
 
 async function speakNow(line) {

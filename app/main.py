@@ -1256,22 +1256,24 @@ class CheckIn(NoLoneSurrogate):
 
 
 def _checkin(ex: dict, said: str) -> dict:
-    name = lobby.clean_said(said)
-    if ex.get("students"):
-        hit = lobby.match_roster(said, ex["students"])
-        if not hit:
-            return {"name": None, "heard": name, "on_list": True, "taken": False}
-        name = hit
-    elif not name or not re.search(r"\w", name):
-        return {"name": None, "heard": name, "on_list": False, "taken": False}
+    """Roll number only (owner's decision, 13 Dec): the student says their roll number, never a name.
+    With a class list, the entry carrying that number; without one, the number itself."""
+    heard = lobby.clean_said(said)
+    roll = lobby.roll_in(said)
+    on_list = bool(ex.get("students"))
+    if not roll:
+        return {"name": None, "roll": None, "heard": heard, "on_list": on_list, "taken": False}
+    name = lobby.roster_by_roll(roll, ex["students"]) if on_list else roll
+    if not name:
+        return {"name": None, "roll": roll, "heard": roll, "on_list": True, "taken": False}
     started, _ = _taken(ex["id"], name)
-    return {"name": name, "heard": lobby.clean_said(said), "on_list": bool(ex.get("students")), "taken": bool(started)}
+    return {"name": name, "roll": roll, "heard": heard, "on_list": on_list, "taken": bool(started)}
 
 
 @app.post("/api/exams/{eid}/checkin")
 def exam_checkin(eid: str, body: CheckIn):
-    """Who the student is, from what they said: the matching name on the teacher's list, or the
-    name as said when the exam has no list. Nothing is written."""
+    """Who the student is, from the roll number they said: the entry on the teacher's list with that
+    number, or the number itself when the exam has no list. Nothing is written."""
     ex = _load_exam(eid)
     if not ex.get("open"):
         raise HTTPException(409, "this exam is closed; ask your teacher")
@@ -1300,7 +1302,7 @@ def exam_join(eid: str, body: JoinExamIn, request: Request):
             raise HTTPException(403, "that name is not on this exam's class list")
         name = next(n for n in ex["students"] if lobby.same_student(n, name))
     if not re.search(r"\w", name):
-        raise HTTPException(400, "say your name or roll number")
+        raise HTTPException(400, "say your roll number")
     with LOCK:
         started, waiting = _taken(eid, name)
         if started:
