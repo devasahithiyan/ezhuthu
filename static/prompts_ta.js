@@ -513,6 +513,10 @@ export const P = {
     ta: "இதுதான் கடைசி கேள்வி. தேர்வை முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்.",
     en: "This is the last question. Say 'I am done' to finish the exam.",
   },
+  noSuchSection: (n, have) => ({
+    ta: `பகுதி ${LETTERS_TA[n - 1]} இல்லை. இந்தத் தேர்வில் உள்ள பகுதிகள்: ${have.map((k) => LETTERS_TA[k - 1]).join(", ")}.`,
+    en: `There is no section ${LETTERS_EN[n - 1]}. This paper has sections ${have.map((k) => LETTERS_EN[k - 1]).join(", ")}.`,
+  }),
   noSuchQuestion: (n, total) => ({
     ta: `கேள்வி ${n} இல்லை. மொத்தம் ${total} கேள்விகள்.`,
     en: `There is no question ${n}. There are ${total} questions.`,

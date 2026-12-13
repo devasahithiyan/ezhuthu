@@ -564,6 +564,33 @@ def is_unflag(toks) -> bool:
     return all(w in ok or token_number(w) is not None for w in toks)
 
 
+_SEC_EN = {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5, "f": 6, "one": 1, "two": 2, "three": 3, "four": 4, "1": 1, "2": 2, "3": 3, "4": 4,
+           "first": 1, "second": 2, "third": 3, "fourth": 4, "ay": 1, "eh": 1, "hey": 1, "bee": 2, "be": 2,
+           "see": 3, "sea": 3, "cee": 3, "si": 3, "dee": 4, "di": 4}
+_SEC_TA = {"அ": 1, "ஆ": 2, "இ": 3, "ஈ": 4, "உ": 5, "ஊ": 6, "ஒன்று": 1, "இரண்டு": 2, "மூன்று": 3, "நான்கு": 4, "ஏ": 1, "பி": 2, "சி": 3, "டி": 4}
+_SEC_RE_EN = re.compile(r"^(?:ok(?:ay)?\s+|please\s+|can\s+you\s+)*(?:(?:go(?:\s+back)?|move|jump|skip|take\s+me)\s+to\s+|open\s+)?"
+                        r"(?:the\s+)?section\s+([a-z0-9]+)(?:\s+please)?$")
+_SEC_RE_TA = re.compile(r"^(?:பகுதி\s*(\S+?)(?:க்கு|க்குப்|க்குச்)?|(\S+?)\s*பகுதி(?:க்கு|க்குப்|க்குச்|யை)?)"
+                        r"(?:\s+(?:போ|போகவும்|போங்க|போகணும்|செல்|செல்லவும்|செல்லுங்கள்|போகலாம்))?$")
+
+
+def section_goto(text: str):
+    """1-4 for "go to section B" / "section two" / "பகுதி ஆ" / "ஆ பகுதிக்குப் போ", else None. A whole short
+    command only: an answer sentence that mentions a section is answer text."""
+    t = re.sub(r"[.,!?;:'’]", " ", (text or "").strip().lower())
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t or len(t.split()) > 7:
+        return None
+    m = _SEC_RE_EN.match(t)
+    if m:
+        return _SEC_EN.get(m.group(1))
+    m = _SEC_RE_TA.match(t)
+    if m:
+        w = m.group(1) or m.group(2)
+        return _SEC_TA.get(w)
+    return None
+
+
 def parse_intent(text: str, state: str = "answer"):
     """Classify a SHORT utterance as a control command, or None if it is answer text.
     Returns {'intent', 'n'}; n is a number (or -1 for 'last' when spelling)."""
@@ -574,6 +601,9 @@ def parse_intent(text: str, state: str = "answer"):
     if state == "answer" and is_clear_answer(toks):
         return {"intent": "clear", "n": None}
     if state in ("answer", "welcome"):
+        sec = section_goto(text)
+        if sec:
+            return {"intent": "section", "n": sec}
         hit = phrase_intent(toks)
         if hit == "lastq":
             return {"intent": "goto", "n": -1}  # the final question; the app knows how many there are
