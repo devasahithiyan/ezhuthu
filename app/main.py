@@ -340,6 +340,9 @@ def config(request: Request = None):
                      "'did you mean…?' question.")
     if not engines.claude_enabled():
         notes.append("ANTHROPIC_API_KEY not set: edit commands use the built-in rule parser only.")
+    if tts.engine() == "sarvam":
+        notes.append(f"Natural voice: Sarvam ({tts.sarvam_voice('ta')}, {tts.sarvam_voice('en')}); "
+                     "the local or browser voice if it fails.")
     if tts.engine() is None:
         notes.append("No server Tamil voice (macOS 'say' with Vani, or espeak-ng): using the browser's voice, "
                      "which in Chrome on macOS may not speak Tamil.")
@@ -1848,7 +1851,9 @@ def speak(body: TtsIn):
         return Response(status_code=204)
     # no audio for this line: 204 tells a page without server speech to use the browser's voice from now on;
     # with pre-made audio only (Vercel), a 404 sends just this line to the browser's voice (static/voice.js)
-    missing = Response(status_code=404 if tts.mode() == "prebaked" else 204)
+    # with Sarvam, a failed line is one line too: the next line tries Sarvam again (after its rest)
+    one_line = tts.mode() in ("prebaked", "sarvam")
+    missing = Response(status_code=404 if one_line else 204)
     said = tts.say_as(body.text)
     if said != body.text:  # a respelled name: the audio made ahead of time has the old sound, so make it now
         if tts.engine() is None:
@@ -1857,8 +1862,8 @@ def speak(body: TtsIn):
             audio = tts.synth(said, body.rate, SESSIONS / "_tts", body.lang)
         except Exception as e:
             log.warning("Ezhuthu: server TTS failed: %s", e)
-            return Response(status_code=204)
-        return Response(audio, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
+            return Response(status_code=404 if one_line else 204)
+        return Response(audio, media_type=tts.media_type(audio), headers={"Cache-Control": "private, max-age=86400"})
     ready = tts.prebaked(body.text, body.rate, body.lang)
     if ready:
         return Response(ready, media_type="audio/mp4", headers={"Cache-Control": "private, max-age=86400"})
@@ -1868,8 +1873,8 @@ def speak(body: TtsIn):
         audio = tts.synth(body.text, body.rate, SESSIONS / "_tts", body.lang)
     except Exception as e:  # any engine failure: the browser falls back to its own voice
         log.warning("Ezhuthu: server TTS failed: %s", e)
-        return Response(status_code=204)
-    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
+        return Response(status_code=404 if one_line else 204)
+    return Response(audio, media_type=tts.media_type(audio), headers={"Cache-Control": "private, max-age=86400"})
 
 
 class LogIn(NoLoneSurrogate):

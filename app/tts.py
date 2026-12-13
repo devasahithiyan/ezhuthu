@@ -5,17 +5,26 @@ only the punctuation, e.g. "comma"), so the app makes the audio on the server an
 plays it as an ordinary sound file. First, every fixed line of the bundled paper (questions, options, prompts) is served from
 natural-voice audio made ahead of time (data/tts/, see tools/prebake_tts.py; normal speed only).
 Anything else (the student's own words in a read-back, other speeds) is made live; engines, best first:
+  - Sarvam's Bulbul voice (cloud, natural Tamil and Indian English), when SARVAM_API_KEY is set. Each line
+    is made once and kept on disk. When Sarvam fails (no network, a slow answer, a bad key) the line falls
+    back to the local engine below, or to the browser's voice, and Sarvam is not tried again for a minute,
+    so a dead network never makes every line wait,
   - macOS `say` with "Vani" (Tamil) or an Indian-English voice (when the server runs on a Mac),
   - `espeak-ng` (installed in the Docker image; works anywhere, offline). In Docker a read-back can
     therefore switch from the natural voice to espeak for the student's own words.
 If neither is available the browser's own speech is used, as before.
 """
+import base64
 import hashlib
+import json
+import logging
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
+import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,6 +34,41 @@ MAX_CHARS = 2000
 # macOS voices per exam language, best first (Indian voices preferred for English)
 MAC_VOICES = {"ta": ["Vani"], "en": ["Rishi", "Veena", "Aman", "Isha", "Samantha", "Daniel"]}
 ESPEAK_VOICES = {"ta": "ta", "en": "en-us"}
+
+# Sarvam (https://docs.sarvam.ai): one voice per exam language, changeable without a code change
+SARVAM_URL = "https://api.sarvam.ai/text-to-speech"
+SARVAM_MODEL = "bulbul:v4-flash"
+SARVAM_VOICES = {"ta": "gokul_ta_narration", "en": "shubh_en_narration_gentle"}
+SARVAM_LANGS = {"ta": "ta-IN", "en": "en-IN"}
+SARVAM_TIMEOUT_S = 8.0  # the page waits up to 12 s for a line it needs now (static/voice.js URGENT_MS)
+SARVAM_REST_S = 60.0  # after a failure, Sarvam is skipped for this long
+_sarvam_down_until = 0.0
+log = logging.getLogger("ezhuthu.tts")
+
+
+def sarvam_key() -> str:
+    return os.environ.get("SARVAM_API_KEY", "").strip()
+
+
+def sarvam_voice(lang: str) -> str:
+    return os.environ.get(f"SARVAM_VOICE_{lang.upper()}", "").strip() or SARVAM_VOICES.get(lang, SARVAM_VOICES["ta"])
+
+
+def _sarvam(text: str, rate: float, lang: str) -> bytes:
+    """MP3 audio of `text` from Sarvam. Raises on any failure."""
+    body = {"text": text, "language_code": SARVAM_LANGS.get(lang, "ta-IN"), "model": SARVAM_MODEL,
+            "speaker": sarvam_voice(lang), "pace": round(rate, 2), "output_audio_codec": "mp3"}
+    req = urllib.request.Request(SARVAM_URL, data=json.dumps(body).encode("utf-8"), method="POST",
+                                 headers={"Content-Type": "application/json", "api-subscription-key": sarvam_key()})
+    with urllib.request.urlopen(req, timeout=SARVAM_TIMEOUT_S) as r:
+        audio = base64.b64decode(json.loads(r.read())["audios"][0])
+    if len(audio) < 100:
+        raise RuntimeError("Sarvam sent no audio")
+    return audio
+
+
+def media_type(audio: bytes) -> str:
+    return "audio/wav" if audio[:4] == b"RIFF" else "audio/mpeg"
 
 
 @lru_cache(maxsize=1)
@@ -47,8 +91,17 @@ def mac_voice(lang: str):
     return next((v for v in MAC_VOICES.get(lang, []) if v in listed), None)
 
 
-@lru_cache(maxsize=1)
 def engine():
+    """The live voice: "sarvam" when its key is set, else the local engine (or None: the browser's voice)."""
+    if os.environ.get("TTS_ENGINE") == "browser":
+        return None
+    if sarvam_key() and os.environ.get("TTS_ENGINE") != "local":
+        return "sarvam"
+    return local_engine()
+
+
+@lru_cache(maxsize=1)
+def local_engine():
     if os.environ.get("TTS_ENGINE") == "browser":
         return None
     if shutil.which("say") and mac_voice("ta"):
@@ -63,6 +116,9 @@ PREBAKED = Path(__file__).resolve().parent.parent / "data" / "tts"
 # How the voices should say a few words they get wrong (speech only; the screen keeps the written word).
 # English voices read "Ezhuthu" as something like "Isvadur". Kept the same as static/say_as.js.
 SAY_AS = [(re.compile(r"\bEzhuthu\b", re.I), "Eh-loo-thoo")]
+
+
+engine.cache_clear = local_engine.cache_clear  # tests reset the cached local engine through engine()
 
 
 def say_as(text: str) -> str:
@@ -98,12 +154,34 @@ def prebaked(text: str, rate: float, lang: str):
 
 
 def synth(text: str, rate: float, cache_dir: Path, lang: str = "ta") -> bytes:
-    """WAV audio for `text`. Cached by engine, voice, rate and text, so repeated prompts cost nothing."""
+    """Audio for `text` (MP3 from Sarvam, else WAV; see media_type). Cached by engine, voice, rate and text,
+    so repeated prompts cost nothing."""
+    global _sarvam_down_until
     eng = engine()
     if eng is None:
         raise RuntimeError("no server text-to-speech engine")
     text = text.strip()[:MAX_CHARS]
     rate = min(1.4, max(0.6, float(rate)))
+    if eng == "sarvam":
+        key = hashlib.sha1(f"sarvam|{SARVAM_MODEL}|{sarvam_voice(lang)}|{rate:.1f}|{lang}|{text}".encode("utf-8")).hexdigest()
+        out = cache_dir / f"{key}.mp3"
+        if out.exists():
+            return out.read_bytes()
+        if time.time() >= _sarvam_down_until:
+            try:
+                data = _sarvam(text, rate, lang)
+            except Exception as e:  # any failure: this line goes to the local engine or the browser's voice
+                _sarvam_down_until = time.time() + SARVAM_REST_S
+                log.warning("Ezhuthu: Sarvam voice failed, local voice for %.0f s: %s", SARVAM_REST_S, e)
+            else:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                tmp = out.with_suffix(".part")
+                tmp.write_bytes(data)
+                tmp.replace(out)  # never a half-written file in the cache
+                return data
+        eng = local_engine()
+        if eng is None:
+            raise RuntimeError("Sarvam voice unavailable and no local engine")
     voice = (mac_voice(lang) or mac_voice("ta")) if eng == "macos" else ESPEAK_VOICES.get(lang, "ta")
     key = hashlib.sha1(f"{eng}|{voice}|{rate:.1f}|{text}".encode("utf-8")).hexdigest()
     cache_dir.mkdir(parents=True, exist_ok=True)
