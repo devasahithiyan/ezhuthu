@@ -1,0 +1,175 @@
+{
+  "title": "பத்தாம் வகுப்பு அறிவியல் — மிக எளிய தேர்வு",
+  "title_en": "Class 10 Science — very easy Tamil test",
+  "minutes": 10,
+  "questions": [
+    {
+      "id": "q1",
+      "type": "blank",
+      "marks": 1,
+      "section": "A",
+      "text_ta": "சூரியன் ________ திசையில் உதிக்கும்.",
+      "text_en": "The sun rises in the ________.",
+      "accept": [
+        "கிழக்கு",
+        "கிழக்கே",
+        "east"
+      ],
+      "key_terms": [
+        "கிழக்கு"
+      ]
+    },
+    {
+      "id": "q2",
+      "type": "blank",
+      "marks": 1,
+      "section": "A",
+      "text_ta": "பசுவின் பால் ________ நிறம்.",
+      "text_en": "Cow's milk is ________ in colour.",
+      "accept": [
+        "வெள்ளை",
+        "வெண்மை",
+        "white"
+      ],
+      "key_terms": [
+        "வெள்ளை"
+      ]
+    },
+    {
+      "id": "q3",
+      "type": "choose",
+      "marks": 1,
+      "section": "B",
+      "text_ta": "மீன் எங்கே வாழும்?",
+      "text_en": "Where do fish live?",
+      "options": [
+        {
+          "ta": "தண்ணீர்",
+          "en": "water"
+        },
+        {
+          "ta": "மணல்",
+          "en": "sand"
+        },
+        {
+          "ta": "மரம்",
+          "en": "tree"
+        },
+        {
+          "ta": "வானம்",
+          "en": "sky"
+        }
+      ],
+      "correct": 0,
+      "key_terms": []
+    },
+    {
+      "id": "q4",
+      "type": "choose",
+      "marks": 1,
+      "section": "B",
+      "text_ta": "இரவில் வானத்தில் ஒளி தருவது எது?",
+      "text_en": "What gives light in the night sky?",
+      "options": [
+        {
+          "ta": "சூரியன்",
+          "en": "sun"
+        },
+        {
+          "ta": "நிலா",
+          "en": "moon"
+        },
+        {
+          "ta": "மழை",
+          "en": "rain"
+        },
+        {
+          "ta": "மண்",
+          "en": "soil"
+        }
+      ],
+      "correct": 1,
+      "key_terms": []
+    },
+    {
+      "id": "q5",
+      "type": "choose",
+      "marks": 1,
+      "section": "B",
+      "text_ta": "ஒரு வாரத்தில் எத்தனை நாட்கள்?",
+      "text_en": "How many days are there in a week?",
+      "options": [
+        {
+          "ta": "ஐந்து",
+          "en": "five"
+        },
+        {
+          "ta": "ஆறு",
+          "en": "six"
+        },
+        {
+          "ta": "ஏழு",
+          "en": "seven"
+        },
+        {
+          "ta": "எட்டு",
+          "en": "eight"
+        }
+      ],
+      "correct": 2,
+      "key_terms": []
+    },
+    {
+      "id": "q6",
+      "type": "short",
+      "marks": 2,
+      "section": "C",
+      "text_ta": "உங்களுக்குப் பிடித்த இரண்டு பழங்களின் பெயர்களைச் சொல்லுங்கள்.",
+      "text_en": "Name two fruits you like.",
+      "key_terms": [
+        "மாம்பழம்",
+        "வாழைப்பழம்",
+        "ஆப்பிள்",
+        "கொய்யா",
+        "ஆரஞ்சு",
+        "திராட்சை",
+        "பலாப்பழம்",
+        "மாதுளை"
+      ]
+    },
+    {
+      "id": "q7",
+      "type": "short",
+      "marks": 2,
+      "section": "C",
+      "text_ta": "நாம் ஏன் தண்ணீர் குடிக்கிறோம்?",
+      "text_en": "Why do we drink water?",
+      "key_terms": [
+        "தாகம்",
+        "உடல்",
+        "ஆரோக்கியம்",
+        "உயிர்"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "id": "A",
+      "type": "blank",
+      "title_ta": "பகுதி அ — கோடிட்ட இடங்களை நிரப்புக",
+      "title_en": "Section A — Fill in the blanks"
+    },
+    {
+      "id": "B",
+      "type": "choose",
+      "title_ta": "பகுதி ஆ — சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக",
+      "title_en": "Section B — Choose the correct answer"
+    },
+    {
+      "id": "C",
+      "type": "short",
+      "title_ta": "பகுதி இ — சுருக்கமாக விடையளி",
+      "title_en": "Section C — Answer briefly"
+    }
+  ]
+}
