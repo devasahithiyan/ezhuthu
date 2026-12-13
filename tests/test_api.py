@@ -416,7 +416,7 @@ def test_paper_builder_can_be_switched_off(tmp_path, monkeypatch):
     importlib.reload(m)
     c = TestClient(m.app)
     assert c.post("/api/papers", json={"title": "T", "text": "q"}).status_code in (401, 403)
-    assert [p["id"] for p in c.get("/api/papers").json()] == ["class10_science", "class10_science_easy_ta"]  # the built-in samples only
+    assert [p["id"] for p in c.get("/api/papers").json()] == ["class10_science", "class10_science_easy_en", "class10_science_easy_ta"]  # the built-in samples only
     assert c.get("/api/config").json()["paper_builder"] is False
 
 

@@ -1,0 +1,162 @@
+{
+  "title": "Class 10 Science — very easy test",
+  "title_en": "Class 10 Science — very easy test",
+  "minutes": 10,
+  "lang": "en",
+  "questions": [
+    {
+      "id": "q1",
+      "type": "blank",
+      "marks": 1,
+      "accept": [
+        "100",
+        "hundred",
+        "one hundred"
+      ],
+      "key_terms": [
+        "100",
+        "hundred",
+        "one hundred"
+      ],
+      "text_ta": "",
+      "text_en": "Water boils at ________ degrees Celsius.",
+      "section": "A"
+    },
+    {
+      "id": "q2",
+      "type": "blank",
+      "marks": 1,
+      "accept": [
+        "oxygen"
+      ],
+      "key_terms": [
+        "oxygen"
+      ],
+      "text_ta": "",
+      "text_en": "The gas we breathe in to stay alive is ________.",
+      "section": "A"
+    },
+    {
+      "id": "q3",
+      "type": "choose",
+      "marks": 1,
+      "options": [
+        {
+          "en": "green"
+        },
+        {
+          "en": "blue"
+        },
+        {
+          "en": "red"
+        },
+        {
+          "en": "black"
+        }
+      ],
+      "correct": 0,
+      "key_terms": [],
+      "text_ta": "",
+      "text_en": "What colour are healthy plant leaves?",
+      "section": "B"
+    },
+    {
+      "id": "q4",
+      "type": "choose",
+      "marks": 1,
+      "options": [
+        {
+          "en": "sand"
+        },
+        {
+          "en": "water"
+        },
+        {
+          "en": "air"
+        },
+        {
+          "en": "fire"
+        }
+      ],
+      "correct": 1,
+      "key_terms": [],
+      "text_ta": "",
+      "text_en": "What do fish live in?",
+      "section": "B"
+    },
+    {
+      "id": "q5",
+      "type": "choose",
+      "marks": 1,
+      "options": [
+        {
+          "en": "moon"
+        },
+        {
+          "en": "stars"
+        },
+        {
+          "en": "sun"
+        },
+        {
+          "en": "clouds"
+        }
+      ],
+      "correct": 2,
+      "key_terms": [],
+      "text_ta": "",
+      "text_en": "Which one gives us light in the day?",
+      "section": "B"
+    },
+    {
+      "id": "q6",
+      "type": "short",
+      "marks": 2,
+      "key_terms": [
+        "root",
+        "stem",
+        "leaf",
+        "leaves",
+        "flower",
+        "fruit"
+      ],
+      "text_ta": "",
+      "text_en": "Name any two parts of a plant.",
+      "section": "C"
+    },
+    {
+      "id": "q7",
+      "type": "short",
+      "marks": 2,
+      "key_terms": [
+        "thirst",
+        "body",
+        "healthy",
+        "life"
+      ],
+      "text_ta": "",
+      "text_en": "Why do we drink water?",
+      "section": "C"
+    }
+  ],
+  "sections": [
+    {
+      "id": "A",
+      "type": "blank",
+      "title_ta": "பகுதி அ — கோடிட்ட இடங்களை நிரப்புக",
+      "title_en": "Section A — Fill in the blanks"
+    },
+    {
+      "id": "B",
+      "type": "choose",
+      "title_ta": "பகுதி ஆ — சரியான விடையைத் தேர்ந்தெடுத்து எழுதுக",
+      "title_en": "Section B — Choose the correct answer"
+    },
+    {
+      "id": "C",
+      "type": "short",
+      "title_ta": "பகுதி இ — சுருக்கமாக விடையளி",
+      "title_en": "Section C — Answer briefly"
+    }
+  ]
+}
