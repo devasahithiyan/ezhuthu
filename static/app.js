@@ -1079,6 +1079,16 @@ async function command(it) {
       S.q--;
       save();
       return askQuestion();
+    case "section": { // "go to section B", "பகுதி ஆ": the section's first question, its heading said again
+      const id = "ABCDEF"[it.n - 1];
+      const i = S.paper.questions.findIndex((x) => x.section === id);
+      const have = [...new Set(S.paper.questions.map((x) => x.section).filter(Boolean))];
+      if (i < 0) return say(P.noSuchSection(it.n, have.map((x) => "ABCDEF".indexOf(x) + 1).filter((k) => k > 0)));
+      S.q = i;
+      S.lastSection = null;
+      save();
+      return askQuestion();
+    }
     case "goto":
       if (it.n === -1) it = { ...it, n }; // "the last question"
       if (!it.n) return say(P.whichQuestion(n)); // "go to a question": which one?
@@ -1162,7 +1172,7 @@ async function onEdit(text) {
   if (it && it.intent === "help") return say(P.editPrompt);
   if (it && it.intent === "undo") return requestUndo();
   if (it && it.intent === "readback") return say(P.readAnswer(S.q + 1, S.answers[S.q]));
-  if (it && ["time", "status", "repeat", "next", "prev", "goto", "finish", "spell", "slower", "faster"].includes(it.intent)) {
+  if (it && ["time", "status", "repeat", "next", "prev", "goto", "section", "finish", "spell", "slower", "faster"].includes(it.intent)) {
     setState("answer");
     return command(it);
   }

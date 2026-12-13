@@ -1923,7 +1923,7 @@ def client_log(body: LogIn, request: Request):
 
 # Commands the model may run straight away when confident: they only read, move or pace.
 # Commands that change or submit answers (edit, undo, finish) are always confirmed first.
-AUTO_INTENTS = {"time", "status", "help", "repeat", "readback", "wait", "slower", "faster", "next", "prev", "goto",
+AUTO_INTENTS = {"time", "status", "help", "repeat", "readback", "wait", "slower", "faster", "next", "prev", "goto", "section",
                 "brief", "full", "flag", "unflag", "review", "stop"}
 GROQ_MAX_WORDS = 8  # short phrases are always checked; longer ones only if they address the app
 GROQ_MAX_ADDRESSED = 20
