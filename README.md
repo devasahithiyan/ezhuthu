@@ -52,7 +52,7 @@ All commands: say "help" / "உதவி", or see [docs/FEATURES.md](docs/FEATUR
 - **Natural Tamil and Indian-English voices**, and a large, high-contrast screen for low-vision students.
 
 - **A proper start, by voice:** at `/exams` the student hears only the exams the teacher published, picks one by
-  number, checks in by name or roll number, does a sound check, hears the instructions, then says "start".
+  number, checks in by roll number only, does a sound check, hears the instructions, then says "start".
 
 **For the teacher / invigilator**
 - Start an exam in Tamil or English, practice or timed, with extra time and the student's name.

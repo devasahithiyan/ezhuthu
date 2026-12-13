@@ -177,7 +177,7 @@ pip install -r requirements-dev.txt && python -m pytest
   removed. Names are optional: with a class list only those students can check in; without one, anyone can, under
   the name they say.
 - **The student hears only those exams** at `/exams` (and `/`, while any exam is open), each in its own language.
-- **A five-step start, all by voice:** pick the exam, check in by name or roll number (said back for a yes), a
+- **A five-step start, all by voice:** pick the exam, check in by roll number only (said back for a yes; a name is never asked or said), a
   sound check that reads back what it heard, the instructions (questions, marks, time, five commands), then
   "start", 3-2-1, and the exam opens already started. A name already writing that exam is refused, and two
   laptops can't check in as one student at the same moment.

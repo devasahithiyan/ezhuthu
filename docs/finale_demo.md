@@ -25,7 +25,7 @@ mode on and off, and the replies are the same. The lines below are **added**; th
    all exams share it, otherwise each exam read in its own language.
 3. The five steps, all by voice (the screen shows *Step N of 5*):
    1. **Pick:** say the number ("one", "ஒன்று", "the second one", "இரண்டாவது") or press the number key.
-   2. **Check in:** say the name or roll number; the app says the name back and the student says yes.
+   2. **Check in:** say the roll number ("roll number 12"); the app says "Roll number 12. Is that right?" and the student says yes.
    3. **Sound check:** say anything; the app reads back what it heard; yes moves on, no tries again.
    4. **Instructions:** title, number of questions, total marks, time, and five commands that work in the exam.
    5. **Start:** say "start" / "தொடங்கு" (or Enter), hear 3, 2, 1, and the exam opens already started, with no
