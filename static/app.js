@@ -985,6 +985,7 @@ async function onAnswer(text, force = false) {
     return askConfirm({ kind: "maybeCommand", intent: S.lastNear, text, n: S.lastNearN }, P.didYouMean(S.lastNear, text));
   }
   // Not a command: it is answer text. The server cleans, guards and records it.
+  if (qType(q) === "blank") { const w = spelledWord(text); if (w) text = w; } // "E, Y, E, S" -> eyes
   const c = await record(text, qType(q) === "blank" ? "blank" : "text");
   if (!c.sentences.length || !c.uid) return cue("error"), say(P.notHeard);
   if (oneAnswer(q)) {
@@ -1255,12 +1256,21 @@ function askFinish() {
     P.confirmFinish(S.answers.filter((a) => a.length).length, S.paper.questions.length, emptyList(),
       [...S.flags].sort((a, b) => a - b)));
 }
+// A word said letter by letter ("E, Y, E, S", "no, E Y E S", "spell it E Y E S") -> "eyes". Only single letters, 2-14
+// of them, count: ordinary words and sentences are left alone.
+function spelledWord(t) {
+  const s = String(t || "").replace(/^\s*(?:no[,.\s]+)?(?:(?:it is|it's|change it to|make it|spelled?|spell it)[,:\s]+)*/i, "").trim();
+  const parts = s.split(/[\s,.\-–—]+/).filter(Boolean);
+  if (parts.length < 2 || parts.length > 14 || !parts.every((p) => /^[A-Za-z]$/.test(p))) return null;
+  return parts.join("").toLowerCase();
+}
 async function screenThenFinish() {
   let found = [];
   try {
     await save();
     const r = await api(`/api/session/${S.sid}/screen`, {}, 5000, true);
-    if (Array.isArray(r)) found = r.filter((f) => f && Number.isInteger(f.q) && Number.isInteger(f.n) && typeof f.text === "string");
+    if (Array.isArray(r)) found = r.filter((f) => f && Number.isInteger(f.q) && Number.isInteger(f.n) && typeof f.text === "string"
+      && (f.kind !== "mishear" || (typeof f.heard === "string" && typeof f.alt === "string")));
   } catch (_) { found = []; }
   found = found.filter((f) => (S.answers[f.q - 1] || [])[f.n - 1] === f.text); // still what the server saw
   S.screenQueue = found;
@@ -1270,13 +1280,22 @@ function nextScreen() {
   const f = (S.screenQueue || [])[0];
   if (!f) { S.screenQueue = null; return askFinish(); }
   diag("screen_ask", { q: f.q, n: f.n });
+  if (f.kind === "mishear") return askConfirm({ kind: "screen", q: f.q - 1, n: f.n, text: f.text }, P.mishear(f.q, f.heard, f.alt));
   return askConfirm({ kind: "screen", q: f.q - 1, n: f.n, text: f.text }, P.screenTalk(f.q, f.n, f.text));
 }
 async function onScreenReply(p, reply) {
   clearPendingCopy();
   const f = S.screenQueue.shift();
   const back = S.q;
-  if (reply === "yes" && f) {
+  if (reply === "yes" && f && f.kind === "mishear") {
+    S.q = f.q - 1;
+    const fixed = f.text.replace(new RegExp(`(?<![A-Za-z])${f.heard.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z])`, "i"), (m) => (/^[A-Z]/.test(m) ? f.alt[0].toUpperCase() + f.alt.slice(1) : f.alt));
+    if (S.answers[S.q][f.n - 1] === f.text && fixed !== f.text) apply({ kind: "replace", n: f.n, sentences: [fixed] });
+    S.q = back;
+    render();
+    save();
+    await say(P.applied);
+  } else if (reply === "yes" && f) {
     S.q = f.q - 1;
     if (S.answers[S.q][f.n - 1] === f.text) apply({ kind: "delete", n: f.n });
     S.q = back;

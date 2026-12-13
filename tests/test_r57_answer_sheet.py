@@ -74,7 +74,7 @@ def test_one_student_with_a_roll_number_english(client):
     assert (cfg["student"], cfg["student_name"], cfg["roll"]) == ("Meena", "Meena", "12")
     for url in (f"/sheet/{sid}", f"/print/answer-paper/{sid}"):
         t = c.get(url).text
-        assert cells(t) == {"Name": "Meena", "Roll number": "12", "Date": cells(t)["Date"]}
+        assert cells(t) == {"Roll number": "12", "Date": cells(t)["Date"]}
         assert re.fullmatch(r"\d\d [A-Z][a-z]{2} \d{4}", cells(t)["Date"])
     p = c.get(f"/print/answer-paper/{sid}")
     assert p.status_code == 200 and p.headers["content-type"].startswith("text/html")
@@ -100,7 +100,7 @@ def test_tamil_answer_sheet_keeps_tamil_text_whole(client):
     sid, _ = one(c, "மீனா", "12", lang="ta", texts=TA)
     t = c.get(f"/print/answer-paper/{sid}").text
     assert t.startswith('<!doctype html><html lang="ta">') and '<meta charset="utf-8">' in t
-    assert cells(t) == {"பெயர்": "மீனா", "பதிவு எண்": "12", "தேதி": cells(t)["தேதி"]}
+    assert cells(t) == {"பதிவு எண்": "12", "தேதி": cells(t)["தேதி"]}
     assert "மின்னோட்டம் கம்பியில் பாய்கிறது." in t and "ஆக்சிஜன்" in t
     title = html.unescape(re.search(r"<title>(.*?)</title>", t).group(1))
     assert title.startswith("Answer sheet - மீனா - 12 - ") and "பத்தாம் வகுப்பு" in title
@@ -117,20 +117,20 @@ def test_no_roll_number_leaves_a_line_and_the_setup_unchanged(client):
     cfg = setup_of(m, sid)
     assert "roll" not in cfg and "student_name" not in cfg  # setups without a roll number are as before
     got = cells(c.get(f"/print/answer-paper/{sid}").text)
-    assert got["Name"] == "Asha" and got["Roll number"] == ""
+    assert "Name" not in got and got["Roll number"] == ""
     title = html.unescape(re.search(r"<title>(.*?)</title>", c.get(f"/print/answer-paper/{sid}").text).group(1))
     assert title == "Answer sheet - Asha - Class 10 Science — model exam"
     sid2, _ = one(c, "")
-    assert cells(c.get(f"/print/answer-paper/{sid2}").text)["Name"] == ""
+    assert "Name" not in cells(c.get(f"/print/answer-paper/{sid2}").text)
     assert "Answer sheet - No name - " in c.get(f"/print/answer-paper/{sid2}").text
 
 
 def test_roll_typed_with_the_name_in_one_box(client):
     c, m = client
     sid, _ = one(c, "12 Kavin")
-    assert setup_of(m, sid)["roll"] == "12" and cells(c.get(f"/sheet/{sid}").text)["Name"] == "Kavin"
+    assert setup_of(m, sid)["roll"] == "12" and "Name" not in cells(c.get(f"/sheet/{sid}").text)
     sid, _ = one(c, "Meena, 10 A")  # a class and section, not a roll number
-    assert "roll" not in setup_of(m, sid) and cells(c.get(f"/sheet/{sid}").text)["Name"] == "Meena, 10 A"
+    assert "roll" not in setup_of(m, sid) and "Name" not in cells(c.get(f"/sheet/{sid}").text)
 
 
 def test_file_name_has_no_characters_a_file_cannot_have(client):
@@ -173,7 +173,7 @@ def test_class_list_roll_numbers_on_each_sheet_and_in_the_list(client):
             "Kumar (2)": ("Kumar (2)", ""), "Arun Kumar": ("Arun Kumar", "")}
     for name, (nm, roll) in want.items():
         got = cells(c.get(f"/print/answer-paper/{people[name]['sid']}").text)
-        assert (got["Name"], got["Roll number"], got["Class"]) == (nm, roll, "Class 10 A"), name
+        assert ("Name" in got, got["Roll number"], got["Class"]) == (False, roll, "Class 10 A"), name
     rows = {x["student"]: x for x in c.get("/api/sessions", params={"sitting": r["sitting"]}).json()}
     assert (rows["12 Kavin"]["name"], rows["12 Kavin"]["roll"]) == ("Kavin", "12")
     assert "roll" not in rows["Kumar (2)"] and "roll" not in rows["Arun Kumar"]
@@ -193,7 +193,7 @@ def test_exam_list_check_in_carries_the_roll_number(client):
     assert (cfg["student"], cfg["student_name"], cfg["roll"]) == ("Kavin (12)", "Kavin", "12")
     write(c, j["id"], {"X-Session-Token": j["token"]}, TA, True)
     got = cells(c.get(f"/print/answer-paper/{j['id']}").text)
-    assert (got["பெயர்"], got["பதிவு எண்"], got["வகுப்பு"]) == ("Kavin", "12", "Class 10 A")
+    assert ("பெயர்" in got, got["பதிவு எண்"], got["வகுப்பு"]) == (False, "12", "Class 10 A")
     j2 = c.post(f"/api/exams/{ex['id']}/join", json={"student": "Kumar (2)"}).json()
     assert "roll" not in setup_of(m, j2["id"])
     # an exam list with no class names: no class line ("Exam list" is not a class)
@@ -229,7 +229,7 @@ def test_roll_number_only_student_has_no_name_on_the_sheet(client):
     assert cfg["student"] == "7" and cfg["roll"] == "7" and cfg["student_name"] == ""
     for url in (f"/sheet/{sid}", f"/print/answer-paper/{sid}", f"/print/answer-paper/{sid}?download=1"):
         got = cells(c.get(url).text)
-        assert got["Name"] == "" and got["Roll number"] == "7", (url, got)
+        assert "Name" not in got and got["Roll number"] == "7", (url, got)
     title = html.unescape(re.search(r"<title>(.*?)</title>", c.get(f"/print/answer-paper/{sid}").text).group(1))
     assert title.startswith("Answer sheet - 7 - ") and "No name" not in title
     row = next(r for r in c.get("/api/sessions").json() if r["id"] == sid)
@@ -237,4 +237,4 @@ def test_roll_number_only_student_has_no_name_on_the_sheet(client):
     # the same with a setup typed by the teacher: roll number only, no name
     sid2, _ = one(c, "", "12")
     got = cells(c.get(f"/print/answer-paper/{sid2}").text)
-    assert got["Name"] == "" and got["Roll number"] == "12"
+    assert "Name" not in got and got["Roll number"] == "12"

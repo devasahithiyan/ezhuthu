@@ -66,9 +66,9 @@ def test_roll_number_only_student_from_check_in_to_the_answer_sheet(new_page, ba
     assert dl.get_attribute("aria-label") == "Download the answer sheet of Roll number 7 as a PDF"
     assert t.errors == []
 
-    # the downloaded answer sheet: Roll number 7, and an empty Name to write on
+    # the downloaded answer sheet: Roll number 7, and no Name box at all
     s = new_page()
     s.goto(f"{base}/print/answer-paper/{sid}?download=1")
     assert s.locator(".id-roll .id-v").inner_text().strip() == "7"
-    assert s.locator(".id-name .id-v").inner_text().strip() == ""
+    assert s.locator(".id-name").count() == 0
     assert "No name" not in s.title() and s.title().startswith("Answer sheet - 7 - ")

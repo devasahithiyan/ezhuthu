@@ -156,13 +156,20 @@ export const P = {
     ta: `எந்த விடை என்று புரியவில்லை. ${LETTERS_TA.slice(0, n).join(", ")} என்று ஒரு எழுத்தைச் சொல்லுங்கள்.`,
     en: `I did not catch which option. Say one letter: ${LETTERS_EN.slice(0, n).join(", ")}.`,
   }),
-  filled: (w, last = false) => ({
-    student: true,
-    ta: `கோடிட்ட இடத்தில் எழுதியது: ${bare(w)}. மாற்ற வேறு சொல்லைச் சொல்லுங்கள், அல்லது ` +
-      (last ? "முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்." : "'அடுத்த கேள்வி' என்று சொல்லுங்கள்."),
-    en: `Blank filled with: ${bare(w)}. Say another word to change it, or ` +
-      (last ? "say 'I am done' to finish." : "say 'next question'."),
-  }),
+  // One English word: its letters too, so a word the speech engine heard wrongly ("ice" for "eyes") is caught
+  // by ear. The student can then say the letters to correct it: "E, Y, E, S".
+  filled: (w, last = false) => {
+    const one = bare(w).trim();
+    const letters = /^[A-Za-z]{2,14}$/.test(one) ? one.toUpperCase().split("").join(", ") : "";
+    return {
+      student: true,
+      ta: `கோடிட்ட இடத்தில் எழுதியது: ${one}. மாற்ற வேறு சொல்லைச் சொல்லுங்கள், அல்லது ` +
+        (last ? "முடிக்க 'முடிஞ்சது' என்று சொல்லுங்கள்." : "'அடுத்த கேள்வி' என்று சொல்லுங்கள்."),
+      en: `Blank filled with: ${one}.` + (letters ? ` Spelled: ${letters}.` : "") +
+        ` Say another word, or the letters one by one, to change it, or ` +
+        (last ? "say 'I am done' to finish." : "say 'next question'."),
+    };
+  },
   editOneAnswer: { ta: "இந்தக் கேள்விக்கு, புதிய விடையைச் சொன்னாலே போதும்; பழையது மாறிவிடும்.",
     en: "For this question, just say the new answer; it replaces the old one." },
   whichQuestion: (n) => ({ ta: `எந்தக் கேள்வி? 1 முதல் ${n} வரை ஒரு எண்ணைச் சொல்லுங்கள், உதாரணம் 'கேள்வி மூன்று'.`,
@@ -250,6 +257,12 @@ export const P = {
     student: true,
     ta: `வாக்கியம் ${n}: ${bare(s)}. இதை நீக்கவா?`,
     en: `Sentence ${n}: ${bare(s)}. Delete it?`,
+  }),
+  // Before submit: a word the speech engine probably heard wrongly (it sounds like the word the model thinks was said).
+  mishear: (q, heard, alt) => ({
+    student: true,
+    ta: `சமர்ப்பிக்கும் முன்: கேள்வி ${q}. நான் கேட்டது '${heard}'. நீங்கள் சொன்னது '${alt}' தானா? ஆமாம் அல்லது இல்லை என்று சொல்லுங்கள்.`,
+    en: `Before you submit: question ${q}. I heard '${heard}'. Did you mean '${alt}'? Say yes or no.`,
   }),
   screenTalk: (q, n, s) => ({
     student: true,

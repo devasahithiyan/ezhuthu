@@ -143,7 +143,7 @@ body.sheet a.next-mark:hover { background: #163283; }
   .gb-nav { margin-left: auto; gap: 6px; font-size: .82rem; }
   .gb-nav a { min-height: 26px; padding: 0 8px; }
   .mk-a, .mk-give, .cmt { margin-left: 0; }
-  .id-name { grid-column: auto; }
+
 }
 
 /* =================================================================== the clean answer sheet (print and PDF) */

@@ -8,6 +8,7 @@ reproduces the answers. Exam time is enforced with the server's clock.
 """
 import base64
 import contextvars
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import html
 import json
@@ -58,7 +59,7 @@ from . import results as spoken  # noqa: E402
 from .extract import UPLOAD_MAX, TOO_BIG, read_upload
 from .papers import (PaperError, slugify, build_paper, build_paper_from_form, describe, form_questions, import_pasted,
                      save_new_paper)
-from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, resolve_choice_any, option_texts, clean_utterance, confirm_reply, looks_like_talk, repeats_question, direct_edit, near_command, parse_command, parse_intent, replay,
+from .scribe_core import (REJECT_START, ReplayError, _contains, blank_answer, mark_objective, strip_clitic, words, split_trailing_command, has_content_words, is_question_to_app, is_chatter, option_letter, resolve_choice, resolve_choice_any, option_texts, clean_utterance, confirm_reply, looks_like_talk, repeats_question, sounds_like, direct_edit, near_command, parse_command, parse_intent, replay,
                           verify_session)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1421,11 +1422,28 @@ def screen_answers(sid: str, x_session_token: str | None = Header(None)):
             qt = q_text(q, lang) + " " + q_text(q, "en" if lang != "en" else "ta")
             cand += [(qi + 1, n + 1, t, qt) for n, t in enumerate(a) if isinstance(t, str) and t.strip()]
     flagged = {i for i, c in enumerate(cand) if looks_like_talk(c[2], lang, c[3])}
+    fixes = {}  # index into cand -> (heard word, probable word): a word the speech engine heard wrongly
     if engines.groq_enabled() and cand:
-        extra = engines.groq_screen([c[2] for c in cand], lang)
+        mis = [i for i, c in enumerate(cand) if lang == "en" and i not in flagged and len(c[2].split()) <= 14
+               and qs[c[0] - 1].get("type") in ("blank", "short")]
+        with ThreadPoolExecutor(max_workers=2) as ex:  # both checks at once: the student is waiting
+            f1 = ex.submit(engines.groq_screen, [c[2] for c in cand], lang)
+            f2 = ex.submit(engines.groq_mishear, [{"question": q_text(qs[cand[i][0] - 1], "en"), "answer": cand[i][2]}
+                                                  for i in mis]) if mis else None
+            extra = f1.result()
+            guess = f2.result() if f2 else None
         if extra:
             flagged |= {i for i in extra if i < len(cand) and not repeats_question(cand[i][2], cand[i][3])}
-    return [{"q": cand[i][0], "n": cand[i][1], "text": cand[i][2]} for i in sorted(flagged)]
+        for k, heard, alt in guess or []:
+            i = mis[k]
+            # the model only proposes; the word must really sound like what was heard and be in the answer
+            if (i not in flagged and sounds_like(heard, alt)
+                    and re.search(rf"(?<![A-Za-z]){re.escape(heard)}(?![A-Za-z])", cand[i][2], re.I)):
+                fixes[i] = (heard, alt)
+    out = [{"q": cand[i][0], "n": cand[i][1], "text": cand[i][2]} for i in sorted(flagged)]
+    out += [{"q": cand[i][0], "n": cand[i][1], "text": cand[i][2], "kind": "mishear", "heard": h, "alt": a}
+            for i, (h, a) in sorted(fixes.items())]
+    return out
 
 
 class FocusIn(NoLoneSurrogate):
@@ -2848,8 +2866,8 @@ def _sheet_parts(sid: str, printing: bool = False, qs: str = "") -> dict:
 
 
 def _id_box(cfg: dict, s: dict, lang: str, total: str | None = None) -> str:
-    """The box at the top of an answer paper, as on a school answer booklet: name and roll number (a
-    line to write on when there is none), the class and the date (round 57)."""
+    """The box at the top of an answer paper, as on a school answer booklet: roll number only (no name,
+    13 Dec: a line to write on when there is none), the class and the date (round 57)."""
     e = html.escape
     name, roll = identity({**cfg, "student": s.get("student") or cfg.get("student")})
     en = lang == "en"
@@ -2858,7 +2876,6 @@ def _id_box(cfg: dict, s: dict, lang: str, total: str | None = None) -> str:
     cell = lambda label, val, cls_="": (f'<div class="id-cell{cls_}"><span class="id-l">{label}</span> '
                                          f'<span class="id-v hw">{e(val) if val else "&nbsp;"}</span></div>')
     return ('<div class="id-box">'
-            + cell("Name" if en else "பெயர்", name, " id-name")
             + cell("Roll number" if en else "பதிவு எண்", roll, " id-roll")
             + (cell("Class" if en else "வகுப்பு", cls) if cls else "")
             + cell("Date" if en else "தேதி", when)

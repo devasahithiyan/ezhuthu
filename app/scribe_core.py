@@ -1362,6 +1362,30 @@ def strip_clitic(w: str) -> str:
     return w
 
 
+def sound_key(w: str) -> str:
+    """A rough English sound of one word, for telling a mishearing from a different word: "ice" and "eyes"
+    both give "as"; "see" and "sea" both give "sa". Not a dictionary: it folds spellings that sound alike."""
+    w = re.sub(r"[^a-z]", "", (w or "").lower())
+    if not w:
+        return ""
+    for a, b in (("ph", "f"), ("ck", "k"), ("wh", "w"), ("kn", "n"), ("gn", "n"), ("wr", "r"), ("mb$", "m"),
+                 ("gh", ""), ("(?<=[aeiou])w", ""), ("tch", "ch"), ("dge", "j"), ("c(?=[eiy])", "s"), ("c", "k"), ("q", "k"), ("x", "ks"),
+                 ("z", "s"), ("(?<=[^aeiouy])e$", ""), ("(?<=[aeiouy])s$", "s")):
+        w = re.sub(a, b, w)
+    w = re.sub(r"^y(?=[aeiou])", "j", w)
+    w = re.sub(r"[aeiouy]+", "a", w)
+    return re.sub(r"(.)\1+", r"\1", w)
+
+
+def sounds_like(a: str, b: str) -> bool:
+    """Two different words that are probably the same word heard wrongly ("ice" for "eyes")."""
+    a, b = (a or "").lower(), (b or "").lower()
+    if a == b or not a.isalpha() or not b.isalpha() or abs(len(a) - len(b)) > 2:
+        return False
+    ka, kb = sound_key(a), sound_key(b)
+    return len(ka) >= 2 and ka == kb
+
+
 def _near(w: str, a: str) -> bool:
     """A close spelling of the same word: similar overall AND the same ending, so a different word
     with a shared start ("chloroplasm", "குளோரோபில்" = chlorophyll) is not taken for it."""
@@ -1374,7 +1398,9 @@ def _mark_blank(ans: str, accept: list):
     """True / False / None (unsure: the teacher looks). Strict on purpose:
     - a negation near the answer ("not chloroplast", "பசுங்கணிகம் அல்ல") is not correct;
     - a number answer must be that whole number ("two hundred" is not "hundred");
-    - an accepted word with another candidate ("mitochondria or chloroplast") is unsure."""
+    - an accepted word with another candidate ("mitochondria or chloroplast") is unsure;
+    - a word that only SOUNDS like an accepted one ("ice" for "eyes") is unsure: the speech engine may
+      have misheard, and the teacher can replay what was said."""
     keep = MARK_NEG | MARK_IGNORE | TA_NEG  # negations and units are never shortened
     ws = [w if w in keep else strip_clitic(w) for w in words(ans)]
     if not ws:
@@ -1382,7 +1408,7 @@ def _mark_blank(ans: str, accept: list):
     hits = [a for a in accept if _contains(ws, words(a))]
     if not hits:
         # a close spelling of an accepted word ("க்ளோரோபிளாஸ்ட்", "chloroplst"): the teacher checks
-        near = any(_near(w, aw) for w in ws for a in accept for aw in words(a))
+        near = any(_near(w, aw) or sounds_like(w, aw) for w in ws for a in accept for aw in words(a))
         return None if near and not (MARK_NEG & set(ws)) else False
     if MARK_NEG & set(ws):
         return False

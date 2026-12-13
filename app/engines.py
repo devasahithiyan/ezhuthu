@@ -236,6 +236,48 @@ def groq_screen(sentences: list, lang: str = "ta"):
         return None
 
 
+# ---------------------------------------------------------------- a word the speech engine heard wrongly
+MISHEAR_SYSTEM = (
+    "You help a blind student who answers an exam by voice. A speech engine typed what they said, and it "
+    "sometimes writes a word that SOUNDS the same or almost the same as the word they said but makes no sense "
+    "in the sentence ('We see with our ice' for 'eyes'). For each item you get the exam question and the "
+    "typed answer. Return only the items where ONE word of the answer is very probably a mishearing of a "
+    "similar-sounding word that fits the question. Give that word exactly as typed ('heard') and the word that "
+    "was probably said ('alt'). Rules: the alt must sound like the heard word, never just be a better answer; "
+    "never fix facts, spelling or grammar; never answer the question; if the answer already makes sense, return "
+    "nothing for it. Reply with JSON only: {\"fix\": [{\"i\": 0, \"heard\": \"ice\", \"alt\": \"eyes\"}]} "
+    "and {\"fix\": []} when nothing is wrong.")
+
+
+def groq_mishear(items: list):
+    """[(index, heard word, probable word)] for answers whose word was probably misheard, or None on any
+    failure or timeout. `items`: [{"question": str, "answer": str}]. One call, never longer than ~3.5 s.
+    The caller still checks that each alt really sounds like the heard word."""
+    key = os.environ.get("GROQ_API_KEY", "").strip()
+    if not key or not items:
+        return None
+    user = json.dumps({"items": [{"i": i, "question": it["question"][:300], "answer": it["answer"][:200]}
+                                 for i, it in enumerate(items[:40])]}, ensure_ascii=False)
+    body = {"model": os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b"),
+            "messages": [{"role": "system", "content": MISHEAR_SYSTEM}, {"role": "user", "content": user}],
+            "temperature": 0, "max_tokens": 300, "response_format": {"type": "json_object"}}
+    req = urllib.request.Request(GROQ_URL, json.dumps(body).encode(), {
+        "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ezhuthu/0.4"})
+    try:
+        with urllib.request.urlopen(req, timeout=min(3.5, float(os.environ.get("GROQ_TIMEOUT", "4")))) as r:
+            data = json.load(r)
+        out = json.loads(data["choices"][0]["message"]["content"])
+        res = []
+        for f in out["fix"]:
+            i, heard, alt = f["i"], f["heard"], f["alt"]
+            if (isinstance(i, int) and not isinstance(i, bool) and 0 <= i < min(len(items), 40)
+                    and isinstance(heard, str) and isinstance(alt, str) and alt.strip() and heard.strip()):
+                res.append((i, heard.strip(), alt.strip()))
+        return res
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):
+        return None
+
+
 def _valid_groq(out):
     if not isinstance(out, dict) or out.get("kind") not in ("answer", "chatter", "command", "edit", "reply", "unclear"):
         return None
