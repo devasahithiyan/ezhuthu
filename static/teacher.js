@@ -1004,7 +1004,7 @@ async function loadSessions() {
   }
   const byId = Object.fromEntries(papers.map((p) => [p.id, p]));
   for (const r of rows) {
-    const who = (r.roll && r.name) || r.student || "No name";
+    const who = whoOf(r);
     const d = new Date(r.created * 1000);
     const p = byId[r.paper_id];
     const [st, cls] = rowStatus(r);
@@ -1021,7 +1021,7 @@ async function loadSessions() {
     }
     if (r.integrity !== undefined) acts.append(el("a", { class: "btn small" + (r.finished ? " primary" : ""), href: `/sheet/${r.id}`, "aria-label": `Open the answer paper of ${who}` }, r.finished ? "Open" : "View"));
     if (r.integrity !== undefined) acts.append(el("a", { class: "btn small", href: `/print/answer-paper/${r.id}?download=1`, target: "_blank", rel: "noopener",
-      "aria-label": `Download the answer sheet of ${who}${r.roll ? `, roll number ${r.roll}` : ""} as a PDF` }, "Download"));
+      "aria-label": `Download the answer sheet of ${who}${r.roll && r.name ? `, roll number ${r.roll}` : ""} as a PDF` }, "Download"));
     const more = [];
     if (!r.finished && r.mode === "exam" && r.minutes && r.started) {
       more.push(r.paused
@@ -1035,8 +1035,8 @@ async function loadSessions() {
     more.push(el("button", { type: "button", class: "menu-item danger", "aria-label": `Delete the answer paper of ${who}`, onclick: () => deleteSession(r, who, d) }, "Delete"));
     acts.append(moreMenu(r.id, who, more));
     tb.append(el("tr", {},
-      el("td", { class: "c-who" }, el("div", { class: "who" }, r.roll ? r.name : who),
-        r.roll ? el("div", { class: "sub roll-line" }, `Roll number ${r.roll}`) : null,
+      el("td", { class: "c-who" }, el("div", { class: "who" }, who),
+        r.roll && r.name ? el("div", { class: "sub roll-line" }, `Roll number ${r.roll}`) : null,
         r.code ? el("div", { class: "sub code-line" }, `Code ${r.code}`) : null),
       el("td", { class: "c-paper" }, el("div", p ? taProps(paperTitle(p, r.lang)) : {}, p ? paperTitle(p, r.lang) : (r.title ? `${r.title} (paper deleted)` : "A paper that was deleted")),
         el("div", { class: "sub" }, `${fmt.format(d)}, ${fmtT.format(d)}` + (r.class_name && !sit ? ` · ${r.class_name}` : ""))),
@@ -1091,8 +1091,12 @@ function timeText(r) {
   if (r.seconds_left <= 0) return "Time is up";
   return r.seconds_left < 60 ? "Less than a minute left" : `${Math.ceil(r.seconds_left / 60)} min left`;
 }
+// a roll-number-only student (check-in by roll number, 13 Dec) has no name: "Roll number 7", never "7"
+function whoOf(r) {
+  return r.roll ? (r.name || `Roll number ${r.roll}`) : (r.student || "No name");
+}
 function liveCard(r) {
-  const who = (r.roll && r.name) || r.student || "No name";
+  const who = whoOf(r);
   if (r.damaged) {
     return el("article", { class: "live-card warn", "aria-label": who === "No name" ? "A damaged answer paper" : who },
       el("h2", { class: "lname" }, "A damaged answer paper"), el("p", { class: "lq" }, "File damaged"),

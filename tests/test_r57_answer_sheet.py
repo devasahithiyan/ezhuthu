@@ -213,3 +213,28 @@ def test_teacher_page_has_the_roll_box_and_the_download(client):
     assert "/print/answer-paper/${r.id}?download=1" in js and '"Download"' in js and "Roll number ${r.roll}" in js
     sid, _ = one(c, "Meena", "12")
     assert f'href="/print/answer-paper/{sid}?download=1"' in c.get(f"/sheet/{sid}").text
+
+
+def test_roll_number_only_student_has_no_name_on_the_sheet(client):
+    """Check-in by roll number only (13 Dec): a student stored as the bare number "7" shows Roll number 7
+    and an empty Name on the sheet, the download and the teacher's list, never "Name: 7"."""
+    c, m = client
+    from tests.test_r56_exams import publish
+    eid = publish(c, lang="en")["id"]
+    assert c.post(f"/api/exams/{eid}/checkin", json={"said": "Roll number 7"}).json()["name"] == "7"
+    j = c.post(f"/api/exams/{eid}/join", json={"student": "7"}).json()
+    sid, h = j["id"], {"X-Session-Token": j["token"]}
+    write(c, sid, h, EN, True)
+    cfg = setup_of(m, sid)
+    assert cfg["student"] == "7" and cfg["roll"] == "7" and cfg["student_name"] == ""
+    for url in (f"/sheet/{sid}", f"/print/answer-paper/{sid}", f"/print/answer-paper/{sid}?download=1"):
+        got = cells(c.get(url).text)
+        assert got["Name"] == "" and got["Roll number"] == "7", (url, got)
+    title = html.unescape(re.search(r"<title>(.*?)</title>", c.get(f"/print/answer-paper/{sid}").text).group(1))
+    assert title.startswith("Answer sheet - 7 - ") and "No name" not in title
+    row = next(r for r in c.get("/api/sessions").json() if r["id"] == sid)
+    assert row["name"] == "" and row["roll"] == "7" and row["student"] == "7"
+    # the same with a setup typed by the teacher: roll number only, no name
+    sid2, _ = one(c, "", "12")
+    got = cells(c.get(f"/print/answer-paper/{sid2}").text)
+    assert got["Name"] == "" and got["Roll number"] == "12"

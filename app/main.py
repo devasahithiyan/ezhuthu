@@ -747,8 +747,8 @@ def _who(student: str, roll: str = "", roster=()) -> dict:
 def identity(cfg: dict) -> tuple:
     """(name, roll number) of the student of a session; roll is "" when there is none."""
     student = (cfg.get("student") or "").strip()
-    if cfg.get("roll"):
-        return (cfg.get("student_name") or student), cfg["roll"]
+    if cfg.get("roll"):  # a roll-number-only student ("7") has student_name "": no name, never "7" as a name
+        return (cfg["student_name"] if "student_name" in cfg else student), cfg["roll"]
     if cfg.get("sitting"):  # a class list's own "Kumar (2)" is not a roll number
         return lobby.split_roll(student, paren=False)
     return lobby.split_roll(student)
@@ -3293,7 +3293,7 @@ def _sort_name(cfg: dict) -> tuple:
 def _sheet_file_name(cfg: dict, title: str) -> str:
     """What the browser offers as the PDF's file name: the page title. "Answer sheet - Kavin - 12 - Science"."""
     name, roll = identity(cfg)
-    bits = ["Answer sheet", name or "No name", roll, title]
+    bits = ["Answer sheet", name or ("" if roll else "No name"), roll, title]
     out = " - ".join(re.sub(r'[\\/:*?"<>|\s]+', " ", b).strip() for b in bits if b and b.strip())
     return out[:150]
 
