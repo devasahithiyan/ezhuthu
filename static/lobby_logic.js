@@ -3,7 +3,7 @@
 // exams.js wires it to the page: the keys, the words Wispr Flow types, the voice and the server.
 //
 // The steps, like an invigilator's: 1. pick the exam (its number, said or pressed); 2. check in with a
-// name or roll number (matched with the teacher's list on the server) and say yes to it; 3. a sound
+// roll number only (matched with the teacher's list on the server) and say yes to it; 3. a sound
 // check: say anything, hear it read back, say yes; 4. the instructions; 5. "start", a count of three,
 // and the exam page opens. Everything after step 1 is in the exam's own language only.
 
@@ -102,26 +102,26 @@ export const L = {
   },
   notCaught: { en: "Sorry, I did not catch which exam.", ta: "மன்னிக்கவும், எந்தத் தேர்வு என்று புரியவில்லை." },
   askName: (e, input, key) => ({
-    en: `${e.title}. First, tell me who you are. ${howEn(input, key)}, say your name or roll number, then let go.`,
-    ta: `${e.title}. முதலில், நீங்கள் யார் என்று சொல்லுங்கள். ${howTa(input, key)} உங்கள் பெயர் அல்லது பதிவு எண்ணைச் சொல்லி, விடுங்கள்.`,
+    en: `${e.title}. First, tell me who you are. ${howEn(input, key)}, say your roll number, then let go.`,
+    ta: `${e.title}. முதலில், நீங்கள் யார் என்று சொல்லுங்கள். ${howTa(input, key)} உங்கள் பதிவு எண்ணைச் சொல்லி, விடுங்கள்.`,
   }),
-  noName: { en: "I did not hear a name. Please say your name or roll number.", ta: "பெயர் எதுவும் கேட்கவில்லை. உங்கள் பெயர் அல்லது பதிவு எண்ணைச் சொல்லுங்கள்." },
-  notOnList: (said) => { const heard = String(said).trim().replace(/[.!?।]+$/, ""); return {
-    en: `I could not find ${heard} on the class list. Please say your name or roll number again.`,
-    ta: `${heard} என்ற பெயர் வகுப்புப் பட்டியலில் இல்லை. உங்கள் பெயர் அல்லது பதிவு எண்ணை மீண்டும் சொல்லுங்கள்.`,
+  noName: { en: "I did not hear a number. Please say your roll number.", ta: "எண் எதுவும் கேட்கவில்லை. உங்கள் பதிவு எண்ணைச் சொல்லுங்கள்." },
+  notOnList: (roll) => { const n = String(roll).trim().replace(/[.!?।]+$/, ""); return {
+    en: `Roll number ${n} is not on the class list. Please say your roll number again.`,
+    ta: `பதிவு எண் ${n} வகுப்புப் பட்டியலில் இல்லை. உங்கள் பதிவு எண்ணை மீண்டும் சொல்லுங்கள்.`,
   }; },
   callTeacher: { en: "If it still does not work, please call your teacher.", ta: "அப்படியும் முடியவில்லை என்றால், ஆசிரியரை அழையுங்கள்." },
-  taken: (name) => ({
-    en: `${name} has already started this exam. Please call your teacher.`,
-    ta: `${name} ஏற்கெனவே இந்தத் தேர்வைத் தொடங்கிவிட்டார். ஆசிரியரை அழையுங்கள்.`,
+  taken: (roll) => ({
+    en: `Roll number ${roll} has already started this exam. Please call your teacher.`,
+    ta: `பதிவு எண் ${roll} ஏற்கெனவே இந்தத் தேர்வைத் தொடங்கிவிட்டது. ஆசிரியரை அழையுங்கள்.`,
   }),
-  confirm: (name) => ({ en: `Are you ${name}? Say yes or no.`, ta: `நீங்கள் ${name} தானா? ஆமாம் அல்லது இல்லை என்று சொல்லுங்கள்.` }),
+  confirm: (roll) => ({ en: `Roll number ${roll}. Is that right? Say yes or no.`, ta: `பதிவு எண் ${roll}. சரியா? ஆமாம் அல்லது இல்லை என்று சொல்லுங்கள்.` }),
   yesOrNo: { en: "Please say yes or no.", ta: "ஆமாம் அல்லது இல்லை என்று சொல்லுங்கள்." },
-  nameAgain: { en: "All right. Please say your name or roll number again.", ta: "சரி. உங்கள் பெயர் அல்லது பதிவு எண்ணை மீண்டும் சொல்லுங்கள்." },
-  sound: (name, input, key) => ({
-    en: `Welcome, ${name}. Now a quick sound check. ${howEn(input, key)}, say any sentence, then let go. I will read it back to you. ` +
+  nameAgain: { en: "All right. Please say your roll number again.", ta: "சரி. உங்கள் பதிவு எண்ணை மீண்டும் சொல்லுங்கள்." },
+  sound: (roll, input, key) => ({
+    en: `Welcome, roll number ${roll}. Now a quick sound check. ${howEn(input, key)}, say any sentence, then let go. I will read it back to you. ` +
       "If my voice is too soft or too loud, change the volume now.",
-    ta: `வணக்கம், ${name}. இப்போது ஒரு சிறிய ஒலிச் சோதனை. ${howTa(input, key)} ஏதாவது ஒரு வாக்கியத்தைச் சொல்லி, விடுங்கள். நான் அதைத் திரும்பப் படிப்பேன். ` +
+    ta: `வணக்கம், பதிவு எண் ${roll}. இப்போது ஒரு சிறிய ஒலிச் சோதனை. ${howTa(input, key)} ஏதாவது ஒரு வாக்கியத்தைச் சொல்லி, விடுங்கள். நான் அதைத் திரும்பப் படிப்பேன். ` +
       "என் குரல் மிகவும் மெதுவாகவோ சத்தமாகவோ இருந்தால், இப்போதே ஒலி அளவை மாற்றுங்கள்.",
   }),
   heardBack: (said) => { const text = String(said).trim().replace(/[.!?।]+$/, ""); return {
@@ -251,22 +251,23 @@ export function createLobby(io) {
     if (!r) return;
     if (!r.name) {
       lb.tries++;
-      const line = r.heard && lb.exam.on_list ? L.notOnList(r.heard) : L.noName;
+      const line = r.roll && lb.exam.on_list ? L.notOnList(r.roll) : L.noName;
       return sayAll([[line, lb.lang], ...(lb.tries >= 3 ? [[L.callTeacher, lb.lang]] : [])]);
     }
     if (r.taken) {
       lb.tries++;
-      return sayOne(L.taken(r.name));
+      return sayOne(L.taken(r.roll || r.name));
     }
     lb.pending = r.name;
+    lb.roll = r.roll || r.name; // only the roll number is ever said (13 Dec)
     lb.state = "confirm";
-    sayOne(L.confirm(r.name));
+    sayOne(L.confirm(lb.roll));
   }
 
   async function join() {
     let r;
     try { r = await call("POST", `/api/exams/${lb.exam.id}/join`, { student: lb.pending }); } catch (e) {
-      if (e && e.status === 409) { lb.state = "name"; return sayOne(L.taken(lb.pending)); }
+      if (e && e.status === 409) { lb.state = "name"; return sayOne(L.taken(lb.roll || lb.pending)); }
       if (e && e.status) { lb.state = "name"; return sayOne(L.nameAgain); }
       return;
     }
@@ -275,7 +276,7 @@ export function createLobby(io) {
     lb.session = { id: r.id, token: r.token };
     lb.state = "sound";
     lb.soundTries = 0;
-    sayOne(L.sound(lb.student, lb.exam.input, key));
+    sayOne(L.sound(lb.roll || lb.student, lb.exam.input, key));
   }
 
   async function instructions() {
@@ -378,9 +379,9 @@ export function createLobby(io) {
         if (yn === "no") {
           lb.state = "name";
           lb.pending = null;
-          // "no, I am Arun": the right name came with the no
+          // "no, 13": the right roll number came with the no
           const rest = norm(t).replace(NO, "").trim();
-          return /[\p{L}\p{M}\d]{2,}/u.test(rest) && yesNo(rest) === null && !isBack(rest) ? checkin(rest) : sayOne(L.nameAgain);
+          return /[\p{L}\p{M}\d]/u.test(rest) && yesNo(rest) === null && !isBack(rest) ? checkin(rest) : sayOne(L.nameAgain);
         }
         if (isBack(t)) return back();
         return sayOne(L.yesOrNo);

@@ -217,6 +217,8 @@ def split_roll(entry: str, others=(), paren: bool = True) -> tuple:
     """(name, roll number) of one class-list entry; roll is "" when it has none. others: the rest of the
     class list, so that "Kumar (2)" next to "Kumar" stays a name."""
     s = re.sub(r"\s+", " ", entry or "").strip()
+    if re.fullmatch(r"\d{1,12}", s):  # roll number only (13 Dec): no name
+        return "", s
     for kind, rx in _ROLL_FORMS:
         if kind == "paren" and not paren:
             continue
@@ -233,3 +235,56 @@ def split_roll(entry: str, others=(), paren: bool = True) -> tuple:
             return s, ""  # the class list's own "(2)" for a second student of that name
         return name, roll
     return s, ""
+
+
+# ---------------------------------------------------------------- roll number only (13 Dec)
+# The owner's decision: students check in with their roll number only, never a name. Wispr Flow
+# usually types digits ("12"), but may write the number in words ("twelve", "one two",
+# "பன்னிரண்டு") or in Tamil or Devanagari digits.
+_EN_UNITS = {"zero": 0, "oh": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+             "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+             "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19}
+_EN_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_TA_NUM = {"பூஜ்யம்": 0, "சுழியம்": 0, "ஒன்று": 1, "ஒண்ணு": 1, "இரண்டு": 2, "ரெண்டு": 2, "மூன்று": 3, "மூணு": 3,
+           "நான்கு": 4, "நாலு": 4, "ஐந்து": 5, "அஞ்சு": 5, "ஆறு": 6, "ஏழு": 7, "எட்டு": 8, "ஒன்பது": 9,
+           "பத்து": 10, "பதினொன்று": 11, "பன்னிரண்டு": 12, "பதிமூன்று": 13, "பதினான்கு": 14, "பதினைந்து": 15,
+           "பதினாறு": 16, "பதினேழு": 17, "பதினெட்டு": 18, "பத்தொன்பது": 19, "இருபது": 20}
+_ROLL_WORDS = re.compile(r"\b(?:roll|number|no|my|is|it|its|it's|i|am|the|sir|madam|please)\b|"
+                         r"பதிவு|எண்|என்|என்னுடைய|நம்பர்|ரோல்|நான்|தான்|ங்க", re.I)
+
+
+def roll_in(said: str) -> str | None:
+    """The roll number in what was said, as plain digits ("12"), or None when there is none.
+    "Roll number 12", "௧௨", "twelve", "one two", "twenty one" and "பன்னிரண்டு" all give "12"/"21"."""
+    t = unicodedata.normalize("NFC", said or "").translate(_TA_DIGITS)
+    if _DEVA.search(t):
+        t = devanagari_to_latin(t)
+    digits = re.findall(r"\d+", t)
+    if digits:
+        return str(int(digits[0])) if len(digits) == 1 else str(int("".join(digits))) if all(len(d) == 1 for d in digits) else str(int(digits[0]))
+    words = [w for w in re.split(r"[\s,.\-–!?]+", _ROLL_WORDS.sub(" ", t.lower())) if w]
+    if not words:
+        return None
+    vals = []
+    for w in words:
+        if w in _EN_UNITS:
+            vals.append(("u", _EN_UNITS[w]))
+        elif w in _EN_TENS:
+            vals.append(("t", _EN_TENS[w]))
+        elif w in _TA_NUM:
+            vals.append(("u" if _TA_NUM[w] < 10 else "n", _TA_NUM[w]))
+        else:
+            return None  # a word that is not a number: a name or talk, not a roll number
+    if all(k == "u" for k, _ in vals):  # "one two" = 12
+        return str(int("".join(str(v) for _, v in vals)))
+    if len(vals) == 1:
+        return str(vals[0][1])
+    if len(vals) == 2 and vals[0][0] == "t" and vals[1][0] == "u" and vals[1][1] < 10:  # "twenty one"
+        return str(vals[0][1] + vals[1][1])
+    return None
+
+
+def roster_by_roll(roll: str, roster: list) -> str | None:
+    """The one class-list entry carrying this roll number ("12" finds "12", "Meena (12)", "12 Meena")."""
+    hits = [e for e in roster if roll in [str(int(x)) for x in numbers_in(e)]]
+    return hits[0] if len(hits) == 1 else None

@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(not NODE, reason="node not installed")
 PAPER = "class10_science"  # Tamil and English, 4 questions, 9 marks, 20 minutes
-CLASS = ["Meena", "Arun Kumar", "Kavin (12)", "Lakshmi", "Imran", "Namitha"]
+CLASS = ["Meena (11)", "Arun Kumar (13)", "Kavin (12)", "Lakshmi (14)", "Imran (15)", "Namitha (16)"]
 
 
 @pytest.fixture
@@ -73,7 +73,8 @@ def test_lobby_words_and_lines_node():
 
 def test_name_matching():
     from app import lobby
-    m = lambda said: lobby.match_roster(said, CLASS)  # noqa: E731
+    names = ["Meena", "Arun Kumar", "Kavin (12)", "Lakshmi", "Imran", "Namitha"]  # match_roster still reads names
+    m = lambda said: lobby.match_roster(said, names)  # noqa: E731
     cases = {
         "Meena": "Meena", "meena.": "Meena", "My name is Meena": "Meena", "I am Meena": "Meena", "மீனா": "Meena",
         "என் பெயர் மீனா": "Meena", "நான் மீனா": "Meena", "நான் மீனா தான்": "Meena", "மீனாங்க": "Meena",
@@ -150,27 +151,32 @@ def test_checkin_join_and_steps(client):
     ex = publish(c, students=CLASS, class_name="Class 10 A")
     eid = ex["id"]
     chk = lambda said: c.post(f"/api/exams/{eid}/checkin", json={"said": said}).json()  # noqa: E731
-    assert chk("என் பெயர் மீனா") == {"name": "Meena", "heard": "மீனா", "on_list": True, "taken": False}
+    # roll number only (13 Dec): a name is never matched, the number is
+    assert chk("என் பதிவு எண் 11") == {"name": "Meena (11)", "roll": "11", "heard": "என் பதிவு எண் 11", "on_list": True, "taken": False}
     assert chk("roll number 12")["name"] == "Kavin (12)"
+    assert chk("twelve")["name"] == "Kavin (12)"
     r = chk("Ramesh")
-    assert r["name"] is None and r["heard"] == "Ramesh" and r["on_list"]
+    assert r["name"] is None and r["roll"] is None and r["on_list"]
+    assert chk("Meena")["name"] is None
+    r = chk("roll number 40")
+    assert r["name"] is None and r["roll"] == "40"
     assert chk("")["name"] is None
     assert [d.name for d in m.SESSIONS.iterdir() if not d.name.startswith("_")] == []  # check-in writes nothing
 
     assert c.post(f"/api/exams/{eid}/join", json={"student": "Ramesh"}).status_code == 403
-    j = c.post(f"/api/exams/{eid}/join", json={"student": "Meena"})
+    j = c.post(f"/api/exams/{eid}/join", json={"student": "Meena (11)"})
     assert j.status_code == 200, j.text
     j = j.json()
     sid, tok = j["id"], j["token"]
     cfg = setup_of(m, sid)
-    assert (cfg["student"], cfg["sitting"], cfg["exam"], cfg["lobby"], cfg["class_name"]) == ("Meena", eid, eid, "joined", "Class 10 A")
+    assert (cfg["student"], cfg["sitting"], cfg["exam"], cfg["lobby"], cfg["class_name"]) == ("Meena (11)", eid, eid, "joined", "Class 10 A")
     assert cfg["lang"] == "ta" and cfg["mode"] == "exam" and not cfg.get("started_server")
     row = next(r for r in c.get("/api/sessions").json() if r["id"] == sid)
-    assert row["lobby"] == "joined" and row["student"] == "Meena" and not row["started"]
+    assert row["lobby"] == "joined" and row["student"] == "Meena (11)" and not row["started"]
 
     # a second check-in before "start" (the laptop reloaded) replaces the first: one paper per student
-    j2 = c.post(f"/api/exams/{eid}/join", json={"student": "meena"}).json()
-    assert j2["student"] == "Meena" and j2["id"] != sid
+    j2 = c.post(f"/api/exams/{eid}/join", json={"student": "meena (11)"}).json()
+    assert j2["student"] == "Meena (11)" and j2["id"] != sid
     assert not m.session_dir(sid).exists()
     sid, tok = j2["id"], j2["token"]
     h = {"X-Session-Token": tok}
@@ -185,8 +191,8 @@ def test_checkin_join_and_steps(client):
     assert not setup_of(m, sid).get("started_server")
     assert c.get("/api/exams?all=1").json()[0]["count"]["started"] == 1
     # said start: the name is taken now, on every laptop
-    assert chk("மீனா")["taken"] is True
-    assert c.post(f"/api/exams/{eid}/join", json={"student": "Meena"}).status_code == 409
+    assert chk("பதினொன்று")["taken"] is True
+    assert c.post(f"/api/exams/{eid}/join", json={"student": "Meena (11)"}).status_code == 409
 
     # the exam page writes: the clock starts then, and only then
     r = c.post("/api/session", headers=h, json={"id": sid, "paper_id": PAPER, "answers": [[], [], [], []], "finished": False,
@@ -207,7 +213,7 @@ def test_checkin_join_and_steps(client):
     # closing stops new check-ins; the student already writing carries on
     c.post(f"/api/exams/{eid}/open", json={"open": False})
     assert c.post(f"/api/exams/{eid}/checkin", json={"said": "Arun"}).status_code == 409
-    assert c.post(f"/api/exams/{eid}/join", json={"student": "Arun Kumar"}).status_code == 409
+    assert c.post(f"/api/exams/{eid}/join", json={"student": "Arun Kumar (13)"}).status_code == 409
     r = c.post("/api/session", headers=h, json={"id": sid, "paper_id": PAPER, "answers": [["oxygen"], [], [], []], "finished": False,
                                                  "events": [{"type": "start"}]})
     assert r.status_code == 200
@@ -216,14 +222,19 @@ def test_checkin_join_and_steps(client):
     assert any(r["id"] == sid for r in c.get("/api/sessions").json())
 
 
-def test_no_class_list_takes_the_name_said(client):
+def test_no_class_list_takes_the_roll_number_said(client):
     c, m = client
     eid = publish(c, lang="en", mode="practice")["id"]
-    r = c.post(f"/api/exams/{eid}/checkin", json={"said": "My name is Deva."}).json()
-    assert r == {"name": "Deva", "heard": "Deva", "on_list": False, "taken": False}
+    r = c.post(f"/api/exams/{eid}/checkin", json={"said": "My roll number is 7."}).json()
+    assert r == {"name": "7", "roll": "7", "heard": "7", "on_list": False, "taken": False}
     assert c.post(f"/api/exams/{eid}/checkin", json={"said": "..."}).json()["name"] is None
-    j = c.post(f"/api/exams/{eid}/join", json={"student": "Deva"}).json()
-    assert j["student"] == "Deva" and j["mode"] == "practice"
+    assert c.post(f"/api/exams/{eid}/checkin", json={"said": "My name is Deva."}).json()["name"] is None
+    j = c.post(f"/api/exams/{eid}/join", json={"student": "7"}).json()
+    assert j["student"] == "7" and j["mode"] == "practice"
+    # the teacher sees "roll number 7", never a name: the answer paper and the PDF's name say so too
+    row7 = next(r for r in c.get("/api/sessions").json() if r["id"] == j["id"])
+    assert row7["roll"] == "7" and row7["name"] == ""
+    assert m._sheet_file_name(setup_of(m, j["id"]), "Science") == "Answer sheet - 7 - Science"
     # a practice exam that has not written yet is still listed for the teacher
     row = next(r for r in c.get("/api/sessions").json() if r["id"] == j["id"])
     assert row["lobby"] == "joined"
@@ -335,7 +346,7 @@ def test_whole_start_tamil_english_and_several_exams(live):
     _, e3 = http(base, "POST", "/api/exams", {"paper_id": pid, "lang": "en", "mode": "practice"})
 
     # ---- Meena, in Tamil: the first exam
-    out = drive(base, [{"wake": True}, {"said": "ஒன்று."}, {"said": "என் பெயர் மீனா"}, {"said": "ஆமாம்"},
+    out = drive(base, [{"wake": True}, {"said": "ஒன்று."}, {"said": "என் பதிவு எண் பதினொன்று"}, {"said": "ஆமாம்"},
                        {"said": "இன்று வானம் நீலமாக இருக்கிறது."}, {"said": "ஆமாம்."}, {"said": "தொடங்கு"}])
     s = out["steps"]
     assert [x["state"] for x in s] == ["list", "name", "confirm", "sound", "heard", "ready", "gone"]
@@ -346,13 +357,13 @@ def test_whole_start_tamil_english_and_several_exams(live):
     assert "4 கேள்விகள், 9 மதிப்பெண்கள், 20 நிமிடங்கள்" in lst and "30 minutes" in lst and "no time limit" in lst
     for x in s[1:]:  # after the pick: Tamil only
         assert langs_spoken(x) <= {"ta"}, x
-    assert "Meena தானா" in text_spoken(s[2])
+    assert "பதிவு எண் 11. சரியா" in text_spoken(s[2]) and "Meena" not in text_spoken(s[2])
     assert "இன்று வானம் நீலமாக இருக்கிறது" in text_spoken(s[4])
     assert "20 நிமிடங்கள்" in text_spoken(s[5]) and "தொடங்கு என்று" in text_spoken(s[5])
     assert re.search(r"மூன்று\. இரண்டு\. ஒன்று\.", text_spoken(s[6]))
     sess = out["session"]
     assert out["go"] == f"/?session={sess['id']}&k={sess['token']}"
-    assert out["handoff"] == sess["id"] and out["practised"] == "Meena"
+    assert out["handoff"] == sess["id"] and out["practised"] == "Meena (11)"
     # the teacher sees "starting", the clock has not started, and nothing was posted out of order
     lobby_calls = [a for a in out["api"] if a[1].endswith("/lobby")]
     assert [a[2] for a in lobby_calls] == [200, 200]
@@ -360,7 +371,7 @@ def test_whole_start_tamil_english_and_several_exams(live):
     assert all_[0]["count"]["started"] == 1
     _, rows = http(base, "GET", "/api/sessions")
     row = next(r for r in rows if r["id"] == sess["id"])
-    assert row["lobby"] == "started" and not row["started"] and row["student"] == "Meena"
+    assert row["lobby"] == "started" and not row["started"] and row["student"] == "Meena (11)"
 
     # the exam page takes over: it writes, the clock starts, the demo's commands work in Tamil
     tok = sess["token"]
@@ -376,11 +387,11 @@ def test_whole_start_tamil_english_and_several_exams(live):
     assert all_[0]["count"]["writing"] == 1
 
     # ---- another laptop says Meena again: taken, and the student is told to call the teacher
-    out = drive(base, [{"wake": True}, {"key": "1"}, {"said": "மீனா"}])
+    out = drive(base, [{"wake": True}, {"key": "1"}, {"said": "11"}])
     assert out["steps"][-1]["state"] == "name" and "ஏற்கெனவே" in text_spoken(out["steps"][-1])
 
     # ---- Kavin, in English, by roll number, with a wrong name first, a failed sound check and a repeat
-    out = drive(base, [{"wake": True}, {"said": "Two."}, {"said": "Ramesh"}, {"said": "roll number 12"}, {"said": "yes"},
+    out = drive(base, [{"wake": True}, {"said": "Two."}, {"said": "roll number 40"}, {"said": "roll number 12"}, {"said": "yes"},
                        {"said": "The quick brown fox."}, {"said": "no"}, {"said": "Testing one two three."}, {"said": "yes"},
                        {"said": "repeat"}, {"said": "Start."}], platform="windows")
     s = out["steps"]
@@ -388,8 +399,8 @@ def test_whole_start_tamil_english_and_several_exams(live):
     for x in s[1:]:
         assert langs_spoken(x) <= {"en"}, x
     assert "Hold Ctrl and the Windows key" in text_spoken(s[1])
-    assert "could not find Ramesh" in text_spoken(s[2])
-    assert "Are you Kavin (12)?" in text_spoken(s[3])
+    assert "Roll number 40 is not on the class list" in text_spoken(s[2])
+    assert "Roll number 12. Is that right?" in text_spoken(s[3]) and "Kavin" not in text_spoken(s[3])
     assert "30 minutes" in text_spoken(s[8]) and "where am I" in text_spoken(s[8])
     assert text_spoken(s[9]) == text_spoken(s[8])  # "repeat": the instructions again
     k = out["session"]
@@ -403,11 +414,11 @@ def test_whole_start_tamil_english_and_several_exams(live):
         assert st == 200 and r["intent"]["intent"] == want, (text, r)
 
     # ---- the third exam has no class list: any name, practice, the history paper
-    out = drive(base, [{"wake": True}, {"key": "3"}, {"said": "My name is Deva"}, {"said": "Yes."}, {"said": "Hello."},
+    out = drive(base, [{"wake": True}, {"key": "3"}, {"said": "My roll number is 21"}, {"said": "Yes."}, {"said": "Hello."},
                        {"said": "yes"}, {"said": "I'm ready"}])
     s = out["steps"]
     assert [x["state"] for x in s] == ["list", "name", "confirm", "sound", "heard", "ready", "gone"]
-    assert "Are you Deva?" in text_spoken(s[2]) and "practice exam, with no time limit" in text_spoken(s[5])
+    assert "Roll number 21. Is that right?" in text_spoken(s[2]) and "practice exam, with no time limit" in text_spoken(s[5])
 
     # ---- the teacher closes the English exam: a new laptop hears two, numbered again
     http(base, "POST", f"/api/exams/{e2['id']}/open", {"open": False})
@@ -446,9 +457,9 @@ def test_exam_closed_while_a_student_checks_in(live):
     _, e2 = http(base, "POST", "/api/exams", {"paper_id": PAPER, "lang": "en", "mode": "practice"})
     # the driver picks exam 1, then the teacher closes it before the name arrives: simulated with a closed exam
     http(base, "POST", f"/api/exams/{e1['id']}/open", {"open": False})
-    st, _ = http(base, "POST", f"/api/exams/{e1['id']}/checkin", {"said": "Meena"})
+    st, _ = http(base, "POST", f"/api/exams/{e1['id']}/checkin", {"said": "11"})
     assert st == 409
-    out = drive(base, [{"wake": True}, {"said": "one"}, {"said": "Meena"}])
+    out = drive(base, [{"wake": True}, {"said": "one"}, {"said": "roll number 11"}])
     # the list now has only the practice exam, so "one" picks it, and Meena checks in there
     assert out["steps"][1]["exam"] == e2["id"]
     assert out["steps"][2]["state"] == "confirm"
@@ -461,13 +472,13 @@ def test_two_laptops_same_name_at_once(live):
     base = live.base
     _, e1 = http(base, "POST", "/api/exams", {"paper_id": PAPER, "lang": "en", "students": CLASS})
     eid = e1["id"]
-    _, a = http(base, "POST", f"/api/exams/{eid}/join", {"student": "Meena"})
-    _, b = http(base, "POST", f"/api/exams/{eid}/join", {"student": "Meena"})
+    _, a = http(base, "POST", f"/api/exams/{eid}/join", {"student": "Meena (11)"})
+    _, b = http(base, "POST", f"/api/exams/{eid}/join", {"student": "Meena (11)"})
     st, _ = http(base, "POST", f"/api/session/{a['id']}/lobby", {"stage": "ready"}, a["token"])
     assert st in (401, 403, 404)  # the first laptop's check-in was replaced
     st, _ = http(base, "POST", f"/api/session/{b['id']}/lobby", {"stage": "started"}, b["token"])
     assert st == 200
-    st, _ = http(base, "POST", f"/api/exams/{eid}/join", {"student": "Meena"})
+    st, _ = http(base, "POST", f"/api/exams/{eid}/join", {"student": "Meena (11)"})
     assert st == 409
     _, all_ = http(base, "GET", "/api/exams?all=1")
     assert sum(all_[0]["count"].values()) == 1

@@ -168,12 +168,12 @@ export class Speaker {
         done = true;
         clearTimeout(startGuard);
         clearTimeout(endGuard);
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 2000); // a line fading out still reads it
         if (this.audio === audio) this.audio = null;
         this.audible = false;
         resolve(ok);
       };
-      this._finish = () => { audio.pause(); finish(true); };
+      this._finish = () => { if (this._fading !== audio) audio.pause(); finish(true); };
       // never freeze on audio that does not start, or that plays but never reports its end
       startGuard = setTimeout(() => { diag("tts_error", { error: "never started" }); audio.pause(); finish(false); }, Speaker.START_MS);
       audio.onplaying = () => {
@@ -237,6 +237,26 @@ export class Speaker {
     if (this.audio) this.audio.pause();
     if ("speechSynthesis" in window) speechSynthesis.cancel();
     if (this._finish) this._finish(); // release anyone awaiting the interrupted line
+  }
+
+  // Stop gracefully: the line playing now fades out over fadeMs instead of stopping mid-syllable,
+  // while everything else (lines still loading or queued, the browser voice) stops at once and
+  // anyone awaiting the line is released at once.
+  stop(fadeMs = 0) {
+    const a = this.audio;
+    if (!fadeMs || !a || a.paused || a.ended) { this.cancel(); return; }
+    const vol = a.volume;
+    const t0 = performance.now();
+    this._fading = a;
+    this.audio = null; // cancel() must not pause it: it fades
+    this.cancel();
+    const step = () => {
+      const k = 1 - (performance.now() - t0) / fadeMs;
+      if (k <= 0 || a.paused) { a.pause(); a.volume = vol; if (this._fading === a) this._fading = null; return; }
+      a.volume = Math.max(0, Math.min(1, vol * k));
+      setTimeout(step, 15);
+    };
+    step();
   }
 
   adjust(delta) {
